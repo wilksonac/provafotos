@@ -7,7 +7,7 @@ import { logActivity, deleteActivityLog, ACTIVITY_TYPES } from './lib/activityLo
 import { db, auth, storage } from './lib/firebase';
 import { collection, onSnapshot, doc, setDoc, updateDoc, deleteDoc, arrayUnion, deleteField, query, where, getDocs, orderBy, limit } from 'firebase/firestore';
 import { signInWithEmailAndPassword, signOut, onAuthStateChanged } from 'firebase/auth';
-import { ref, uploadBytesResumable, getDownloadURL } from 'firebase/storage';
+import { ref, uploadBytesResumable, getDownloadURL, deleteObject } from 'firebase/storage';
 
 // Dados iniciais de fallback
 const defaultClientes = [
@@ -846,6 +846,9 @@ export default function App() {
       id: uploadedFileData.id,
       name: uploadedFileData.name,
       url_storage: uploadedFileData.url,
+      ...(uploadedFileData.thumbUrl ? { url_thumb: uploadedFileData.thumbUrl } : {}),
+      ...(uploadedFileData.storagePath ? { storagePath: uploadedFileData.storagePath } : {}),
+      ...(uploadedFileData.thumbStoragePath ? { thumbStoragePath: uploadedFileData.thumbStoragePath } : {}),
       size: uploadedFileData.size || 150 * 1024, // 150KB default fallback
       ...(uploadedFileData.originalSize ? { originalSize: uploadedFileData.originalSize } : {}),
       ...(uploadedFileData.hash ? { hash: uploadedFileData.hash } : {}),
@@ -1504,6 +1507,133 @@ export default function App() {
     }
   };
 
+  // Helper para extrair o caminho interno do Firebase Storage a partir da URL
+  const extractStoragePathFromUrl = (url) => {
+    if (!url || typeof url !== 'string') return null;
+    try {
+      const match = url.match(/\/o\/([^?]+)/);
+      if (match && match[1]) {
+        return decodeURIComponent(match[1]);
+      }
+    } catch (e) {
+      console.warn('[STORAGE] Erro ao extrair caminho da URL:', e);
+    }
+    return null;
+  };
+
+  const deletePhotoFileFromStorage = async (photo) => {
+    if (!storage || !photo) return { status: 'skipped' };
+    const paths = [];
+    const mainPath = photo.storagePath || extractStoragePathFromUrl(photo.url_storage || photo.url);
+    const thumbPath = photo.thumbStoragePath || extractStoragePathFromUrl(photo.url_thumb);
+    if (mainPath) paths.push(mainPath);
+    if (thumbPath && thumbPath !== mainPath) paths.push(thumbPath);
+
+    if (paths.length === 0) return { status: 'skipped' };
+
+    let anyDeleted = false;
+    let anyError = null;
+
+    await Promise.all(
+      paths.map(async (path) => {
+        try {
+          await deleteObject(ref(storage, path));
+          anyDeleted = true;
+        } catch (err) {
+          if (err?.code === 'storage/object-not-found') {
+            anyDeleted = true;
+          } else {
+            console.error(`[STORAGE] Erro ao deletar arquivo ${path}:`, err);
+            anyError = err;
+          }
+        }
+      })
+    );
+
+    if (anyError && !anyDeleted) return { status: 'error', error: anyError };
+    return { status: 'deleted' };
+  };
+
+  // Liberar Storage da galeria: apaga os arquivos de imagem do Firebase Storage mantendo todo o histórico e nomes das fotos no banco
+  const handlePurgeEventStorage = async (eventId, onProgress = null) => {
+    const targetEvent = eventos.find(e => e.id === eventId);
+    if (!targetEvent) return { deleted: 0, total: 0, errors: 0 };
+
+    const photos = targetEvent.fotos || [];
+    const photosWithStorage = photos.filter(p => p && (p.storagePath || p.url_storage || p.url));
+    const total = photosWithStorage.length;
+
+    let deleted = 0;
+    let errors = 0;
+    let processed = 0;
+
+    // Deleta em lotes de 10 para ser rápido sem sobrecarregar
+    const BATCH_SIZE = 10;
+    for (let i = 0; i < photosWithStorage.length; i += BATCH_SIZE) {
+      const batch = photosWithStorage.slice(i, i + BATCH_SIZE);
+      const results = await Promise.all(batch.map((photo) => deletePhotoFileFromStorage(photo)));
+      results.forEach((res) => {
+        if (res.status === 'deleted' || res.status === 'not_found') {
+          deleted += 1;
+        } else if (res.status === 'error') {
+          errors += 1;
+        }
+        processed += 1;
+      });
+      if (onProgress) {
+        onProgress({ processed, total, deleted, errors });
+      }
+    }
+
+    // Mantém todos os metadados das fotos (id, name, cena, selecionada, destaque, hash), removendo apenas o link do Storage
+    const updatedPhotos = photos.map((p) => {
+      if (!p || typeof p === 'string') {
+        return {
+          id: p || `photo_${Date.now()}`,
+          name: 'Foto arquivada',
+          url_storage: '',
+          storage_removido: true
+        };
+      }
+      return {
+        ...p,
+        url_storage: '',
+        ...(p.url !== undefined ? { url: '' } : {}),
+        ...(p.url_thumb !== undefined ? { url_thumb: '' } : {}),
+        storagePath: '',
+        ...(p.thumbStoragePath !== undefined ? { thumbStoragePath: '' } : {}),
+        storage_removido: true
+      };
+    });
+
+    const cleanedAt = new Date().toISOString();
+
+    if (db) {
+      await updateDoc(doc(db, "eventos", eventId), {
+        fotos: updatedPhotos,
+        storage_limpo: true,
+        storage_limpo_em: cleanedAt
+      });
+    } else {
+      setEventos((prevEventos) =>
+        prevEventos.map((evt) =>
+          evt.id === eventId
+            ? { ...evt, fotos: updatedPhotos, storage_limpo: true, storage_limpo_em: cleanedAt }
+            : evt
+        )
+      );
+    }
+
+    logActivity({
+      type: ACTIVITY_TYPES.GALLERY_UPDATED || 'gallery_updated',
+      eventId: targetEvent.id,
+      eventTitle: targetEvent.titulo,
+      message: `Storage liberado na galeria ${targetEvent.titulo} (${deleted} imagens removidas; histórico e nomes mantidos)`
+    });
+
+    return { deleted, total, errors };
+  };
+
   // Excluir galeria/evento
   const handleDeleteEvento = (eventId) => {
     if (db) {
@@ -1895,6 +2025,11 @@ export default function App() {
   const handleDeleteEventPhoto = (eventId, photoId) => {
     const targetEvent = eventos.find(e => e.id === eventId);
     if (!targetEvent) return;
+
+    const photoToDelete = (targetEvent.fotos || []).find(p => p.id === photoId);
+    if (photoToDelete) {
+      deletePhotoFileFromStorage(photoToDelete);
+    }
 
     const updatedPhotos = (targetEvent.fotos || []).filter(p => p.id !== photoId);
 
@@ -3217,6 +3352,7 @@ export default function App() {
               onSelectEventView={triggerEventView}
               onConfirmPayment={handleConfirmPayment}
               onDeleteEvento={handleDeleteEvento}
+              onPurgeEventStorage={handlePurgeEventStorage}
               onReopenEvento={handleReopenEvento}
               onToggleClientLockedPhotos={handleToggleClientLockedPhotos}
               onAddPortfolioPhoto={handleAddPortfolioPhoto}

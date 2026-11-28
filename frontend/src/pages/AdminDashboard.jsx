@@ -62,6 +62,7 @@ export default function AdminDashboard({
   onSelectEventView,
   onConfirmPayment,
   onDeleteEvento,
+  onPurgeEventStorage,
   onReopenEvento,
   onToggleClientLockedPhotos,
   onAddPortfolioPhoto,
@@ -189,6 +190,7 @@ export default function AdminDashboard({
 
   const [categoriasFotos, setCategoriasFotos] = useState(['Destaques', 'Preparativos', 'Cerimônia', 'Recepção']);
   const [reopenModalData, setReopenModalData] = useState(null);
+  const [purgeStorageModalData, setPurgeStorageModalData] = useState(null);
 
   const [copySuccess, setCopySuccess] = useState(null);
   const [editingClientId, setEditingClientId] = useState(null);
@@ -273,6 +275,7 @@ export default function AdminDashboard({
       return {
         id: f.id || f.url_storage || `photo_${idx}`,
         url_storage: f.url_storage || f.url || '',
+        url_thumb: f.url_thumb || '',
         name: f.name || `Foto ${idx + 1}`,
         destaque: !!f.destaque,
         cena: f.cena || ''
@@ -385,7 +388,8 @@ export default function AdminDashboard({
           const ctx = canvas.getContext('2d');
           ctx.drawImage(img, 0, 0, width, height);
 
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.6);
+          const webpUrl = canvas.toDataURL('image/webp', 0.68);
+          const dataUrl = webpUrl.startsWith('data:image/webp') ? webpUrl : canvas.toDataURL('image/jpeg', 0.6);
 
           if (onAddPortfolioPhoto) {
             onAddPortfolioPhoto({
@@ -874,7 +878,7 @@ export default function AdminDashboard({
 
   // Bloquear rolagem do fundo quando qualquer modal estiver aberto
   useEffect(() => {
-    const isAnyModalOpen = isShareModalOpen || photosModalEventId || selectedPhotosModal || previewPhotoModal || showAddCategoryModal || showGalleryCategoryModal || !!reopenModalData;
+    const isAnyModalOpen = isShareModalOpen || photosModalEventId || selectedPhotosModal || previewPhotoModal || showAddCategoryModal || showGalleryCategoryModal || !!reopenModalData || !!purgeStorageModalData;
     if (isAnyModalOpen) {
       const originalOverflow = document.body.style.overflow;
       document.body.style.overflow = 'hidden';
@@ -882,7 +886,7 @@ export default function AdminDashboard({
         document.body.style.overflow = originalOverflow;
       };
     }
-  }, [isShareModalOpen, photosModalEventId, selectedPhotosModal, previewPhotoModal, showAddCategoryModal, showGalleryCategoryModal, reopenModalData]);
+  }, [isShareModalOpen, photosModalEventId, selectedPhotosModal, previewPhotoModal, showAddCategoryModal, showGalleryCategoryModal, reopenModalData, purgeStorageModalData]);
 
   return (
     <div className="w-full max-w-5xl mx-auto p-3 sm:p-6 bg-white border border-stone-200 rounded-xl shadow-sm text-stone-900 font-sans max-w-full">
@@ -1530,6 +1534,9 @@ export default function AdminDashboard({
 
                       const selectedCount = (evento.fotos || []).filter((p) => p.selecionada).length;
                       const hasExtras = !evento.selecao_livre && evento.limite_fotos !== null && selectedCount > evento.limite_fotos;
+                      const activeStoragePhotos = (evento.fotos || []).filter((p) => p && (p.storagePath || p.url_storage || p.url));
+                      const activeStorageBytes = activeStoragePhotos.reduce((acc, p) => acc + (Number(p?.size) || 150 * 1024), 0);
+                      const isStoragePurged = !!evento.storage_limpo && activeStoragePhotos.length === 0;
 
                       return (
                         <div
@@ -1593,6 +1600,15 @@ export default function AdminDashboard({
                                   }`}>
                                     {evento.permitir_auto_cadastro !== false ? 'Auto-Cadastro Ativo' : 'Cadastro Manual'}
                                   </span>
+
+                                  {isStoragePurged && (
+                                    <span
+                                      className="text-[8px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded border bg-teal-50 border-teal-200 text-teal-800"
+                                      title="Imagens removidas do Firebase Storage para liberar espaço; histórico e nomes das fotos mantidos"
+                                    >
+                                      🧹 Storage Liberado
+                                    </span>
+                                  )}
 
                                   <span className={`text-[8px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full border ${
                                     computedStatus === 'finalizada'
@@ -2324,6 +2340,37 @@ export default function AdminDashboard({
                                           🔄 Reabrir Galeria Completa
                                         </button>
                                       )}
+
+                                      {/* Liberar Storage (Separado para evitar exclusão acidental) */}
+                                      {activeStoragePhotos.length > 0 ? (
+                                        <div className="col-span-2 pt-2 mt-1 border-t border-dashed border-stone-200 space-y-1">
+                                          <span className="text-[9px] font-bold uppercase tracking-widest text-stone-400 block">
+                                            Armazenamento (Firebase Storage)
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setPurgeStorageModalData({
+                                                eventId: evento.id,
+                                                galleryTitle: evento.titulo,
+                                                activeFilesCount: activeStoragePhotos.length,
+                                                selectedCount: totalSelectedCount,
+                                                totalSizeMB: (activeStorageBytes / (1024 * 1024)).toFixed(1)
+                                              });
+                                            }}
+                                            className="w-full py-1.5 px-2.5 border border-orange-300 bg-orange-50 hover:bg-orange-100 text-orange-800 rounded text-[10px] font-bold uppercase tracking-wider transition-colors text-center flex items-center justify-center gap-1.5"
+                                            title="Apaga apenas os arquivos de imagem do Firebase Storage para liberar espaço, mantendo o histórico e os nomes das fotos selecionadas no banco"
+                                          >
+                                            <span>🧹 Liberar Storage ({activeStoragePhotos.length} img • ~{(activeStorageBytes / (1024 * 1024)).toFixed(1)} MB)</span>
+                                          </button>
+                                        </div>
+                                      ) : isStoragePurged ? (
+                                        <div className="col-span-2 pt-2 mt-1 border-t border-dashed border-stone-200">
+                                          <div className="w-full py-1.5 px-2.5 border border-teal-200 bg-teal-50/70 text-teal-800 rounded text-[9.5px] font-bold text-center">
+                                            ✓ Storage liberado (histórico e nomes mantidos)
+                                          </div>
+                                        </div>
+                                      ) : null}
 
                                       {/* Excluir Galeria */}
                                       <button
@@ -5105,16 +5152,24 @@ export default function AdminDashboard({
                           }`}
                         >
                           <div 
-                            onClick={() => setPreviewPhotoModal(photo)}
-                            className="aspect-[4/3] w-full bg-stone-50 overflow-hidden relative cursor-pointer"
-                            title="Clique para ampliar"
+                            onClick={() => photo.url_storage && setPreviewPhotoModal(photo)}
+                            className={`aspect-[4/3] w-full bg-stone-50 overflow-hidden relative ${photo.url_storage ? 'cursor-pointer' : 'cursor-default'}`}
+                            title={photo.url_storage ? "Clique para ampliar" : "Arquivo removido do Storage (histórico mantido)"}
                           >
-                            <img
-                              src={photo.url_storage}
-                              alt={photo.name}
-                              className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200"
-                              loading="lazy"
-                            />
+                            {photo.url_storage ? (
+                              <img
+                                src={photo.url_thumb || photo.url_storage}
+                                alt={photo.name}
+                                className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200"
+                                loading="lazy"
+                              />
+                            ) : (
+                              <div className="w-full h-full flex flex-col items-center justify-center bg-stone-100 text-stone-400 p-3 text-center">
+                                <span className="text-xl mb-1">🗂️</span>
+                                <span className="text-[9px] font-bold uppercase tracking-wider text-stone-500">Storage Liberado</span>
+                                <span className="text-[8px] text-stone-400 mt-0.5 truncate max-w-full">{photo.name}</span>
+                              </div>
+                            )}
                             
                             {/* Destaque Badge */}
                             {photo.destaque && (
@@ -5352,20 +5407,30 @@ export default function AdminDashboard({
                         className="group relative bg-white border border-stone-200 rounded-lg overflow-hidden shadow-2xs hover:shadow-md transition-all flex flex-col"
                       >
                         <div 
-                          onClick={() => setPreviewPhotoModal(photo)}
-                          className="aspect-[4/3] w-full bg-stone-100 overflow-hidden relative cursor-pointer"
+                          onClick={() => photo.url_storage && setPreviewPhotoModal(photo)}
+                          className={`aspect-[4/3] w-full bg-stone-100 overflow-hidden relative ${photo.url_storage ? 'cursor-pointer' : 'cursor-default'}`}
                         >
-                          <img
-                            src={photo.url_storage}
-                            alt={photo.name}
-                            className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
-                            loading="lazy"
-                          />
-                          <div className="absolute inset-0 bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                            <span className="bg-black/70 text-white text-[9px] px-2 py-1 rounded font-bold uppercase tracking-wider backdrop-blur-xs">
-                              🔍 Ampliar
-                            </span>
-                          </div>
+                          {photo.url_storage ? (
+                            <>
+                              <img
+                                src={photo.url_thumb || photo.url_storage}
+                                alt={photo.name}
+                                className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                                loading="lazy"
+                              />
+                              <div className="absolute inset-0 bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                                <span className="bg-black/70 text-white text-[9px] px-2 py-1 rounded font-bold uppercase tracking-wider backdrop-blur-xs">
+                                  🔍 Ampliar
+                                </span>
+                              </div>
+                            </>
+                          ) : (
+                            <div className="w-full h-full flex flex-col items-center justify-center bg-stone-100 text-stone-400 p-3 text-center">
+                              <span className="text-xl mb-1">🗂️</span>
+                              <span className="text-[9px] font-bold uppercase tracking-wider text-stone-500">Storage Liberado</span>
+                              <span className="text-[8px] text-stone-400 mt-0.5">Nome salvo no histórico</span>
+                            </div>
+                          )}
                           <div className="absolute bottom-1.5 left-1.5 bg-black/60 text-white text-[8px] font-mono px-1.5 py-0.5 rounded backdrop-blur-xs">
                             #{index + 1}
                           </div>
@@ -5633,6 +5698,178 @@ export default function AdminDashboard({
         document.body
       )}
 
+      {/* Modal Seguro para Liberar Espaço no Firebase Storage */}
+      {purgeStorageModalData && typeof document !== 'undefined' && createPortal(
+        <PurgeStorageModal
+          data={purgeStorageModalData}
+          onClose={() => setPurgeStorageModalData(null)}
+          onConfirm={async (onProgress) => {
+            if (!onPurgeEventStorage) return { deleted: 0, total: 0, errors: 0 };
+            return await onPurgeEventStorage(purgeStorageModalData.eventId, onProgress);
+          }}
+        />,
+        document.body
+      )}
+
+    </div>
+  );
+}
+
+function PurgeStorageModal({ data, onClose, onConfirm }) {
+  const [confirmed, setConfirmed] = useState(false);
+  const [isPurging, setIsPurging] = useState(false);
+  const [progress, setProgress] = useState({ processed: 0, total: data?.activeFilesCount || 0, deleted: 0, errors: 0 });
+  const [result, setResult] = useState(null);
+
+  if (!data) return null;
+
+  const handleRunPurge = async () => {
+    if (!confirmed || isPurging) return;
+    setIsPurging(true);
+    try {
+      const res = await onConfirm((p) => setProgress(p));
+      setResult(res || { deleted: data.activeFilesCount, total: data.activeFilesCount, errors: 0 });
+    } catch (err) {
+      console.error('[STORAGE] Erro ao liberar Storage:', err);
+      setResult({ deleted: progress.deleted, total: data.activeFilesCount, errors: 1, errorMessage: err?.message });
+    } finally {
+      setIsPurging(false);
+    }
+  };
+
+  const pct = progress.total > 0 ? Math.min(100, Math.round((progress.processed / progress.total) * 100)) : 0;
+
+  return (
+    <div
+      className="fixed inset-0 bg-black/75 z-[110] flex items-center justify-center p-4 animate-fade-in backdrop-blur-xs"
+      onClick={() => { if (!isPurging) onClose(); }}
+    >
+      <div
+        className="bg-white rounded-xl max-w-md w-full overflow-hidden shadow-2xl border border-stone-200 animate-reveal"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="bg-orange-950 text-white p-4 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <span className="text-xl">🧹</span>
+            <div>
+              <h3 className="font-serif-editorial text-lg leading-tight tracking-wide">
+                Liberar Espaço no Storage
+              </h3>
+              <p className="text-[10px] text-orange-200 font-mono tracking-wider truncate max-w-xs">
+                {data.galleryTitle} • {data.activeFilesCount} imagens (~{data.totalSizeMB} MB)
+              </p>
+            </div>
+          </div>
+          {!isPurging && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="text-orange-200 hover:text-white text-xl leading-none"
+            >
+              &times;
+            </button>
+          )}
+        </div>
+
+        <div className="p-5 space-y-4">
+          {result ? (
+            <div className="space-y-3 text-center py-2">
+              <div className="w-12 h-12 mx-auto rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center text-2xl">
+                ✓
+              </div>
+              <h4 className="font-bold text-stone-900 text-sm">
+                Storage liberado com sucesso!
+              </h4>
+              <p className="text-xs text-stone-600 leading-relaxed">
+                <strong>{result.deleted}</strong> de <strong>{result.total}</strong> imagens foram removidas do Firebase Storage.
+                {result.errors > 0 && ` (${result.errors} erro(s) durante a remoção)`}
+              </p>
+              <p className="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg p-2.5">
+                Todo o histórico da galeria, clientes e os <strong>nomes das {data.selectedCount} fotos selecionadas</strong> continuam salvos no painel (incluindo copiar para Lightroom/Windows).
+              </p>
+            </div>
+          ) : isPurging ? (
+            <div className="space-y-3 py-3">
+              <div className="flex items-center justify-between text-xs font-semibold text-stone-700">
+                <span>Removendo imagens do Firebase Storage...</span>
+                <span className="font-mono">{pct}%</span>
+              </div>
+              <div className="w-full h-2.5 bg-stone-200 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-orange-600 transition-all duration-200"
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
+              <p className="text-[11px] text-stone-500 text-center font-mono">
+                {progress.processed} / {progress.total} arquivos processados
+              </p>
+            </div>
+          ) : (
+            <>
+              <div className="bg-red-50 border border-red-200/90 rounded-lg p-3 text-xs text-red-900 space-y-1">
+                <p className="font-bold text-red-950 uppercase tracking-wider text-[10px]">
+                  ⚠️ O que será apagado permanentemente
+                </p>
+                <p className="text-[11.5px] leading-snug">
+                  Os <strong>{data.activeFilesCount} arquivos de imagem (~{data.totalSizeMB} MB)</strong> serão excluídos do Firebase Storage para liberar espaço. O cliente não conseguirá mais visualizar as fotos online nesta galeria.
+                </p>
+              </div>
+
+              <div className="bg-emerald-50 border border-emerald-200/90 rounded-lg p-3 text-xs text-emerald-900 space-y-1">
+                <p className="font-bold text-emerald-950 uppercase tracking-wider text-[10px]">
+                  ✅ O que será mantido no banco de dados
+                </p>
+                <p className="text-[11.5px] leading-snug">
+                  A galeria, os clientes vinculados, todo o histórico e os <strong>nomes das {data.selectedCount} fotos selecionadas</strong> (botões de copiar para Lightroom e Windows continuam funcionando normalmente).
+                </p>
+              </div>
+
+              <label className="flex items-start gap-2.5 p-3 rounded-lg border border-stone-200 bg-stone-50 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={confirmed}
+                  onChange={(e) => setConfirmed(e.target.checked)}
+                  className="mt-0.5 rounded border-stone-300 text-orange-700 focus:ring-orange-600"
+                />
+                <span className="text-[11.5px] text-stone-700 leading-snug">
+                  Confirmo que já finalizei o uso online destas fotos e desejo <strong>apagar os arquivos do Storage</strong> mantendo o histórico.
+                </span>
+              </label>
+            </>
+          )}
+        </div>
+
+        <div className="p-4 bg-stone-50 border-t border-stone-200 flex items-center justify-end gap-2.5">
+          {result ? (
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-5 py-2 bg-stone-900 hover:bg-stone-800 text-white rounded text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
+            >
+              Concluir
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                disabled={isPurging}
+                onClick={onClose}
+                className="px-4 py-2 border border-stone-300 rounded text-xs font-bold text-stone-700 hover:bg-stone-100 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={!confirmed || isPurging}
+                onClick={handleRunPurge}
+                className="px-5 py-2 bg-orange-700 hover:bg-orange-800 disabled:bg-stone-300 disabled:text-stone-500 text-white rounded text-xs font-bold uppercase tracking-wider transition-colors shadow-sm flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
+              >
+                <span>🧹 Apagar Imagens do Storage</span>
+              </button>
+            </>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

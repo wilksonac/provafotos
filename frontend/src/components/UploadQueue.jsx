@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 
 import { storage } from '../lib/firebase';
-import { ref, uploadBytesResumable, getDownloadURL } from 'firebase/storage';
+import { ref, uploadBytes, uploadBytesResumable, getDownloadURL } from 'firebase/storage';
 
 const formatBytes = (bytes, decimals = 2) => {
   if (bytes === 0) return '0 Bytes';
@@ -108,7 +108,8 @@ export default function UploadQueue({
           ctx.drawImage(img, 0, 0, width, height);
           
           // Exporta em JPEG de qualidade 0.6. Um arquivo de 10MB cai para cerca de ~35KB!
-          localDataUrl = canvas.toDataURL('image/jpeg', 0.6);
+          const webpUrl = canvas.toDataURL('image/webp', 0.68);
+          localDataUrl = webpUrl.startsWith('data:image/webp') ? webpUrl : canvas.toDataURL('image/jpeg', 0.6);
         };
         img.src = event.target.result;
       };
@@ -159,61 +160,87 @@ export default function UploadQueue({
     };
   }, [updateFileState, onUploadSuccess]);
 
+const renderResizedBlob = (img, maxDim, webpQuality, jpegQuality, fallbackName) => {
+  return new Promise((resolve) => {
+    try {
+      const canvas = document.createElement('canvas');
+      let width = img.width;
+      let height = img.height;
+
+      if (width > height) {
+        if (width > maxDim) {
+          height = Math.round((height * maxDim) / width);
+          width = maxDim;
+        }
+      } else {
+        if (height > maxDim) {
+          width = Math.round((width * maxDim) / height);
+          height = maxDim;
+        }
+      }
+
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, width, height);
+
+      const finalizeBlob = (blob) => {
+        if (blob) {
+          blob.name = fallbackName;
+          resolve(blob);
+        } else {
+          resolve(null);
+        }
+      };
+
+      canvas.toBlob(
+        (webpBlob) => {
+          if (webpBlob && webpBlob.type === 'image/webp') {
+            finalizeBlob(webpBlob);
+          } else {
+            canvas.toBlob(finalizeBlob, 'image/jpeg', jpegQuality);
+          }
+        },
+        'image/webp',
+        webpQuality
+      );
+    } catch (e) {
+      console.error("Erro na compressão local da imagem:", e);
+      resolve(null);
+    }
+  });
+};
+
 const compressImage = (file) => {
   return new Promise((resolve) => {
     if (!file || !file.type.startsWith('image/')) {
-      resolve(file);
+      resolve({ mainBlob: file, thumbBlob: null });
       return;
     }
 
     const reader = new FileReader();
     reader.onload = (event) => {
       const img = new Image();
-      img.onload = () => {
+      img.onload = async () => {
         try {
-          const canvas = document.createElement('canvas');
-          const maxDim = 1200; // Resolução otimizada para visualização rápida no site
-          let width = img.width;
-          let height = img.height;
-          
-          if (width > height) {
-            if (width > maxDim) {
-              height = Math.round((height * maxDim) / width);
-              width = maxDim;
-            }
-          } else {
-            if (height > maxDim) {
-              width = Math.round((width * maxDim) / height);
-              height = maxDim;
-            }
-          }
-          
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, width, height);
-          
-          canvas.toBlob(
-            (blob) => {
-              if (blob) {
-                blob.name = file.name;
-                resolve(blob);
-              } else {
-                resolve(file);
-              }
-            },
-            'image/jpeg',
-            0.7
-          );
+          // Gera em paralelo a versão principal (1200px) e a miniatura leve para a grade (420px)
+          const [mainBlob, thumbBlob] = await Promise.all([
+            renderResizedBlob(img, 1200, 0.68, 0.7, file.name),
+            renderResizedBlob(img, 420, 0.62, 0.65, file.name)
+          ]);
+          resolve({
+            mainBlob: mainBlob || file,
+            thumbBlob: thumbBlob || null
+          });
         } catch (e) {
-          console.error("Erro na compressão local da imagem:", e);
-          resolve(file);
+          console.error("Erro ao gerar versões otimizadas da imagem:", e);
+          resolve({ mainBlob: file, thumbBlob: null });
         }
       };
-      img.onerror = () => resolve(file);
+      img.onerror = () => resolve({ mainBlob: file, thumbBlob: null });
       img.src = event.target.result;
     };
-    reader.onerror = () => resolve(file);
+    reader.onerror = () => resolve({ mainBlob: file, thumbBlob: null });
     reader.readAsDataURL(file);
   });
 };
@@ -231,12 +258,45 @@ const compressImage = (file) => {
       // Mostra progresso inicial indicando compressão
       updateFileState(item.id, { status: 'uploading', progress: 5 });
       
-      console.log(`[UPLOAD] Comprimindo imagem localmente: ${item.name}`);
-      const fileToUpload = await compressImage(item.file);
-      console.log(`[UPLOAD] Compressão concluída: ${formatBytes(item.file.size)} -> ${formatBytes(fileToUpload.size)}`);
+      console.log(`[UPLOAD] Comprimindo imagem + miniatura localmente: ${item.name}`);
+      const { mainBlob: fileToUpload, thumbBlob } = await compressImage(item.file);
+      console.log(
+        `[UPLOAD] Compressão concluída: ${formatBytes(item.file.size)} -> principal ${formatBytes(fileToUpload.size)}` +
+        (thumbBlob ? ` + thumb ${formatBytes(thumbBlob.size)}` : '')
+      );
 
-      const storageRef = ref(storage, `eventos/${eventId}/${Date.now()}_${item.name}`);
-      const uploadTask = uploadBytesResumable(storageRef, fileToUpload);
+      const uploadTimestamp = Date.now();
+      const baseCleanName = item.name.replace(/\.[^.]+$/, '');
+      const isWebp = fileToUpload.type === 'image/webp';
+      const storageFileName = isWebp ? `${baseCleanName}.webp` : item.name;
+      const storagePath = `eventos/${eventId}/${uploadTimestamp}_${storageFileName}`;
+      const storageRef = ref(storage, storagePath);
+      const uploadMetadata = {
+        contentType: fileToUpload.type || 'image/webp',
+        cacheControl: 'public, max-age=31536000, immutable'
+      };
+
+      // Envia a miniatura em paralelo (arquivo bem leve, ~15-25 KB)
+      let thumbStoragePath = null;
+      let thumbUploadPromise = Promise.resolve(null);
+      if (thumbBlob && uploadBytes) {
+        const isThumbWebp = thumbBlob.type === 'image/webp';
+        thumbStoragePath = `eventos/${eventId}/thumbs/${uploadTimestamp}_${baseCleanName}_thumb.${isThumbWebp ? 'webp' : 'jpg'}`;
+        const thumbRef = ref(storage, thumbStoragePath);
+        const thumbMetadata = {
+          contentType: thumbBlob.type || 'image/webp',
+          cacheControl: 'public, max-age=31536000, immutable'
+        };
+        thumbUploadPromise = uploadBytes(thumbRef, thumbBlob, thumbMetadata)
+          .then((snap) => getDownloadURL(snap.ref))
+          .catch((err) => {
+            console.warn(`[UPLOAD] Miniatura falhou para ${item.name} (usando imagem principal):`, err);
+            thumbStoragePath = null;
+            return null;
+          });
+      }
+
+      const uploadTask = uploadBytesResumable(storageRef, fileToUpload, uploadMetadata);
       
       uploadTasksRef.current[item.id] = uploadTask;
 
@@ -257,8 +317,12 @@ const compressImage = (file) => {
             error: error.message
           });
         },
-        () => {
-          getDownloadURL(uploadTask.snapshot.ref).then((downloadURL) => {
+        async () => {
+          try {
+            const [downloadURL, thumbDownloadURL] = await Promise.all([
+              getDownloadURL(uploadTask.snapshot.ref),
+              thumbUploadPromise
+            ]);
             updateFileState(item.id, {
               status: 'completed',
               progress: 100,
@@ -269,7 +333,10 @@ const compressImage = (file) => {
                 id: item.id,
                 name: item.name,
                 url: downloadURL,
-                size: fileToUpload.size,
+                thumbUrl: thumbDownloadURL || '',
+                storagePath,
+                thumbStoragePath: thumbStoragePath || '',
+                size: fileToUpload.size + (thumbBlob?.size || 0),
                 originalSize: item.size,
                 hash: item.hash || null,
                 forceDuplicate: !!item.forceDuplicate,
@@ -277,7 +344,13 @@ const compressImage = (file) => {
                 destaque: !!item.destaque
               });
             }
-          });
+          } catch (err) {
+            console.error(`[UPLOAD] ❌ Erro ao obter URL de ${item.name}:`, err);
+            updateFileState(item.id, {
+              status: 'failed',
+              error: err.message
+            });
+          }
         }
       );
     } catch (err) {

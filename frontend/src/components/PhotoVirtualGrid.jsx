@@ -101,7 +101,7 @@ const GridCell = React.memo(({ columnIndex, rowIndex, style, data }) => {
         {/* Imagem */}
         <div className="relative w-full aspect-[4/3] flex-grow bg-stone-100 overflow-hidden select-none" style={{ WebkitTouchCallout: 'none' }}>
           <img
-            src={photo.url_storage}
+            src={photo.url_thumb || photo.url_storage}
             alt={photo.name}
             loading="lazy"
             draggable="false"
@@ -275,6 +275,7 @@ export default function PhotoVirtualGrid({
       return {
         id: p.id || p.url_storage || `photo_${idx}`,
         url_storage: p.url_storage || p.url || '',
+        url_thumb: p.url_thumb || '',
         name: p.name || `Foto ${idx + 1}`,
         selecionada: !!p.selecionada,
         destaque: !!p.destaque,
@@ -292,6 +293,7 @@ export default function PhotoVirtualGrid({
         const photoObj = typeof p === 'string' ? {
           id: p,
           url_storage: p,
+          url_thumb: '',
           name: `Foto ${idx + 1}`,
           selecionada: false,
           destaque: false,
@@ -300,6 +302,7 @@ export default function PhotoVirtualGrid({
         } : {
           id: p.id || p.url_storage || `photo_${idx}`,
           url_storage: p.url_storage || p.url || '',
+          url_thumb: p.url_thumb || '',
           name: p.name || `Foto ${idx + 1}`,
           selecionada: !!p.selecionada,
           destaque: !!p.destaque,
@@ -491,11 +494,48 @@ export default function PhotoVirtualGrid({
 
     const safeTitle = String(tituloEvent || 'galeria').replace(/[^\w\-]+/g, '_');
     const extOf = (url, blobType) => {
-      const m = String(url).split('?')[0].match(/\.(jpe?g|png|webp|gif)$/i);
-      if (m) return m[1].toLowerCase();
       if (blobType && blobType.includes('/')) return blobType.split('/')[1].replace('jpeg', 'jpg');
+      const m = String(url).split('?')[0].match(/\.(jpe?g|png|webp|gif)$/i);
+      if (m) return m[1].toLowerCase().replace('jpeg', 'jpg');
       return 'jpg';
     };
+
+    // Converte WebP (ou outros formatos) para JPEG no navegador do cliente para 100% de compatibilidade
+    const convertBlobToJpeg = (blob) => new Promise((resolve) => {
+      if (!blob || blob.type === 'image/jpeg') {
+        resolve(blob);
+        return;
+      }
+      const objectUrl = URL.createObjectURL(blob);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = img.naturalWidth || img.width;
+          canvas.height = img.naturalHeight || img.height;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0);
+          canvas.toBlob(
+            (jpgBlob) => {
+              URL.revokeObjectURL(objectUrl);
+              resolve(jpgBlob || blob);
+            },
+            'image/jpeg',
+            0.92
+          );
+        } catch {
+          URL.revokeObjectURL(objectUrl);
+          resolve(blob);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        resolve(blob);
+      };
+      img.src = objectUrl;
+    });
 
     try {
       const { default: JSZip } = await import('jszip');
@@ -506,9 +546,12 @@ export default function PhotoVirtualGrid({
         const photo = selected[i];
         const res = await fetch(photo.url_storage);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const blob = await res.blob();
+        const rawBlob = await res.blob();
+        const finalBlob = rawBlob.type === 'image/webp' || /\.webp(\?|$)/i.test(photo.url_storage)
+          ? await convertBlobToJpeg(rawBlob)
+          : rawBlob;
         const base = String(photo.name || `foto_${i + 1}`).replace(/\.[^.]+$/, '').replace(/[^\w\-]+/g, '_');
-        zip.file(`${String(i + 1).padStart(3, '0')}_${base}.${extOf(photo.url_storage, blob.type)}`, blob);
+        zip.file(`${String(i + 1).padStart(3, '0')}_${base}.${extOf(photo.url_storage, finalBlob.type)}`, finalBlob);
         done++;
         setDownloadProgress(Math.round((done / selected.length) * 90));
       }

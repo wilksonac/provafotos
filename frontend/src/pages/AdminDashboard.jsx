@@ -1535,18 +1535,20 @@ export default function AdminDashboard({
                         <div
                           key={evento.id}
                           className={`border rounded-xl transition-all duration-200 overflow-hidden shadow-2xs ${
-                            isStripedRow ? 'bg-stone-100/70' : 'bg-white'
+                            isStripedRow ? 'bg-stone-200/75' : 'bg-white'
                           } ${
                             isExpanded
                               ? 'border-stone-400/80 shadow-xs ring-1 ring-stone-900/5'
-                              : 'border-stone-200 hover:border-stone-350'
+                              : isStripedRow
+                                ? 'border-stone-300/80 hover:border-stone-400'
+                                : 'border-stone-200 hover:border-stone-350'
                           }`}
                         >
                           {/* Linha Compacta do Cabeçalho da Galeria */}
                           <div
                             onClick={() => toggleExpandEvent(evento.id)}
                             className={`p-3.5 sm:p-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-3 cursor-pointer select-none transition-colors ${
-                              isStripedRow ? 'hover:bg-stone-200/45' : 'hover:bg-stone-50/80'
+                              isStripedRow ? 'hover:bg-stone-200' : 'hover:bg-stone-50/80'
                             }`}
                           >
                             {/* Lado Esquerdo: Ícone de expansão, Título, Tags e Metadados */}

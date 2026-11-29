@@ -750,6 +750,17 @@ export default function App() {
     return newClient;
   };
 
+  // Excluir cliente
+  const handleDeleteCliente = (clientId) => {
+    if (!clientId) return;
+    if (db) {
+      deleteDoc(doc(db, "clientes", clientId))
+        .then(() => console.log("[FIREBASE] Cliente excluído:", clientId))
+        .catch(err => console.error("[FIREBASE] Erro ao excluir cliente:", err));
+    }
+    setClientes((prev) => prev.filter((c) => c.id !== clientId));
+  };
+
   // Handlers para Eventos/Galerias
   const handleAddEvento = (newEventData, clientObj = null) => {
     const slug = newEventData.titulo
@@ -3462,6 +3473,7 @@ export default function App() {
                 realWeddings={realWeddings}
                 blogPosts={blogPosts}
                 onAddCliente={handleAddCliente}
+                onDeleteCliente={handleDeleteCliente}
                 onAddEvento={handleAddEvento}
                 onUpdateEvento={handleUpdateEvento}
                 onAssociateClientToEvent={handleAssociateClientToEvent}

@@ -52,6 +52,7 @@ export default function AdminDashboard({
   realWeddings = [],
   blogPosts = [],
   onAddCliente,
+  onDeleteCliente,
   onAddEvento,
   onUpdateEvento,
   onAssociateClientToEvent,
@@ -210,6 +211,7 @@ export default function AdminDashboard({
   const [expandedEventIds, setExpandedEventIds] = useState(new Set());
   const [tempTemplate, setTempTemplate] = useState(templateMensagem || DEFAULT_SYSTEM_TEMPLATE);
   const [galleryClientSearch, setGalleryClientSearch] = useState({}); // { [eventId]: string }
+  const [clientSearchQuery, setClientSearchQuery] = useState('');
   const [modalClientSearch, setModalClientSearch] = useState('');
   const [shareModalClientSearch, setShareModalClientSearch] = useState('');
 
@@ -2569,85 +2571,169 @@ export default function AdminDashboard({
       )}
 
       {/* Sub-tab 2: Clientes */}
-      {activeSubTab === 'clients' && (
-        <div className="animate-scale-in">
-          {clientes.length === 0 ? (
-            <div className="text-center py-16 border border-dashed border-stone-200 rounded-xl bg-stone-50/20 text-stone-400 font-serif-editorial">
-              <p className="text-lg">Nenhum cliente cadastrado.</p>
-              <button
-                onClick={() => setActiveSubTab('new-client')}
-                className="mt-4 px-5 py-2 bg-stone-900 text-white font-sans text-xs font-bold uppercase tracking-widest rounded hover:bg-stone-800"
-              >
-                Cadastrar Primeiro Cliente
-              </button>
-            </div>
-          ) : (
-            <div className="overflow-x-auto border border-stone-150 rounded-xl">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="bg-stone-50 border-b border-stone-150 text-[10px] font-bold uppercase tracking-widest text-stone-500">
-                    <th className="py-4.5 px-6">Nome do Cliente</th>
-                    <th className="py-4.5 px-6">E-mail</th>
-                    <th className="py-4.5 px-6">Telefone</th>
-                    <th className="py-4.5 px-6">Galerias Vinculadas</th>
-                    <th className="py-4.5 px-6">Senha de Login</th>
-                    <th className="py-4.5 px-6 text-right">Ações</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-stone-100 text-sm">
-                  {clientes.map((cliente) => {
-                    const linkedGalleries = eventos.filter((e) => e.id_cliente === cliente.id);
-                    return (
-                      <tr key={cliente.id} className="hover:bg-stone-50/50 transition-colors">
-                        <td className="py-4 px-6 font-semibold text-stone-900">{cliente.nome}</td>
-                        <td className="py-4 px-6 text-stone-600">{cliente.email}</td>
-                        <td className="py-4 px-6 text-stone-600">{cliente.telefone}</td>
-                        <td className="py-4 px-6 font-medium text-stone-500">
-                          {linkedGalleries.length === 0 ? (
-                            <span className="text-stone-400 italic text-xs">Nenhuma galeria</span>
-                          ) : (
-                            <div className="flex flex-col gap-0.5">
-                              {linkedGalleries.map((gal) => (
-                                <span key={gal.id} className="text-xs text-stone-700 font-medium">
-                                  &bull; {gal.titulo}
-                                </span>
-                              ))}
-                            </div>
-                          )}
-                        </td>
-                        <td className="py-4 px-6 text-stone-600 font-mono text-xs">
-                          {cliente.senha ? (
-                            <span className="bg-stone-100 px-2 py-1 rounded text-stone-700 border border-stone-200">{cliente.senha}</span>
-                          ) : (
-                            <span className="text-stone-300 italic">Nenhuma</span>
-                          )}
-                        </td>
-                        <td className="py-4 px-6 text-right">
-                          <button
-                            onClick={() => {
-                              setClientForm({
-                                nome: cliente.nome,
-                                email: cliente.email,
-                                telefone: cliente.telefone,
-                                senha: cliente.senha || ''
-                              });
-                              setEditingClientId(cliente.id);
-                              setActiveSubTab('new-client');
-                            }}
-                            className="px-3 py-1.5 border border-stone-250 text-stone-600 rounded text-xs font-bold uppercase tracking-wider hover:bg-stone-50 hover:text-stone-900 transition-colors"
-                          >
-                            Editar
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      )}
+      {activeSubTab === 'clients' && (() => {
+        const q = (clientSearchQuery || '').trim().toLowerCase();
+        const filteredClients = clientes.filter((c) => {
+          if (!q) return true;
+          return (
+            (c.nome || '').toLowerCase().includes(q) ||
+            (c.email || '').toLowerCase().includes(q) ||
+            (c.telefone || '').toLowerCase().includes(q)
+          );
+        });
+
+        return (
+          <div className="animate-scale-in space-y-4">
+            {clientes.length === 0 ? (
+              <div className="text-center py-16 border border-dashed border-stone-200 rounded-xl bg-stone-50/20 text-stone-400 font-serif-editorial">
+                <p className="text-lg">Nenhum cliente cadastrado.</p>
+                <button
+                  onClick={() => setActiveSubTab('new-client')}
+                  className="mt-4 px-5 py-2 bg-stone-900 text-white font-sans text-xs font-bold uppercase tracking-widest rounded hover:bg-stone-800"
+                >
+                  Cadastrar Primeiro Cliente
+                </button>
+              </div>
+            ) : (
+              <>
+                {/* Barra de Busca por Nome, E-mail ou Telefone */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="relative flex-1 max-w-md">
+                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400 text-sm pointer-events-none">
+                      🔍
+                    </span>
+                    <input
+                      type="text"
+                      value={clientSearchQuery}
+                      onChange={(e) => setClientSearchQuery(e.target.value)}
+                      placeholder="Procurar cliente por nome, e-mail ou telefone..."
+                      className="w-full pl-9 pr-9 py-2.5 bg-white border border-stone-200 rounded-xl text-xs text-stone-800 placeholder-stone-400 focus:outline-none focus:border-stone-900 transition-colors shadow-2xs"
+                    />
+                    {clientSearchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setClientSearchQuery('')}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700 text-xs font-bold"
+                        title="Limpar busca"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+                  <span className="text-[11px] text-stone-500 font-medium">
+                    Exibindo <strong>{filteredClients.length}</strong> de <strong>{clientes.length}</strong> cliente{clientes.length !== 1 ? 's' : ''}
+                  </span>
+                </div>
+
+                {filteredClients.length === 0 ? (
+                  <div className="text-center py-12 border border-dashed border-stone-200 rounded-xl bg-stone-50/20 text-stone-400 font-serif-editorial">
+                    <p className="text-sm">Nenhum cliente encontrado para "{clientSearchQuery}".</p>
+                    <button
+                      type="button"
+                      onClick={() => setClientSearchQuery('')}
+                      className="mt-2 text-xs text-stone-900 font-sans font-bold uppercase underline cursor-pointer"
+                    >
+                      Limpar busca
+                    </button>
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto border border-stone-150 rounded-xl">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="bg-stone-50 border-b border-stone-150 text-[10px] font-bold uppercase tracking-widest text-stone-500">
+                          <th className="py-4.5 px-6">Nome do Cliente</th>
+                          <th className="py-4.5 px-6">E-mail</th>
+                          <th className="py-4.5 px-6">Telefone</th>
+                          <th className="py-4.5 px-6">Galerias Vinculadas</th>
+                          <th className="py-4.5 px-6">Senha de Login</th>
+                          <th className="py-4.5 px-6 text-right">Ações</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-stone-100 text-sm">
+                        {filteredClients.map((cliente, idx) => {
+                          const linkedGalleries = eventos.filter(
+                            (e) =>
+                              e.id_cliente === cliente.id ||
+                              (Array.isArray(e.clientes_permitidos) && e.clientes_permitidos.includes(cliente.id))
+                          );
+                          return (
+                            <tr
+                              key={cliente.id}
+                              className={`${idx % 2 === 1 ? 'bg-stone-100/70' : 'bg-white'} hover:bg-stone-200/50 transition-colors`}
+                            >
+                              <td className="py-4 px-6 font-semibold text-stone-900">{cliente.nome}</td>
+                              <td className="py-4 px-6 text-stone-600">{cliente.email}</td>
+                              <td className="py-4 px-6 text-stone-600">{cliente.telefone}</td>
+                              <td className="py-4 px-6 font-medium text-stone-500">
+                                {linkedGalleries.length === 0 ? (
+                                  <span className="text-stone-400 italic text-xs">Nenhuma galeria</span>
+                                ) : (
+                                  <div className="flex flex-col gap-0.5">
+                                    {linkedGalleries.map((gal) => (
+                                      <span key={gal.id} className="text-xs text-stone-700 font-medium">
+                                        &bull; {gal.titulo}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="py-4 px-6 text-stone-600 font-mono text-xs">
+                                {cliente.senha ? (
+                                  <span className="bg-stone-100 px-2 py-1 rounded text-stone-700 border border-stone-200">{cliente.senha}</span>
+                                ) : (
+                                  <span className="text-stone-300 italic">Nenhuma</span>
+                                )}
+                              </td>
+                              <td className="py-4 px-6 text-right">
+                                <div className="flex items-center justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setClientForm({
+                                        nome: cliente.nome,
+                                        email: cliente.email,
+                                        telefone: cliente.telefone,
+                                        senha: cliente.senha || ''
+                                      });
+                                      setEditingClientId(cliente.id);
+                                      setActiveSubTab('new-client');
+                                    }}
+                                    className="px-3 py-1.5 border border-stone-250 bg-white text-stone-600 rounded text-xs font-bold uppercase tracking-wider hover:bg-stone-50 hover:text-stone-900 transition-colors"
+                                  >
+                                    Editar
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const warnLinked = linkedGalleries.length > 0
+                                        ? `\n\nAtenção: este cliente está vinculado a ${linkedGalleries.length} galeria(s) (${linkedGalleries.map((g) => g.titulo).join(', ')}).`
+                                        : '';
+                                      if (confirm(`Deseja realmente excluir o cliente "${cliente.nome}"?${warnLinked}`)) {
+                                        if (onDeleteCliente) {
+                                          onDeleteCliente(cliente.id);
+                                          showAdminToast(`Cliente "${cliente.nome}" excluído.`, 'success');
+                                        }
+                                      }
+                                    }}
+                                    className="px-3 py-1.5 border border-red-200 bg-white text-red-600 rounded text-xs font-bold uppercase tracking-wider hover:bg-red-50 hover:text-red-700 transition-colors"
+                                    title={`Excluir cliente ${cliente.nome}`}
+                                  >
+                                    Excluir
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Sub-tab 3: Register Client */}
       {activeSubTab === 'new-client' && (

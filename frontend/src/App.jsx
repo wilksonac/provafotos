@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import AdminDashboard from './pages/AdminDashboard';
-import UploadQueue from './components/UploadQueue';
-import PhotoVirtualGrid from './components/PhotoVirtualGrid';
+import React, { useState, useEffect, useMemo, lazy, Suspense } from 'react';
+const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
+const UploadQueue = lazy(() => import('./components/UploadQueue'));
+const PhotoVirtualGrid = lazy(() => import('./components/PhotoVirtualGrid'));
 import { sendClientCredentialsEmail, sendSelectionFinalizedEmails } from './lib/brevo';
 import { logActivity, deleteActivityLog, ACTIVITY_TYPES } from './lib/activityLog';
 import { db, auth, storage } from './lib/firebase';
@@ -176,7 +176,7 @@ export default function App() {
     instagram: '@wilksonfotografia',
     email: 'contato@wilksonfotografias.com.br',
     endereco: 'São Paulo - SP',
-    mercado_pago_token: import.meta.env.VITE_MERCADO_PAGO_ACCESS_TOKEN || '',
+    mercado_pago_token: '',
     mercado_pago_ativo: true
   });
   const [templateMensagem, setTemplateMensagem] = useState(
@@ -965,6 +965,97 @@ export default function App() {
             }
           };
         });
+      }
+    }
+  };
+
+  // Alternar marcação "Talvez" (pré-seleção / triagem) de uma foto para um cliente
+  const handleToggleMaybe = (eventId, photoId, isMaybe, clientId) => {
+    if (!clientId) return;
+    let targetEvent = eventos.find(e => e.id === eventId);
+    if (!targetEvent && magicEvent && magicEvent.id === eventId) {
+      targetEvent = magicEvent;
+    }
+    if (!targetEvent) return;
+
+    const eventSelections = targetEvent.selecoes_clientes || {};
+    const clientSelection = eventSelections[clientId] || {
+      fotos_selecionadas: [],
+      status: 'em_progresso',
+      data_finalizacao: null
+    };
+
+    const currentMaybe = clientSelection.fotos_talvez || [];
+    const updatedMaybe = isMaybe
+      ? (currentMaybe.includes(photoId) ? currentMaybe : [...currentMaybe, photoId])
+      : currentMaybe.filter(id => id !== photoId);
+
+    const updatedClientSelection = {
+      ...clientSelection,
+      fotos_talvez: updatedMaybe
+    };
+
+    if (db) {
+      updateDoc(doc(db, "eventos", eventId), {
+        [`selecoes_clientes.${clientId}`]: updatedClientSelection
+      }).catch(err => console.error("[FIREBASE] Erro ao atualizar fotos Talvez:", err));
+    } else {
+      setEventos(prev => prev.map(e => e.id === eventId ? {
+        ...e,
+        selecoes_clientes: { ...(e.selecoes_clientes || {}), [clientId]: updatedClientSelection }
+      } : e));
+      if (magicEvent && magicEvent.id === eventId) {
+        setMagicEvent(prev => prev ? {
+          ...prev,
+          selecoes_clientes: { ...(prev.selecoes_clientes || {}), [clientId]: updatedClientSelection }
+        } : null);
+      }
+    }
+  };
+
+  // Salvar comentário / observação do cliente em uma foto específica
+  const handleSavePhotoComment = (eventId, photoId, commentText, clientId) => {
+    if (!clientId) return;
+    let targetEvent = eventos.find(e => e.id === eventId);
+    if (!targetEvent && magicEvent && magicEvent.id === eventId) {
+      targetEvent = magicEvent;
+    }
+    if (!targetEvent) return;
+
+    const eventSelections = targetEvent.selecoes_clientes || {};
+    const clientSelection = eventSelections[clientId] || {
+      fotos_selecionadas: [],
+      status: 'em_progresso',
+      data_finalizacao: null
+    };
+
+    const trimmed = String(commentText || '').trim().slice(0, 300);
+    const updatedComments = { ...(clientSelection.comentarios_fotos || {}) };
+    if (trimmed) {
+      updatedComments[photoId] = trimmed;
+    } else {
+      delete updatedComments[photoId];
+    }
+
+    const updatedClientSelection = {
+      ...clientSelection,
+      comentarios_fotos: updatedComments
+    };
+
+    if (db) {
+      updateDoc(doc(db, "eventos", eventId), {
+        [`selecoes_clientes.${clientId}`]: updatedClientSelection
+      }).catch(err => console.error("[FIREBASE] Erro ao salvar comentário da foto:", err));
+    } else {
+      setEventos(prev => prev.map(e => e.id === eventId ? {
+        ...e,
+        selecoes_clientes: { ...(e.selecoes_clientes || {}), [clientId]: updatedClientSelection }
+      } : e));
+      if (magicEvent && magicEvent.id === eventId) {
+        setMagicEvent(prev => prev ? {
+          ...prev,
+          selecoes_clientes: { ...(prev.selecoes_clientes || {}), [clientId]: updatedClientSelection }
+        } : null);
       }
     }
   };
@@ -2450,20 +2541,25 @@ export default function App() {
     // Buscar a seleção deste cliente para este evento
     const selectionId = `${matchedEvent.id}_${currentClient.id}`;
     const activeSelection = selecoes.find(s => s.id === selectionId);
-    const selectedPhotoIds = activeSelection ? (activeSelection.fotos_selecionadas || []) : [];
-    const lockedPhotoIds = activeSelection ? (activeSelection.fotos_travadas || []) : [];
+    const directClientSel = matchedEvent.selecoes_clientes ? matchedEvent.selecoes_clientes[currentClient.id] : null;
+    const selectedPhotoIds = activeSelection ? (activeSelection.fotos_selecionadas || []) : (directClientSel?.fotos_selecionadas || []);
+    const lockedPhotoIds = activeSelection ? (activeSelection.fotos_travadas || []) : (directClientSel?.fotos_travadas || []);
+    const maybePhotoIds = (directClientSel?.fotos_talvez || activeSelection?.fotos_talvez || []);
+    const photoCommentsMap = (directClientSel?.comentarios_fotos || activeSelection?.comentarios_fotos || {});
 
     // Mesclar a propriedade selecionada para cada foto a partir das escolhas deste cliente específico
     const photosWithClientSelection = (matchedEvent.fotos || []).map((p, idx) => {
       let photoObj = typeof p === 'string' ? {
         id: p,
         url_storage: p,
+        url_thumb: '',
         name: `Foto ${idx + 1}`,
         destaque: false,
         cena: ''
       } : {
         id: p.id || p.url_storage || `photo_${idx}`,
         url_storage: p.url_storage || p.url || '',
+        url_thumb: p.url_thumb || '',
         name: p.name || `Foto ${idx + 1}`,
         destaque: !!p.destaque,
         cena: p.cena || ''
@@ -2472,7 +2568,9 @@ export default function App() {
       return {
         ...photoObj,
         selecionada: isSelected,
-        travada: isSelected && lockedPhotoIds.includes(photoObj.id)
+        travada: isSelected && lockedPhotoIds.includes(photoObj.id),
+        talvez: maybePhotoIds.includes(photoObj.id),
+        comentario: photoCommentsMap[photoObj.id] || ''
       };
     });
 
@@ -2518,53 +2616,64 @@ export default function App() {
           </button>
         </div>
         <div className="flex-grow flex flex-col min-h-0 relative">
-          <PhotoVirtualGrid
-            key={`${matchedEvent.id}_${currentClient.id}_${photosWithClientSelection.length}_${isFinalized ? 'finalizada' : 'ativa'}_lim_${effectiveLimit}_ext_${effectivePermitirExtras}`}
-            eventId={matchedEvent.id}
-            initialPhotos={photosWithClientSelection}
-            categoriasFotos={matchedEvent.categorias_fotos}
-            limiteFotos={effectiveLimit}
-            statusEvento={isFinalized ? 'finalizada' : matchedEvent.status}
-            permitirExtras={effectivePermitirExtras}
-            selecaoLivre={matchedEvent.selecao_livre}
-            valorFotoExtra={matchedEvent.valor_foto_extra}
-            marcaDaguaAtiva={matchedEvent.marca_dagua_ativa}
-            marcaDaguaTexto={matchedEvent.marca_dagua_texto}
-            marcaDaguaOpacidade={matchedEvent.marca_dagua_opacidade}
-            marcaDaguaMiniaturas={matchedEvent.marca_dagua_miniaturas}
-            marcaDaguaExpandida={matchedEvent.marca_dagua_expandida}
-            marcaDaguaEstilo={matchedEvent.marca_dagua_estilo || 'leve'}
-            tipoGaleria={matchedEvent.tipo_galeria}
-            permitirDownload={matchedEvent.permitir_download}
-            pagamentoExtrasConfirmado={
-              matchedEvent.pagamento_extras_confirmado ||
-              (matchedEvent.selecoes_clientes && matchedEvent.selecoes_clientes[currentClient.id]?.pagamento_extras_confirmado) ||
-              (activeSelection && activeSelection.pagamento_extras_confirmado)
+          <Suspense
+            fallback={
+              <div className="flex-grow flex flex-col items-center justify-center py-20 text-stone-500 gap-3">
+                <div className="w-7 h-7 border-2 border-stone-300 border-t-stone-800 rounded-full animate-spin" />
+                <span className="text-[11px] uppercase tracking-widest font-semibold">Carregando galeria...</span>
+              </div>
             }
-            tituloEvent={matchedEvent.titulo}
-            dataEvent={matchedEvent.data}
-            onToggleSelection={(photoId, isSelected) => handleToggleSelection(matchedEvent.id, photoId, isSelected, currentClient.id)}
-            onFinalizeEvent={(eventId) => handleFinalizeEvent(eventId, currentClient.id)}
-            onPaymentSuccess={(paymentData) => handlePaymentSuccess(matchedEvent.id, currentClient.id, paymentData)}
-            onDownloadPhotos={(count) => {
-              recordActivity({
-                type: ACTIVITY_TYPES.GALLERY_DOWNLOAD,
-                actorType: 'client',
-                clientId: currentClient.id,
-                clientName: currentClient.nome,
-                clientEmail: currentClient.email,
-                eventId: matchedEvent.id,
-                eventTitle: matchedEvent.titulo,
-                message: `${currentClient.nome} baixou ${count} ${count === 1 ? 'foto' : 'fotos'} da galeria ${matchedEvent.titulo}`,
-                meta: { count }
-              });
-            }}
-            clienteObj={currentClient}
-            eventoObj={matchedEvent}
-            mercadoPagoToken={contato?.mercado_pago_token || import.meta.env.VITE_MERCADO_PAGO_ACCESS_TOKEN || ''}
-            isDemo={!matchedEvent.fotos || matchedEvent.fotos.length === 0}
-            isAdmin={false}
-          />
+          >
+            <PhotoVirtualGrid
+              key={`${matchedEvent.id}_${currentClient.id}_${photosWithClientSelection.length}_${isFinalized ? 'finalizada' : 'ativa'}_lim_${effectiveLimit}_ext_${effectivePermitirExtras}`}
+              eventId={matchedEvent.id}
+              initialPhotos={photosWithClientSelection}
+              categoriasFotos={matchedEvent.categorias_fotos}
+              limiteFotos={effectiveLimit}
+              statusEvento={isFinalized ? 'finalizada' : matchedEvent.status}
+              permitirExtras={effectivePermitirExtras}
+              selecaoLivre={matchedEvent.selecao_livre}
+              valorFotoExtra={matchedEvent.valor_foto_extra}
+              marcaDaguaAtiva={matchedEvent.marca_dagua_ativa}
+              marcaDaguaTexto={matchedEvent.marca_dagua_texto}
+              marcaDaguaOpacidade={matchedEvent.marca_dagua_opacidade}
+              marcaDaguaMiniaturas={matchedEvent.marca_dagua_miniaturas}
+              marcaDaguaExpandida={matchedEvent.marca_dagua_expandida}
+              marcaDaguaEstilo={matchedEvent.marca_dagua_estilo || 'leve'}
+              tipoGaleria={matchedEvent.tipo_galeria}
+              permitirDownload={matchedEvent.permitir_download}
+              pagamentoExtrasConfirmado={
+                matchedEvent.pagamento_extras_confirmado ||
+                (matchedEvent.selecoes_clientes && matchedEvent.selecoes_clientes[currentClient.id]?.pagamento_extras_confirmado) ||
+                (activeSelection && activeSelection.pagamento_extras_confirmado)
+              }
+              tituloEvent={matchedEvent.titulo}
+              dataEvent={matchedEvent.data}
+              onToggleSelection={(photoId, isSelected) => handleToggleSelection(matchedEvent.id, photoId, isSelected, currentClient.id)}
+              onToggleMaybe={(photoId, isMaybe) => handleToggleMaybe(matchedEvent.id, photoId, isMaybe, currentClient.id)}
+              onSavePhotoComment={(photoId, commentText) => handleSavePhotoComment(matchedEvent.id, photoId, commentText, currentClient.id)}
+              onFinalizeEvent={(eventId) => handleFinalizeEvent(eventId, currentClient.id)}
+              onPaymentSuccess={(paymentData) => handlePaymentSuccess(matchedEvent.id, currentClient.id, paymentData)}
+              onDownloadPhotos={(count) => {
+                recordActivity({
+                  type: ACTIVITY_TYPES.GALLERY_DOWNLOAD,
+                  actorType: 'client',
+                  clientId: currentClient.id,
+                  clientName: currentClient.nome,
+                  clientEmail: currentClient.email,
+                  eventId: matchedEvent.id,
+                  eventTitle: matchedEvent.titulo,
+                  message: `${currentClient.nome} baixou ${count} ${count === 1 ? 'foto' : 'fotos'} da galeria ${matchedEvent.titulo}`,
+                  meta: { count }
+                });
+              }}
+              clienteObj={currentClient}
+              eventoObj={matchedEvent}
+              mercadoPagoToken={contato?.mercado_pago_token || ''}
+              isDemo={!matchedEvent.fotos || matchedEvent.fotos.length === 0}
+              isAdmin={false}
+            />
+          </Suspense>
         </div>
       </div>
     );
@@ -3337,57 +3446,66 @@ export default function App() {
               </div>
             </div>
           ) : (
-            <AdminDashboard
-              clientes={clientes}
-              eventos={eventos}
-              selecoes={selecoes}
-              portfolio={portfolio}
-              realWeddings={realWeddings}
-              blogPosts={blogPosts}
-              onAddCliente={handleAddCliente}
-              onAddEvento={handleAddEvento}
-              onUpdateEvento={handleUpdateEvento}
-              onAssociateClientToEvent={handleAssociateClientToEvent}
-              onSelectEventUpload={triggerEventUpload}
-              onSelectEventView={triggerEventView}
-              onConfirmPayment={handleConfirmPayment}
-              onDeleteEvento={handleDeleteEvento}
-              onPurgeEventStorage={handlePurgeEventStorage}
-              onReopenEvento={handleReopenEvento}
-              onToggleClientLockedPhotos={handleToggleClientLockedPhotos}
-              onAddPortfolioPhoto={handleAddPortfolioPhoto}
-              onDeletePortfolioPhoto={handleDeletePortfolioPhoto}
-              onLogout={handleAdminLogout}
-              onSetEventCover={handleSetEventCover}
-              onDeleteEventPhoto={handleDeleteEventPhoto}
-              onUpdatePhotoCategory={handleUpdatePhotoCategory}
-              onSetPortfolioCover={handleSetPortfolioCover}
-              onAddRealWedding={handleAddRealWedding}
-              onDeleteRealWedding={handleDeleteRealWedding}
-              onAddBlogPost={handleAddBlogPost}
-              onDeleteBlogPost={handleDeleteBlogPost}
-              onSetPortfolioBanner={handleSetPortfolioBanner}
-              onUnassociateClient={handleUnassociateClient}
-              onUpdateClientSelectionLimit={handleUpdateClientSelectionLimit}
-              onUpdateClientSelectionExtras={handleUpdateClientSelectionExtras}
-              contato={contato}
-              onSaveContato={handleSaveContato}
-              templateMensagem={templateMensagem}
-              onSaveTemplateMensagem={handleSaveTemplateMensagem}
-              categoriasFornecedores={categoriasFornecedores}
-              fornecedores={fornecedores}
-              onSaveCategoryExplanation={handleSaveCategoryExplanation}
-              onAddVendor={handleAddVendor}
-              onUpdateVendor={handleUpdateVendor}
-              onDeleteVendor={handleDeleteVendor}
-              onAddCategoryFornecedor={handleAddCategoryFornecedor}
-              onDeleteCategoryFornecedor={handleDeleteCategoryFornecedor}
-              categoriasGaleria={categoriasGaleria}
-              onSaveCategoriasGaleria={handleSaveCategoriasGaleria}
-              activityLogs={activityLogs}
-              onDeleteActivityLog={handleDeleteActivityLog}
-              onClearAllActivityLogs={handleClearAllActivityLogs}
-            />
+            <Suspense
+              fallback={
+                <div className="w-full max-w-5xl mx-auto py-24 flex flex-col items-center justify-center text-stone-500 gap-3">
+                  <div className="w-7 h-7 border-2 border-stone-300 border-t-stone-800 rounded-full animate-spin" />
+                  <span className="text-[11px] uppercase tracking-widest font-semibold">Carregando Painel Admin...</span>
+                </div>
+              }
+            >
+              <AdminDashboard
+                clientes={clientes}
+                eventos={eventos}
+                selecoes={selecoes}
+                portfolio={portfolio}
+                realWeddings={realWeddings}
+                blogPosts={blogPosts}
+                onAddCliente={handleAddCliente}
+                onAddEvento={handleAddEvento}
+                onUpdateEvento={handleUpdateEvento}
+                onAssociateClientToEvent={handleAssociateClientToEvent}
+                onSelectEventUpload={triggerEventUpload}
+                onSelectEventView={triggerEventView}
+                onConfirmPayment={handleConfirmPayment}
+                onDeleteEvento={handleDeleteEvento}
+                onPurgeEventStorage={handlePurgeEventStorage}
+                onReopenEvento={handleReopenEvento}
+                onToggleClientLockedPhotos={handleToggleClientLockedPhotos}
+                onAddPortfolioPhoto={handleAddPortfolioPhoto}
+                onDeletePortfolioPhoto={handleDeletePortfolioPhoto}
+                onLogout={handleAdminLogout}
+                onSetEventCover={handleSetEventCover}
+                onDeleteEventPhoto={handleDeleteEventPhoto}
+                onUpdatePhotoCategory={handleUpdatePhotoCategory}
+                onSetPortfolioCover={handleSetPortfolioCover}
+                onAddRealWedding={handleAddRealWedding}
+                onDeleteRealWedding={handleDeleteRealWedding}
+                onAddBlogPost={handleAddBlogPost}
+                onDeleteBlogPost={handleDeleteBlogPost}
+                onSetPortfolioBanner={handleSetPortfolioBanner}
+                onUnassociateClient={handleUnassociateClient}
+                onUpdateClientSelectionLimit={handleUpdateClientSelectionLimit}
+                onUpdateClientSelectionExtras={handleUpdateClientSelectionExtras}
+                contato={contato}
+                onSaveContato={handleSaveContato}
+                templateMensagem={templateMensagem}
+                onSaveTemplateMensagem={handleSaveTemplateMensagem}
+                categoriasFornecedores={categoriasFornecedores}
+                fornecedores={fornecedores}
+                onSaveCategoryExplanation={handleSaveCategoryExplanation}
+                onAddVendor={handleAddVendor}
+                onUpdateVendor={handleUpdateVendor}
+                onDeleteVendor={handleDeleteVendor}
+                onAddCategoryFornecedor={handleAddCategoryFornecedor}
+                onDeleteCategoryFornecedor={handleDeleteCategoryFornecedor}
+                categoriasGaleria={categoriasGaleria}
+                onSaveCategoriasGaleria={handleSaveCategoriasGaleria}
+                activityLogs={activityLogs}
+                onDeleteActivityLog={handleDeleteActivityLog}
+                onClearAllActivityLogs={handleClearAllActivityLogs}
+              />
+            </Suspense>
           )
         )}
 
@@ -3407,13 +3525,22 @@ export default function App() {
               </button>
             </div>
             
-            <UploadQueue
-              eventId={activeEvent.id}
-              categories={activeEvent.categorias_fotos || ['Destaques', 'Preparativos', 'Cerimônia', 'Recepção']}
-              existingPhotos={activeEvent.fotos || []}
-              onUploadSuccess={handleUploadSuccess}
-              onFinished={() => setActiveTab('admin')}
-            />
+            <Suspense
+              fallback={
+                <div className="w-full max-w-2xl bg-white border border-stone-200 rounded-b-xl py-16 flex flex-col items-center justify-center text-stone-500 gap-3">
+                  <div className="w-6 h-6 border-2 border-stone-300 border-t-stone-800 rounded-full animate-spin" />
+                  <span className="text-[11px] uppercase tracking-widest font-semibold">Carregando módulo de upload...</span>
+                </div>
+              }
+            >
+              <UploadQueue
+                eventId={activeEvent.id}
+                categories={activeEvent.categorias_fotos || ['Destaques', 'Preparativos', 'Cerimônia', 'Recepção']}
+                existingPhotos={activeEvent.fotos || []}
+                onUploadSuccess={handleUploadSuccess}
+                onFinished={() => setActiveTab('admin')}
+              />
+            </Suspense>
           </div>
         )}
 

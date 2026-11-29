@@ -1,27 +1,22 @@
-const BREVO_API_KEY = import.meta.env.VITE_BREVO_API_KEY;
 const BREVO_SENDER_EMAIL = "wilksonfotografias@gmail.com";
 const BREVO_SENDER_NAME = "WILKSON FOTOGRAFIAS";
 
 /**
- * Sends a transactional email via Brevo.
+ * Sends a transactional email via secure Vercel Serverless Function (/api/brevo).
+ * A chave BREVO_API_KEY fica protegida exclusivamente no servidor.
  */
 async function sendEmailRaw({ to, subject, htmlContent }) {
   try {
     const payload = {
-      sender: {
-        name: BREVO_SENDER_NAME,
-        email: BREVO_SENDER_EMAIL,
-      },
       to,
       subject,
       htmlContent,
     };
 
-    const response = await fetch("/api-brevo", {
+    const response = await fetch("/api/brevo", {
       method: "POST",
       headers: {
         accept: "application/json",
-        "api-key": BREVO_API_KEY,
         "content-type": "application/json",
       },
       body: JSON.stringify(payload),

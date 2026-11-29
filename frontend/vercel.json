@@ -1,12 +1,13 @@
 {
-  "rewrites": [
+  "headers": [
     {
-      "source": "/api-brevo",
-      "destination": "https://api.brevo.com/v3/smtp/email"
-    },
-    {
-      "source": "/api-mercadopago/:path*",
-      "destination": "https://api.mercadopago.com/:path*"
+      "source": "/assets/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
     }
   ]
 }

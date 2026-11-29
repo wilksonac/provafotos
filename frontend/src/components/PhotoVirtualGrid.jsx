@@ -7,6 +7,7 @@ const isPhotoInScene = (photo, scene) => {
   if (!photo) return false;
   if (scene === 'Todas') return true;
   if (scene === 'Selecionadas') return !!photo.selecionada;
+  if (scene === '★ Talvez') return !!photo.talvez;
 
   const sceneNorm = String(scene || '').trim().toLowerCase();
   const photoCenaNorm = String(photo.cena || '').trim().toLowerCase();
@@ -47,7 +48,10 @@ const GridCell = React.memo(({ columnIndex, rowIndex, style, data }) => {
     columnWidth, 
     gap, 
     currentStatus, 
-    handlePhotoClick, 
+    handlePhotoClick,
+    handleToggleMaybeClick,
+    handleToggleCompare,
+    comparePhotoIds,
     handleImageClick,
     marcaDaguaAtiva,
     marcaDaguaTexto,
@@ -75,11 +79,24 @@ const GridCell = React.memo(({ columnIndex, rowIndex, style, data }) => {
   };
 
   const isSelected = photo.selecionada;
+  const isMaybe = !!photo.talvez;
+  const isCompared = (comparePhotoIds || []).includes(photo.id);
+  const hasComment = !!(photo.comentario && photo.comentario.trim());
   const isLocked = currentStatus !== 'ativa';
 
   const handleHeartClick = (e) => {
     e.stopPropagation(); // Impede de abrir a foto no Lightbox
     handlePhotoClick(photo.id);
+  };
+
+  const handleMaybeBtnClick = (e) => {
+    e.stopPropagation();
+    if (handleToggleMaybeClick) handleToggleMaybeClick(photo.id);
+  };
+
+  const handleCompareBtnClick = (e) => {
+    e.stopPropagation();
+    if (handleToggleCompare) handleToggleCompare(photo.id);
   };
 
   return (
@@ -167,23 +184,54 @@ const GridCell = React.memo(({ columnIndex, rowIndex, style, data }) => {
             </div>
           )}
 
-          {/* Indicador de Seleção / Coração no Canto */}
-          {photo.travada ? (
-            <div className="absolute top-3 right-3 z-10" title="Foto confirmada anteriormente (Travada)">
+          {/* Botões Rápidos no Canto Superior Direito: Talvez, Comparar e Coração */}
+          <div className="absolute top-2.5 right-2.5 z-10 flex items-center gap-1.5">
+            {/* Botão Comparar Lado a Lado */}
+            <button
+              type="button"
+              onClick={handleCompareBtnClick}
+              title={isCompared ? 'Remover da comparação' : 'Comparar lado a lado (escolha 2 fotos)'}
+              className={`p-1.5 rounded-full backdrop-blur-md transition-all duration-200 text-[11px] leading-none ${
+                isCompared
+                  ? 'bg-indigo-600 text-white shadow-md ring-2 ring-indigo-300 opacity-100'
+                  : 'bg-white/80 hover:bg-white text-stone-600 hover:text-indigo-700 opacity-0 group-hover:opacity-100'
+              }`}
+            >
+              ⚖️
+            </button>
+
+            {/* Botão Talvez (Pré-seleção) */}
+            {!isLocked && (
+              <button
+                type="button"
+                onClick={handleMaybeBtnClick}
+                title={isMaybe ? 'Remover de Talvez' : 'Marcar como Talvez (pré-seleção)'}
+                className={`p-1.5 rounded-full backdrop-blur-md transition-all duration-200 text-[11px] leading-none ${
+                  isMaybe
+                    ? 'bg-amber-400 text-stone-950 shadow-md opacity-100'
+                    : 'bg-white/80 hover:bg-white text-stone-600 hover:text-amber-600 opacity-0 group-hover:opacity-100'
+                }`}
+              >
+                {isMaybe ? '★' : '☆'}
+              </button>
+            )}
+
+            {/* Indicador de Seleção / Coração */}
+            {photo.travada ? (
               <button
                 type="button"
                 onClick={handleHeartClick}
+                title="Foto confirmada anteriormente (Travada)"
                 className="p-1.5 px-2 rounded-full backdrop-blur-md bg-stone-900/90 hover:bg-stone-950 text-amber-400 border border-amber-400/40 shadow-md flex items-center gap-1 transition-all duration-200"
               >
                 <span className="text-xs">🔒</span>
                 <span className="text-[8px] font-extrabold uppercase tracking-wider text-amber-300">Fixa</span>
               </button>
-            </div>
-          ) : !isLocked && (
-            <div className="absolute top-3 right-3 transition-opacity duration-300 z-10">
+            ) : !isLocked && (
               <button
                 type="button"
                 onClick={handleHeartClick}
+                title={isSelected ? 'Desmarcar foto' : 'Selecionar foto'}
                 className={`p-2 rounded-full backdrop-blur-md transition-all duration-200 ${
                   isSelected
                     ? 'bg-stone-900 text-white shadow-md'
@@ -194,8 +242,8 @@ const GridCell = React.memo(({ columnIndex, rowIndex, style, data }) => {
                   <path strokeLinecap="round" strokeLinejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
                 </svg>
               </button>
-            </div>
-          )}
+            )}
+          </div>
 
           {/* Número Identificador */}
           <span className="absolute bottom-2.5 left-2.5 px-2 py-0.5 bg-black/40 backdrop-blur-sm rounded text-[9px] font-medium text-white tracking-widest opacity-0 group-hover:opacity-100 transition-opacity duration-300 z-10">
@@ -204,21 +252,36 @@ const GridCell = React.memo(({ columnIndex, rowIndex, style, data }) => {
         </div>
 
         {/* Rodapé minimalista */}
-        <div className="px-2.5 py-2 flex items-center justify-between bg-white border-t border-stone-100 z-10">
+        <div className="px-2.5 py-2 flex items-center justify-between gap-1.5 bg-white border-t border-stone-100 z-10">
           <span className="text-[10px] font-medium tracking-widest text-stone-500 uppercase truncate">
             {photo.name}
           </span>
-          {isSelected && (
-            photo.travada ? (
-              <span className="text-[8px] font-extrabold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-250 uppercase tracking-wider flex items-center gap-0.5">
-                <span>🔒</span> Confirmada
+          <div className="flex items-center gap-1 flex-shrink-0">
+            {hasComment && (
+              <span
+                className="text-[10px] bg-amber-50 text-amber-800 border border-amber-200 px-1.5 py-0.2 rounded"
+                title={`Nota: ${photo.comentario}`}
+              >
+                💬
               </span>
-            ) : (
-              <span className="text-[9px] font-bold text-stone-900 uppercase tracking-widest animate-pulse">
-                Selecionada
+            )}
+            {isMaybe && !isSelected && (
+              <span className="text-[8px] font-bold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200 uppercase tracking-wider">
+                ★ Talvez
               </span>
-            )
-          )}
+            )}
+            {isSelected && (
+              photo.travada ? (
+                <span className="text-[8px] font-extrabold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-250 uppercase tracking-wider flex items-center gap-0.5">
+                  <span>🔒</span> Confirmada
+                </span>
+              ) : (
+                <span className="text-[9px] font-bold text-stone-900 uppercase tracking-widest animate-pulse">
+                  Selecionada
+                </span>
+              )
+            )}
+          </div>
         </div>
       </div>
     </div>
@@ -246,6 +309,8 @@ export default function PhotoVirtualGrid({
   tituloEvent = 'Casamento Rafaela & Augusto',
   dataEvent = '18 de Junho de 2026',
   onToggleSelection,
+  onToggleMaybe,
+  onSavePhotoComment,
   onFinalizeEvent,
   onPaymentSuccess,
   onDownloadPhotos,
@@ -280,7 +345,9 @@ export default function PhotoVirtualGrid({
         selecionada: !!p.selecionada,
         destaque: !!p.destaque,
         cena: p.cena || '',
-        travada: !!p.travada
+        travada: !!p.travada,
+        talvez: !!p.talvez,
+        comentario: p.comentario || ''
       };
     });
   });
@@ -298,7 +365,9 @@ export default function PhotoVirtualGrid({
           selecionada: false,
           destaque: false,
           cena: '',
-          travada: false
+          travada: false,
+          talvez: false,
+          comentario: ''
         } : {
           id: p.id || p.url_storage || `photo_${idx}`,
           url_storage: p.url_storage || p.url || '',
@@ -307,7 +376,9 @@ export default function PhotoVirtualGrid({
           selecionada: !!p.selecionada,
           destaque: !!p.destaque,
           cena: p.cena || '',
-          travada: !!p.travada
+          travada: !!p.travada,
+          talvez: !!p.talvez,
+          comentario: p.comentario || ''
         };
         return photoObj;
       });
@@ -333,7 +404,7 @@ export default function PhotoVirtualGrid({
   const [activeScene, setActiveScene] = useState('Todas');
 
   const availableScenes = useMemo(() => {
-    const scenes = ['Todas', 'Selecionadas'];
+    const scenes = ['Todas', 'Selecionadas', '★ Talvez'];
     
     // Categorias configuradas no evento ou padrão caso vazio
     const configuredCats = (Array.isArray(categoriasFotos) && categoriasFotos.length > 0)
@@ -393,9 +464,13 @@ export default function PhotoVirtualGrid({
     }
   }, [availableScenes, activeScene]);
   
-  // Estado para visualização de Lightbox
+  // Estado para visualização de Lightbox, Comparação Lado a Lado e Comentários
   const [activeLightboxIndex, setActiveLightboxIndex] = useState(null);
   const [isShrunk, setIsShrunk] = useState(false);
+  const [comparePhotoIds, setComparePhotoIds] = useState([]);
+  const [isCompareModalOpen, setIsCompareModalOpen] = useState(false);
+  const [commentDraft, setCommentDraft] = useState('');
+  const [commentSavedFlash, setCommentSavedFlash] = useState(false);
 
   // Estados para Proteção Antifurto e Antiprint (para clientes)
   const [isWindowBlurred, setIsWindowBlurred] = useState(false);
@@ -724,6 +799,54 @@ export default function PhotoVirtualGrid({
     });
   }, [currentStatus, limiteFotos, selecaoLivre, permitirExtras, onToggleSelection, triggerSecurityWarning]);
 
+  const handleToggleMaybeClick = useCallback((photoId) => {
+    if (currentStatus !== 'ativa') return;
+    setPhotos((prevPhotos) => {
+      const targetPhoto = prevPhotos.find((p) => p.id === photoId);
+      if (!targetPhoto) return prevPhotos;
+      const nextMaybe = !targetPhoto.talvez;
+      if (onToggleMaybe) {
+        onToggleMaybe(photoId, nextMaybe);
+      }
+      return prevPhotos.map((photo) =>
+        photo.id === photoId ? { ...photo, talvez: nextMaybe } : photo
+      );
+    });
+  }, [currentStatus, onToggleMaybe]);
+
+  const handleSaveComment = useCallback((photoId, text) => {
+    if (currentStatus !== 'ativa') return;
+    const trimmed = String(text || '').trim().slice(0, 300);
+    setPhotos((prevPhotos) =>
+      prevPhotos.map((photo) =>
+        photo.id === photoId ? { ...photo, comentario: trimmed } : photo
+      )
+    );
+    if (onSavePhotoComment) {
+      onSavePhotoComment(photoId, trimmed);
+    }
+    setCommentSavedFlash(true);
+    setTimeout(() => setCommentSavedFlash(false), 1800);
+  }, [currentStatus, onSavePhotoComment]);
+
+  const handleToggleCompare = useCallback((photoId) => {
+    setComparePhotoIds((prev) => {
+      if (prev.includes(photoId)) {
+        const next = prev.filter((id) => id !== photoId);
+        if (next.length < 2) setIsCompareModalOpen(false);
+        return next;
+      }
+      if (prev.length === 0) {
+        return [photoId];
+      }
+      // Já tem 1 (ou 2): substitui o segundo e abre a comparação lado a lado
+      const next = [prev[0], photoId];
+      setIsCompareModalOpen(true);
+      setActiveLightboxIndex(null);
+      return next;
+    });
+  }, []);
+
   const handleFinalize = () => {
     setCurrentStatus('finalizada');
     setShowConfirmModal(false);
@@ -737,11 +860,13 @@ export default function PhotoVirtualGrid({
     if (activeLightboxIndex === null) return;
 
     const handleKeyDown = (e) => {
+      const tag = e.target?.tagName;
+      const isTyping = tag === 'INPUT' || tag === 'TEXTAREA';
       if (e.key === 'Escape') {
         setActiveLightboxIndex(null);
-      } else if (e.key === 'ArrowRight') {
+      } else if (!isTyping && e.key === 'ArrowRight') {
         setActiveLightboxIndex((prev) => (prev < visiblePhotos.length - 1 ? prev + 1 : prev));
-      } else if (e.key === 'ArrowLeft') {
+      } else if (!isTyping && e.key === 'ArrowLeft') {
         setActiveLightboxIndex((prev) => (prev > 0 ? prev - 1 : prev));
       }
     };
@@ -757,6 +882,9 @@ export default function PhotoVirtualGrid({
     gap: gridLayout.gap,
     currentStatus,
     handlePhotoClick,
+    handleToggleMaybeClick,
+    handleToggleCompare,
+    comparePhotoIds,
     handleImageClick: (index) => setActiveLightboxIndex(index),
     marcaDaguaAtiva,
     marcaDaguaTexto,
@@ -770,7 +898,10 @@ export default function PhotoVirtualGrid({
     gridLayout.columnWidth, 
     gridLayout.gap, 
     currentStatus, 
-    handlePhotoClick, 
+    handlePhotoClick,
+    handleToggleMaybeClick,
+    handleToggleCompare,
+    comparePhotoIds,
     marcaDaguaAtiva, 
     marcaDaguaTexto, 
     marcaDaguaOpacidade, 
@@ -796,6 +927,17 @@ export default function PhotoVirtualGrid({
   }, [dataEvent]);
 
   const activeLightboxPhoto = (activeLightboxIndex !== null && activeLightboxIndex < visiblePhotos.length) ? visiblePhotos[activeLightboxIndex] : null;
+
+  useEffect(() => {
+    setCommentDraft(activeLightboxPhoto?.comentario || '');
+    setCommentSavedFlash(false);
+  }, [activeLightboxPhoto?.id]);
+
+  const comparePhotos = useMemo(() => {
+    return comparePhotoIds
+      .map((id) => photos.find((p) => p.id === id))
+      .filter(Boolean);
+  }, [comparePhotoIds, photos]);
 
   // Cálculos dinâmicos para colapso do cabeçalho cinematográfico no scroll
   const coverHeight = isShrunk ? 60 : (isMobile ? 180 : 320);
@@ -1304,13 +1446,13 @@ export default function PhotoVirtualGrid({
             </button>
           </div>
 
-          {/* Bottom Bar: Heart Selection Toggle & Key Help */}
-          <div className="w-full px-6 py-6 bg-gradient-to-t from-black/80 to-transparent flex flex-col items-center gap-3">
-            <div className="flex items-center gap-4">
+          {/* Bottom Bar: Heart Selection Toggle, Talvez, Comparar & Comentário */}
+          <div className="w-full px-4 sm:px-6 py-4 bg-gradient-to-t from-black/90 via-black/75 to-transparent flex flex-col items-center gap-3">
+            <div className="flex items-center justify-center gap-2.5 flex-wrap">
               <button
                 onClick={() => handlePhotoClick(activeLightboxPhoto.id)}
                 disabled={currentStatus !== 'ativa'}
-                className={`px-6 py-3 rounded-full text-xs font-bold uppercase tracking-widest flex items-center gap-2.5 shadow-lg transition-all duration-300 ${
+                className={`px-5 py-2.5 rounded-full text-xs font-bold uppercase tracking-widest flex items-center gap-2 shadow-lg transition-all duration-300 ${
                   activeLightboxPhoto.selecionada
                     ? activeLightboxPhoto.travada
                       ? 'bg-amber-500 hover:bg-amber-400 text-stone-950 font-extrabold ring-2 ring-amber-300'
@@ -1332,13 +1474,191 @@ export default function PhotoVirtualGrid({
                   </>
                 )}
               </button>
+
+              {currentStatus === 'ativa' && (
+                <button
+                  type="button"
+                  onClick={() => handleToggleMaybeClick(activeLightboxPhoto.id)}
+                  className={`px-4 py-2.5 rounded-full text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 transition-all ${
+                    activeLightboxPhoto.talvez
+                      ? 'bg-amber-400 text-stone-950 shadow-md'
+                      : 'bg-white/10 hover:bg-white/20 text-white border border-white/20'
+                  }`}
+                >
+                  <span>{activeLightboxPhoto.talvez ? '★' : '☆'}</span>
+                  <span>Talvez</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => handleToggleCompare(activeLightboxPhoto.id)}
+                className={`px-4 py-2.5 rounded-full text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 transition-all ${
+                  comparePhotoIds.includes(activeLightboxPhoto.id)
+                    ? 'bg-indigo-600 text-white shadow-md ring-2 ring-indigo-300'
+                    : 'bg-white/10 hover:bg-white/20 text-white border border-white/20'
+                }`}
+              >
+                <span>⚖️</span>
+                <span>{comparePhotoIds.includes(activeLightboxPhoto.id) ? 'Na Comparação' : 'Comparar'}</span>
+              </button>
             </div>
+
+            {/* Comentário / Observação da Foto para o Fotógrafo */}
+            {(currentStatus === 'ativa' || activeLightboxPhoto.comentario) && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleSaveComment(activeLightboxPhoto.id, commentDraft);
+                }}
+                className="w-full max-w-xl flex items-center gap-2 bg-white/10 border border-white/15 rounded-full px-3.5 py-1.5 backdrop-blur-md"
+              >
+                <span className="text-sm flex-shrink-0">💬</span>
+                <input
+                  type="text"
+                  value={commentDraft}
+                  onChange={(e) => setCommentDraft(e.target.value)}
+                  disabled={currentStatus !== 'ativa'}
+                  maxLength={300}
+                  placeholder="Deixe uma nota para o fotógrafo (ex: deixar em P&B, foto para quadro...)"
+                  className="flex-1 bg-transparent text-xs text-white placeholder-stone-400 focus:outline-none disabled:opacity-80"
+                />
+                {currentStatus === 'ativa' && (
+                  <button
+                    type="submit"
+                    className={`px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-colors flex-shrink-0 ${
+                      commentSavedFlash
+                        ? 'bg-emerald-500 text-white'
+                        : 'bg-white text-stone-900 hover:bg-stone-200'
+                    }`}
+                  >
+                    {commentSavedFlash ? '✓ Salvo' : 'Salvar Nota'}
+                  </button>
+                )}
+              </form>
+            )}
             
-            <p className="text-[9px] text-stone-500 uppercase tracking-widest font-semibold mt-1">
-              Pressione as setas &larr; &rarr; ou toque nas laterais para navegar. ESC para fechar.
+            <p className="text-[9px] text-stone-500 uppercase tracking-widest font-semibold">
+              Pressione as setas &larr; &rarr; para navegar &bull; ESC para fechar
             </p>
           </div>
 
+        </div>
+      )}
+
+      {/* Barra Flutuante de Comparação (quando 1 foto foi marcada para comparar) */}
+      {comparePhotoIds.length === 1 && !isCompareModalOpen && (
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[950] bg-indigo-950/95 text-white border border-indigo-400/40 px-4 py-2.5 rounded-full shadow-2xl backdrop-blur-md flex items-center gap-3 text-xs animate-fade-in">
+          <span>⚖️</span>
+          <span className="font-medium">
+            <strong>1/2 foto</strong> selecionada — clique em <strong>⚖️</strong> em outra foto para comparar lado a lado
+          </span>
+          <button
+            type="button"
+            onClick={() => setComparePhotoIds([])}
+            className="text-[10px] font-bold uppercase tracking-wider bg-white/15 hover:bg-white/25 px-2.5 py-1 rounded-full transition-colors"
+          >
+            Cancelar
+          </button>
+        </div>
+      )}
+
+      {/* Modal de Comparação Lado a Lado (2 Fotos) */}
+      {isCompareModalOpen && comparePhotos.length === 2 && (
+        <div
+          className="fixed inset-0 bg-stone-950/95 backdrop-blur-md z-[1000] flex flex-col animate-fade-in select-none"
+          onClick={() => {
+            setIsCompareModalOpen(false);
+            setComparePhotoIds([]);
+          }}
+        >
+          <div
+            className="w-full px-5 py-3.5 border-b border-white/10 flex items-center justify-between text-white"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-2.5">
+              <span className="text-lg">⚖️</span>
+              <div>
+                <h3 className="font-serif-editorial text-base sm:text-lg tracking-wide">
+                  Comparar Fotos Lado a Lado
+                </h3>
+                <p className="text-[10px] text-stone-400 uppercase tracking-widest">
+                  Compare os detalhes e escolha sua favorita
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setIsCompareModalOpen(false);
+                setComparePhotoIds([]);
+              }}
+              className="px-4 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-xs font-bold uppercase tracking-wider transition-colors"
+            >
+              ✕ Fechar
+            </button>
+          </div>
+
+          <div
+            className="flex-1 overflow-y-auto p-4 sm:p-6 grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 items-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {comparePhotos.map((photo, idx) => (
+              <div
+                key={photo.id}
+                className={`bg-stone-900 rounded-xl border overflow-hidden flex flex-col shadow-2xl ${
+                  photo.selecionada ? 'border-emerald-400 ring-2 ring-emerald-400/30' : 'border-white/10'
+                }`}
+              >
+                <div className="relative bg-black flex items-center justify-center aspect-[4/3] max-h-[60vh] overflow-hidden">
+                  <img
+                    src={photo.url_storage}
+                    alt={photo.name}
+                    draggable="false"
+                    className="w-full h-full object-contain pointer-events-none select-none protected-photo"
+                  />
+                  <div className="absolute inset-0 z-10 select-none" style={{ WebkitTouchCallout: 'none' }} />
+                  <span className="absolute top-3 left-3 bg-black/70 text-white text-[10px] font-bold uppercase tracking-widest px-2.5 py-1 rounded-full border border-white/15">
+                    Foto {idx === 0 ? 'A' : 'B'}
+                  </span>
+                </div>
+
+                <div className="p-3.5 bg-stone-900 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-mono text-stone-300 truncate max-w-[180px]" title={photo.name}>
+                    {photo.name}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    {currentStatus === 'ativa' && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleMaybeClick(photo.id)}
+                          className={`px-3 py-1.5 rounded-full text-[10px] font-bold uppercase tracking-wider transition-colors ${
+                            photo.talvez
+                              ? 'bg-amber-400 text-stone-950'
+                              : 'bg-white/10 hover:bg-white/20 text-stone-200'
+                          }`}
+                        >
+                          {photo.talvez ? '★ Talvez' : '☆ Talvez'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handlePhotoClick(photo.id)}
+                          className={`px-4 py-1.5 rounded-full text-[10px] font-bold uppercase tracking-wider transition-colors ${
+                            photo.selecionada
+                              ? 'bg-emerald-500 hover:bg-emerald-600 text-white'
+                              : 'bg-white hover:bg-stone-200 text-stone-950'
+                          }`}
+                        >
+                          {photo.travada ? '🔒 Confirmada' : photo.selecionada ? '♥ Selecionada' : '♡ Escolher'}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 

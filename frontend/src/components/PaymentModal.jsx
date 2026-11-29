@@ -53,14 +53,6 @@ export default function PaymentModal({
       return;
     }
 
-    if (!effectiveToken) {
-      setPixData(null);
-      setIsApproved(false);
-      setLoading(false);
-      setError('Token de Acesso do Mercado Pago não configurado. Por favor, acesse o Painel > aba 💳 Pagamento PIX, cole o seu Access Token e clique em Salvar.');
-      return;
-    }
-
     let isMounted = true;
 
     async function generatePix() {
@@ -72,7 +64,6 @@ export default function PaymentModal({
         description: `Fotos Extras (${extraCount} fotos) - ${evento?.titulo || 'Galeria'}`,
         payerEmail: cliente?.email || 'cliente.pagador@gmail.com',
         payerName: cliente?.nome || 'Cliente',
-        accessToken: effectiveToken,
         externalReference: `${evento?.id || 'evt'}_${cliente?.id || 'cli'}_${Date.now()}`
       });
 

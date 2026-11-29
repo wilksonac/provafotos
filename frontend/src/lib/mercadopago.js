@@ -1,27 +1,21 @@
 /**
  * Serviço de Integração Mercado Pago - PIX Instantâneo
  * WILKSON FOTOGRAFIAS
+ *
+ * Todas as requisições passam pela função serverless segura (/api/mercadopago),
+ * mantendo o MERCADO_PAGO_ACCESS_TOKEN protegido exclusivamente no servidor.
  */
 
-const DEFAULT_ACCESS_TOKEN = import.meta.env.VITE_MERCADO_PAGO_ACCESS_TOKEN || "";
+const MERCADO_PAGO_ENDPOINT = "/api/mercadopago";
 
 /**
- * Retorna a base URL da API Mercado Pago (usando proxy local ou direto)
- */
-function getApiBaseUrl() {
-  // Em desenvolvimento ou ambientes com proxy do Vite / Vercel
-  return "/api-mercadopago";
-}
-
-/**
- * Cria uma cobrança PIX no Mercado Pago
+ * Cria uma cobrança PIX no Mercado Pago via função serverless segura
  * @param {Object} params
  * @param {number} params.amount - Valor da transação em Reais (ex: 50.00)
  * @param {string} params.description - Descrição do pagamento (ex: "Fotos Extras - Galeria Casamento")
  * @param {string} params.payerEmail - E-mail do pagador
  * @param {string} [params.payerName] - Nome completo do pagador
  * @param {string} [params.payerCpf] - CPF do pagador
- * @param {string} [params.accessToken] - Token de acesso do Mercado Pago (se omitido, usa o padrão do .env)
  * @param {string} [params.externalReference] - Referência externa (ex: id_evento_id_cliente)
  */
 export async function createPixPayment({
@@ -30,17 +24,8 @@ export async function createPixPayment({
   payerEmail,
   payerName = "Cliente",
   payerCpf = "",
-  accessToken = DEFAULT_ACCESS_TOKEN,
   externalReference = ""
 }) {
-  const token = (accessToken || "").trim();
-  if (!token) {
-    return {
-      success: false,
-      error: "Token de Acesso do Mercado Pago não configurado. Por favor, configure o Access Token nas configurações do sistema."
-    };
-  }
-
   // Validação mínima do valor
   const numericAmount = parseFloat(amount);
   if (isNaN(numericAmount) || numericAmount <= 0) {
@@ -78,38 +63,16 @@ export async function createPixPayment({
   };
 
   const headers = {
-    Authorization: `Bearer ${token}`,
     "Content-Type": "application/json",
     "X-Idempotency-Key": `pix_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`
   };
 
   try {
-    let response;
-    const proxyUrl = `${getApiBaseUrl()}/v1/payments`;
-
-    try {
-      response = await fetch(proxyUrl, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(payload)
-      });
-      // Se a rota proxy retornar 404 ou 405 (ex: proxy indisponível), tenta conexão direta
-      if (!response.ok && (response.status === 404 || response.status === 405)) {
-        console.warn(`[MERCADO PAGO] Proxy retornou HTTP ${response.status}, tentando API direta...`);
-        response = await fetch("https://api.mercadopago.com/v1/payments", {
-          method: "POST",
-          headers,
-          body: JSON.stringify(payload)
-        });
-      }
-    } catch (proxyErr) {
-      console.warn("[MERCADO PAGO] Falha na rota proxy, tentando API direta...", proxyErr);
-      response = await fetch("https://api.mercadopago.com/v1/payments", {
-        method: "POST",
-        headers,
-        body: JSON.stringify(payload)
-      });
-    }
+    const response = await fetch(MERCADO_PAGO_ENDPOINT, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload)
+    });
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
@@ -157,41 +120,20 @@ export async function createPixPayment({
 }
 
 /**
- * Consulta o status atualizado de uma cobrança no Mercado Pago
+ * Consulta o status atualizado de uma cobrança no Mercado Pago via função serverless segura
  * @param {Object} params
  * @param {string|number} params.paymentId - ID do pagamento no Mercado Pago
- * @param {string} [params.accessToken] - Token de acesso
  */
-export async function checkPixPaymentStatus({ paymentId, accessToken = DEFAULT_ACCESS_TOKEN }) {
-  const token = (accessToken || "").trim();
-  if (!token || !paymentId) {
-    return { success: false, error: "paymentId e accessToken são obrigatórios." };
+export async function checkPixPaymentStatus({ paymentId }) {
+  if (!paymentId) {
+    return { success: false, error: "paymentId é obrigatório." };
   }
 
-  const headers = {
-    Authorization: `Bearer ${token}`,
-    "Content-Type": "application/json"
-  };
-
   try {
-    let response;
-    const proxyUrl = `${getApiBaseUrl()}/v1/payments/${paymentId}`;
-
-    try {
-      response = await fetch(proxyUrl, { method: "GET", headers });
-      if (!response.ok && (response.status === 404 || response.status === 405)) {
-        console.warn(`[MERCADO PAGO] Consulta via proxy retornou HTTP ${response.status}, tentando API direta...`);
-        response = await fetch(`https://api.mercadopago.com/v1/payments/${paymentId}`, {
-          method: "GET",
-          headers
-        });
-      }
-    } catch (proxyErr) {
-      response = await fetch(`https://api.mercadopago.com/v1/payments/${paymentId}`, {
-        method: "GET",
-        headers
-      });
-    }
+    const response = await fetch(
+      `${MERCADO_PAGO_ENDPOINT}?paymentId=${encodeURIComponent(paymentId)}`,
+      { method: "GET" }
+    );
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));

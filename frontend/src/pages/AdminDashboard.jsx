@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { createPortal } from 'react-dom';
-import PaymentReport from '../components/PaymentReport';
-import ActivityHistory from '../components/ActivityHistory';
+const PaymentReport = lazy(() => import('../components/PaymentReport'));
+const ActivityHistory = lazy(() => import('../components/ActivityHistory'));
 
 const getEventStatus = (evento) => {
   if (evento.status === 'finalizada') return 'finalizada';
@@ -191,6 +191,14 @@ export default function AdminDashboard({
   const [categoriasFotos, setCategoriasFotos] = useState(['Destaques', 'Preparativos', 'Cerimônia', 'Recepção']);
   const [reopenModalData, setReopenModalData] = useState(null);
   const [purgeStorageModalData, setPurgeStorageModalData] = useState(null);
+  const [adminToast, setAdminToast] = useState(null);
+
+  const showAdminToast = (message, tone = 'dark') => {
+    setAdminToast({ message, tone, id: Date.now() });
+    setTimeout(() => {
+      setAdminToast((prev) => (prev && prev.message === message ? null : prev));
+    }, 3000);
+  };
 
   const [copySuccess, setCopySuccess] = useState(null);
   const [editingClientId, setEditingClientId] = useState(null);
@@ -258,12 +266,16 @@ export default function AdminDashboard({
         }
       }
       const clientObj = clientes.find((c) => c.id === cid) || { id: cid, nome: 'Cliente' };
+      const commentsMap = clientSel?.comentarios_fotos || {};
       photoIds.forEach((pid) => {
         if (!selectedPhotoIdToClients[pid]) {
           selectedPhotoIdToClients[pid] = [];
         }
         if (!selectedPhotoIdToClients[pid].some((c) => c.id === cid)) {
-          selectedPhotoIdToClients[pid].push(clientObj);
+          selectedPhotoIdToClients[pid].push({
+            ...clientObj,
+            comment: commentsMap[pid] || ''
+          });
         }
       });
     });
@@ -1201,6 +1213,28 @@ export default function AdminDashboard({
               return 0;
             };
 
+            const getEventStorageBytes = (evt) => {
+              return (evt.fotos || []).reduce((acc, p) => {
+                if (p && (p.storagePath || p.url_storage || p.url)) {
+                  return acc + (Number(p?.size) || 150 * 1024);
+                }
+                return acc;
+              }, 0);
+            };
+
+            const isGalleryReadyToPurge = (evt) => {
+              const st = getEventStatus(evt);
+              return (st === 'finalizada' || st === 'expirada') && getEventStorageBytes(evt) > 0;
+            };
+
+            const totalStorageBytesAll = eventos.reduce((acc, evt) => acc + getEventStorageBytes(evt), 0);
+            const totalStorageMB = totalStorageBytesAll / (1024 * 1024);
+            const totalStorageDisplay = totalStorageMB >= 1024
+              ? `${(totalStorageMB / 1024).toFixed(2)} GB`
+              : `${totalStorageMB.toFixed(1)} MB`;
+            const storageFreeQuotaPct = Math.min(100, (totalStorageMB / 5120) * 100);
+            const readyToPurgeCount = eventos.filter(isGalleryReadyToPurge).length;
+
             const filteredEventos = eventos
               .filter((evento) => {
                 const computedStatus = getEventStatus(evento);
@@ -1208,6 +1242,7 @@ export default function AdminDashboard({
                 if (statusFilter === 'aberta') statusMatch = (computedStatus === 'ativa');
                 else if (statusFilter === 'concluida') statusMatch = (computedStatus === 'finalizada');
                 else if (statusFilter === 'expirada') statusMatch = (computedStatus === 'expirada');
+                else if (statusFilter === 'prontas_liberar') statusMatch = isGalleryReadyToPurge(evento);
 
                 const categoryMatch = matchesGalleryCategory(evento, categoryFilter);
 
@@ -1235,6 +1270,10 @@ export default function AdminDashboard({
                 return statusMatch && categoryMatch && searchMatch;
               })
               .sort((a, b) => {
+                if (gallerySortBy === 'maior_storage') {
+                  return getEventStorageBytes(b) - getEventStorageBytes(a);
+                }
+
                 if (gallerySortBy === 'data_criacao') {
                   const timeA = getEventCreationTime(a);
                   const timeB = getEventCreationTime(b);
@@ -1403,6 +1442,47 @@ export default function AdminDashboard({
                   </button>
                 </div>
 
+                {/* Medidor Compacto de Uso do Firebase Storage */}
+                <div className="p-3 bg-white border border-stone-200/90 rounded-xl shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex-1 min-w-0 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-[10px]">
+                      <span className="font-bold uppercase tracking-widest text-stone-500 flex items-center gap-1.5">
+                        <span>💾</span> Uso Estimado do Storage
+                      </span>
+                      <span className="font-mono font-bold text-stone-800">
+                        {totalStorageDisplay} <span className="text-stone-400 font-normal">/ 5 GB ({storageFreeQuotaPct.toFixed(1)}%)</span>
+                      </span>
+                    </div>
+                    <div className="w-full h-1.5 bg-stone-100 rounded-full overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all duration-500 ${
+                          storageFreeQuotaPct >= 85
+                            ? 'bg-red-500'
+                            : storageFreeQuotaPct >= 65
+                              ? 'bg-amber-500'
+                              : 'bg-emerald-500'
+                        }`}
+                        style={{ width: `${Math.max(1.5, storageFreeQuotaPct)}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  {readyToPurgeCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setStatusFilter(statusFilter === 'prontas_liberar' ? 'all' : 'prontas_liberar')}
+                      className={`px-3 py-1.5 rounded-lg text-[9.5px] font-bold uppercase tracking-wider transition-all border flex items-center gap-1.5 flex-shrink-0 cursor-pointer ${
+                        statusFilter === 'prontas_liberar'
+                          ? 'bg-orange-700 text-white border-orange-800 shadow-xs'
+                          : 'bg-orange-50 hover:bg-orange-100 text-orange-800 border-orange-250'
+                      }`}
+                      title="Ver galerias já concluídas ou expiradas que ainda possuem imagens ocupando espaço no Storage"
+                    >
+                      <span>🧹 Prontas p/ Liberar ({readyToPurgeCount})</span>
+                    </button>
+                  )}
+                </div>
+
                 {/* Filtros de Status & Controles de Expansão */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 bg-stone-50/50 border border-stone-200/80 rounded-xl">
                   <div className="flex items-center gap-3">
@@ -1442,6 +1522,7 @@ export default function AdminDashboard({
                         <option value="data_criacao_antiga">🕒 Mais Antigas (Criação)</option>
                         <option value="data_evento">📅 Mais Recente (Expiração / Data)</option>
                         <option value="data_antiga">📅 Mais Antiga (Expiração / Data)</option>
+                        <option value="maior_storage">💾 Maior uso de Storage</option>
                       </select>
                     </div>
 
@@ -2099,27 +2180,53 @@ export default function AdminDashboard({
                                               </button>
 
                                               {c.telefone && (
-                                                <button
-                                                  type="button"
-                                                  onClick={() => {
-                                                    const initialForm = {
-                                                      observacoes: '',
-                                                      emailSuporte: 'wilkson@gmail.com',
-                                                      nomeFotografo: 'Wilkson Albuquerque Carvalho',
-                                                      prazo: evento.data || '',
-                                                      customMessage: ''
-                                                    };
-                                                    const msg = getCompiledMessage(evento, c, initialForm, templateMensagem || null);
-                                                    const cleanPhone = c.telefone.replace(/\D/g, '');
-                                                    const formattedPhone = cleanPhone.length === 10 || cleanPhone.length === 11 ? '55' + cleanPhone : cleanPhone;
-                                                    const waUrl = `https://api.whatsapp.com/send?phone=${formattedPhone}&text=${encodeURIComponent(msg)}`;
-                                                    window.open(waUrl, '_blank');
-                                                  }}
-                                                  className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 border border-emerald-250 text-emerald-800 rounded text-[8.5px] font-bold uppercase tracking-wider transition-colors flex items-center gap-1"
-                                                  title={`Enviar WhatsApp com link e credenciais para ${c.nome}`}
-                                                >
-                                                  <span>💬 WhatsApp</span>
-                                                </button>
+                                                <>
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                      const initialForm = {
+                                                        observacoes: '',
+                                                        emailSuporte: 'wilkson@gmail.com',
+                                                        nomeFotografo: 'Wilkson Albuquerque Carvalho',
+                                                        prazo: evento.data || '',
+                                                        customMessage: ''
+                                                      };
+                                                      const msg = getCompiledMessage(evento, c, initialForm, templateMensagem || null);
+                                                      const cleanPhone = c.telefone.replace(/\D/g, '');
+                                                      const formattedPhone = cleanPhone.length === 10 || cleanPhone.length === 11 ? '55' + cleanPhone : cleanPhone;
+                                                      const waUrl = `https://api.whatsapp.com/send?phone=${formattedPhone}&text=${encodeURIComponent(msg)}`;
+                                                      window.open(waUrl, '_blank');
+                                                    }}
+                                                    className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 border border-emerald-250 text-emerald-800 rounded text-[8.5px] font-bold uppercase tracking-wider transition-colors flex items-center gap-1"
+                                                    title={`Enviar WhatsApp com link e credenciais para ${c.nome}`}
+                                                  >
+                                                    <span>💬 WhatsApp</span>
+                                                  </button>
+
+                                                  {statusSel !== 'finalizada' && (
+                                                    <button
+                                                      type="button"
+                                                      onClick={() => {
+                                                        const firstName = (c.nome || 'Cliente').split(' ')[0];
+                                                        const link = getShareLink(evento.token, c.id);
+                                                        const prazoStr = evento.data
+                                                          ? `\n📅 Prazo da galeria: *${evento.data.split('-').reverse().join('/')}*`
+                                                          : '';
+                                                        const statusHint = selecionadasCount > 0
+                                                          ? `Vi que você já escolheu *${selecionadasCount} foto${selecionadasCount > 1 ? 's' : ''}* e falta apenas concluir a seleção.`
+                                                          : `Sua galeria já está disponível aguardando a sua escolha de fotos.`;
+                                                        const reminderMsg = `Olá, ${firstName}! Tudo bem? 😊\n\nPassando rapidinho para lembrar da seleção da galeria *${evento.titulo}*. ${statusHint}${prazoStr}\n\n🔗 Acesse diretamente por aqui:\n${link}\n\nQualquer dúvida estou à disposição!`;
+                                                        const cleanPhone = c.telefone.replace(/\D/g, '');
+                                                        const formattedPhone = cleanPhone.length === 10 || cleanPhone.length === 11 ? '55' + cleanPhone : cleanPhone;
+                                                        window.open(`https://api.whatsapp.com/send?phone=${formattedPhone}&text=${encodeURIComponent(reminderMsg)}`, '_blank');
+                                                      }}
+                                                      className="px-2 py-1 bg-amber-50 hover:bg-amber-100 border border-amber-250 text-amber-800 rounded text-[8.5px] font-bold uppercase tracking-wider transition-colors flex items-center gap-1"
+                                                      title={`Enviar lembrete amigável no WhatsApp para ${c.nome} finalizar a seleção`}
+                                                    >
+                                                      <span>⏰ Lembrete</span>
+                                                    </button>
+                                                  )}
+                                                </>
                                               )}
                                             </div>
 
@@ -3371,27 +3478,45 @@ export default function AdminDashboard({
 
       {/* Sub-tab: Pagamento PIX Automático (Mercado Pago) */}
       {activeSubTab === 'pagamento' && (
-        <PaymentReport
-          eventos={eventos}
-          clientes={clientes}
-          selecoes={selecoes}
-          contatoForm={contatoForm}
-          setContatoForm={setContatoForm}
-          showMercadoPagoToken={showMercadoPagoToken}
-          setShowMercadoPagoToken={setShowMercadoPagoToken}
-          onSaveContato={onSaveContato}
-          onConfirmPayment={onConfirmPayment}
-        />
+        <Suspense
+          fallback={
+            <div className="py-16 flex flex-col items-center justify-center text-stone-500 gap-2.5">
+              <div className="w-6 h-6 border-2 border-stone-300 border-t-stone-800 rounded-full animate-spin" />
+              <span className="text-[10px] uppercase tracking-widest font-semibold">Carregando módulo de pagamentos...</span>
+            </div>
+          }
+        >
+          <PaymentReport
+            eventos={eventos}
+            clientes={clientes}
+            selecoes={selecoes}
+            contatoForm={contatoForm}
+            setContatoForm={setContatoForm}
+            showMercadoPagoToken={showMercadoPagoToken}
+            setShowMercadoPagoToken={setShowMercadoPagoToken}
+            onSaveContato={onSaveContato}
+            onConfirmPayment={onConfirmPayment}
+          />
+        </Suspense>
       )}
 
       {/* Sub-tab: Histórico / Log de Atividades */}
       {activeSubTab === 'history' && (
-        <ActivityHistory
-          logs={activityLogs}
-          eventos={eventos}
-          onDeleteLog={onDeleteActivityLog}
-          onClearAllLogs={onClearAllActivityLogs}
-        />
+        <Suspense
+          fallback={
+            <div className="py-16 flex flex-col items-center justify-center text-stone-500 gap-2.5">
+              <div className="w-6 h-6 border-2 border-stone-300 border-t-stone-800 rounded-full animate-spin" />
+              <span className="text-[10px] uppercase tracking-widest font-semibold">Carregando histórico de atividades...</span>
+            </div>
+          }
+        >
+          <ActivityHistory
+            logs={activityLogs}
+            eventos={eventos}
+            onDeleteLog={onDeleteActivityLog}
+            onClearAllLogs={onClearAllActivityLogs}
+          />
+        </Suspense>
       )}
 
       {/* Sub-tab 5: Portfólio */}
@@ -5309,12 +5434,12 @@ export default function AdminDashboard({
                 
                 <div className="flex items-center gap-2">
                   {selectedPhotos.length > 0 && (
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 flex-wrap">
                       <button
                         type="button"
                         onClick={() => {
                           navigator.clipboard.writeText(lrNames);
-                          alert("Lista Lightroom copiada para a área de transferência!");
+                          showAdminToast('Lista Lightroom copiada para a área de transferência!', 'success');
                         }}
                         className="px-2.5 py-1 bg-white hover:bg-stone-100 border border-stone-250 text-stone-700 rounded text-[9px] font-bold uppercase tracking-wider transition-colors shadow-2xs"
                         title="Copiar lista de nomes para Lightroom"
@@ -5325,12 +5450,91 @@ export default function AdminDashboard({
                         type="button"
                         onClick={() => {
                           navigator.clipboard.writeText(winNames);
-                          alert("Lista Windows copiada para a área de transferência!");
+                          showAdminToast('Lista Windows copiada para a área de transferência!', 'success');
                         }}
                         className="px-2.5 py-1 bg-white hover:bg-stone-100 border border-stone-250 text-stone-700 rounded text-[9px] font-bold uppercase tracking-wider transition-colors shadow-2xs"
                         title="Copiar lista de nomes para pesquisa no Windows"
                       >
                         📋 Windows
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const clientLabel = filterClientId
+                            ? (clientes.find((c) => c.id === filterClientId)?.nome || 'Cliente')
+                            : (clientsWithSelections.map((item) => item.client.nome).join(', ') || 'Todos os clientes');
+                          const rowsHtml = selectedPhotos.map((p, idx) => {
+                            const notes = (p.selectedByClients || [])
+                              .filter((c) => c.comment)
+                              .map((c) => `<strong>${c.nome}:</strong> ${c.comment}`)
+                              .join(' | ');
+                            return `
+                              <tr>
+                                <td style="padding:7px 10px;border-bottom:1px solid #e7e5e4;color:#78716c;font-family:monospace;">${String(idx + 1).padStart(3, '0')}</td>
+                                <td style="padding:7px 10px;border-bottom:1px solid #e7e5e4;font-family:monospace;font-weight:600;color:#1c1917;">${p.name}</td>
+                                <td style="padding:7px 10px;border-bottom:1px solid #e7e5e4;color:#57534e;">${p.cena || 'Geral'}</td>
+                                <td style="padding:7px 10px;border-bottom:1px solid #e7e5e4;color:#92400e;">${notes || '—'}</td>
+                              </tr>`;
+                          }).join('');
+
+                          const printWin = window.open('', '_blank', 'width=900,height=700');
+                          if (!printWin) {
+                            showAdminToast('Permita pop-ups para gerar o comprovante PDF.', 'error');
+                            return;
+                          }
+                          printWin.document.write(`
+                            <!DOCTYPE html>
+                            <html lang="pt-BR">
+                            <head>
+                              <meta charset="UTF-8" />
+                              <title>Comprovante de Seleção - ${modalEvent.titulo}</title>
+                              <style>
+                                body { font-family: Georgia, serif; color: #1c1917; margin: 32px; background: #fff; }
+                                .header { border-bottom: 2px solid #1c1917; padding-bottom: 16px; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: flex-end; }
+                                .brand { font-size: 20px; letter-spacing: 0.16em; text-transform: uppercase; margin: 0; }
+                                .sub { font-family: sans-serif; font-size: 10px; text-transform: uppercase; letter-spacing: 0.2em; color: #78716c; margin-top: 4px; }
+                                .meta { font-family: sans-serif; font-size: 12px; background: #fafaf9; border: 1px solid #e7e5e4; border-radius: 6px; padding: 14px 16px; margin-bottom: 20px; line-height: 1.7; }
+                                table { width: 100%; border-collapse: collapse; font-family: sans-serif; font-size: 11.5px; }
+                                th { text-align: left; padding: 8px 10px; background: #f5f5f4; border-bottom: 2px solid #d6d3d1; font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: #57534e; }
+                                @media print { body { margin: 16px; } }
+                              </style>
+                            </head>
+                            <body>
+                              <div class="header">
+                                <div>
+                                  <h1 class="brand">WILKSON FOTOGRAFIAS</h1>
+                                  <div class="sub">Comprovante de Seleção de Fotos</div>
+                                </div>
+                                <div style="font-family:sans-serif;font-size:11px;color:#78716c;">
+                                  Emitido em ${new Date().toLocaleDateString('pt-BR')} às ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                                </div>
+                              </div>
+                              <div class="meta">
+                                <div><strong>Galeria:</strong> ${modalEvent.titulo}</div>
+                                <div><strong>Cliente(s):</strong> ${clientLabel}</div>
+                                <div><strong>Total de fotos escolhidas:</strong> ${selectedPhotos.length} foto${selectedPhotos.length > 1 ? 's' : ''}</div>
+                              </div>
+                              <table>
+                                <thead>
+                                  <tr>
+                                    <th style="width:55px;">#</th>
+                                    <th>Arquivo</th>
+                                    <th style="width:130px;">Pasta / Cena</th>
+                                    <th>Observações / Notas do Cliente</th>
+                                  </tr>
+                                </thead>
+                                <tbody>${rowsHtml}</tbody>
+                              </table>
+                              <script>window.onload = function() { window.print(); };</script>
+                            </body>
+                            </html>
+                          `);
+                          printWin.document.close();
+                        }}
+                        className="px-2.5 py-1 bg-stone-900 hover:bg-stone-800 text-white rounded text-[9px] font-bold uppercase tracking-wider transition-colors shadow-2xs"
+                        title="Gerar comprovante imprimível / PDF com lista de fotos e comentários"
+                      >
+                        🖨️ Comprovante PDF
                       </button>
                     </div>
                   )}
@@ -5456,6 +5660,19 @@ export default function AdminDashboard({
                               </span>
                             )}
                           </div>
+                          {photo.selectedByClients && photo.selectedByClients.some((c) => c.comment) && (
+                            <div className="mt-1 space-y-1">
+                              {photo.selectedByClients.filter((c) => c.comment).map((c) => (
+                                <div
+                                  key={`comment_${c.id}`}
+                                  className="text-[9px] bg-amber-50 border border-amber-200/80 text-amber-950 rounded px-1.5 py-1 leading-snug"
+                                  title={`${c.nome}: ${c.comment}`}
+                                >
+                                  <span className="font-bold">💬 {c.nome.split(' ')[0]}:</span> {c.comment}
+                                </div>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       </div>
                     ))}
@@ -5708,6 +5925,25 @@ export default function AdminDashboard({
             return await onPurgeEventStorage(purgeStorageModalData.eventId, onProgress);
           }}
         />,
+        document.body
+      )}
+
+      {/* Toast de Feedback Elegante do Painel Admin */}
+      {adminToast && typeof document !== 'undefined' && createPortal(
+        <div className="fixed bottom-5 right-5 z-[130] animate-fade-in">
+          <div
+            className={`px-4 py-3 rounded-xl shadow-2xl border text-xs font-semibold flex items-center gap-2.5 backdrop-blur-md ${
+              adminToast.tone === 'success'
+                ? 'bg-emerald-950/95 text-emerald-50 border-emerald-700/60'
+                : adminToast.tone === 'error'
+                  ? 'bg-red-950/95 text-red-50 border-red-700/60'
+                  : 'bg-stone-900/95 text-white border-stone-700/60'
+            }`}
+          >
+            <span>{adminToast.tone === 'success' ? '✓' : adminToast.tone === 'error' ? '⚠️' : 'ℹ️'}</span>
+            <span>{adminToast.message}</span>
+          </div>
+        </div>,
         document.body
       )}
 

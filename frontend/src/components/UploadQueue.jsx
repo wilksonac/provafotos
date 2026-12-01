@@ -53,6 +53,7 @@ export default function UploadQueue({
 
   const [batchCategory, setBatchCategory] = useState(categories[0] || '');
   const [batchDestaque, setBatchDestaque] = useState(false);
+  const [batchHighQuality, setBatchHighQuality] = useState(false);
 
   useEffect(() => {
     if (combinedCategories && combinedCategories.length > 0 && !batchCategory) {
@@ -211,21 +212,25 @@ const renderResizedBlob = (img, maxDim, webpQuality, jpegQuality, fallbackName) 
   });
 };
 
-const compressImage = (file) => {
+const compressImage = (file, highQuality = false) => {
   return new Promise((resolve) => {
     if (!file || !file.type.startsWith('image/')) {
       resolve({ mainBlob: file, thumbBlob: null });
       return;
     }
 
+    const mainMaxDim = highQuality ? 1920 : 1200;
+    const mainWebpQuality = highQuality ? 0.78 : 0.68;
+    const mainJpegQuality = highQuality ? 0.82 : 0.7;
+
     const reader = new FileReader();
     reader.onload = (event) => {
       const img = new Image();
       img.onload = async () => {
         try {
-          // Gera em paralelo a versão principal (1200px) e a miniatura leve para a grade (420px)
+          // Gera em paralelo a versão principal (1200px prova ou 1920px Full HD) e a miniatura leve para a grade (420px)
           const [mainBlob, thumbBlob] = await Promise.all([
-            renderResizedBlob(img, 1200, 0.68, 0.7, file.name),
+            renderResizedBlob(img, mainMaxDim, mainWebpQuality, mainJpegQuality, file.name),
             renderResizedBlob(img, 420, 0.62, 0.65, file.name)
           ]);
           resolve({
@@ -258,8 +263,8 @@ const compressImage = (file) => {
       // Mostra progresso inicial indicando compressão
       updateFileState(item.id, { status: 'uploading', progress: 5 });
       
-      console.log(`[UPLOAD] Comprimindo imagem + miniatura localmente: ${item.name}`);
-      const { mainBlob: fileToUpload, thumbBlob } = await compressImage(item.file);
+      console.log(`[UPLOAD] Comprimindo imagem (${item.highQuality ? '1920px Full HD' : '1200px Prova'}) + miniatura: ${item.name}`);
+      const { mainBlob: fileToUpload, thumbBlob } = await compressImage(item.file, !!item.highQuality);
       console.log(
         `[UPLOAD] Compressão concluída: ${formatBytes(item.file.size)} -> principal ${formatBytes(fileToUpload.size)}` +
         (thumbBlob ? ` + thumb ${formatBytes(thumbBlob.size)}` : '')
@@ -445,7 +450,8 @@ const compressImage = (file) => {
           forceDuplicate: false,
           error: null,
           categoria: batchCategory,
-          destaque: batchDestaque
+          destaque: batchDestaque,
+          highQuality: batchHighQuality
         });
       }
 
@@ -582,6 +588,35 @@ const compressImage = (file) => {
               <div className="w-8 h-4 bg-stone-200 border border-stone-300 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[3px] after:left-[3px] after:bg-stone-400 after:rounded-full after:h-2.5 after:w-2.5 after:transition-all peer-checked:bg-stone-900 peer-checked:after:bg-white"></div>
               <span className="ml-2 text-[10px] font-bold text-stone-755 uppercase tracking-widest">Lote como Destaque (Capa)</span>
             </label>
+          </div>
+
+          {/* Opção de Resolução: 1200px (Padrão Prova) vs 1920px Full HD (Para Download) */}
+          <div className="w-full pt-2.5 mt-1 border-t border-stone-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <label className="relative inline-flex items-center cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={batchHighQuality}
+                onChange={(e) => {
+                  const newHq = e.target.checked;
+                  setBatchHighQuality(newHq);
+                  setQueue(prev => prev.map(item => item.status === 'idle' ? { ...item, highQuality: newHq } : item));
+                }}
+                className="sr-only peer"
+              />
+              <div className="w-8 h-4 bg-stone-200 border border-stone-300 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[3px] after:left-[3px] after:bg-stone-400 after:rounded-full after:h-2.5 after:w-2.5 after:transition-all peer-checked:bg-indigo-600 peer-checked:after:bg-white"></div>
+              <span className="ml-2 text-[10px] font-bold text-stone-800 uppercase tracking-wider">
+                ✨ Padrão 1920px Full HD (Para Download)
+              </span>
+            </label>
+            <span className={`text-[10px] font-medium px-2 py-0.5 rounded border ${
+              batchHighQuality
+                ? 'bg-indigo-50 border-indigo-200 text-indigo-800'
+                : 'bg-white border-stone-200 text-stone-500'
+            }`}>
+              {batchHighQuality
+                ? 'Ativo: 1920px WebP (baixa em JPG p/ Instagram & Stories)'
+                : 'Padrão: 1200px WebP (ultra leve p/ prova/seleção)'}
+            </span>
           </div>
         </div>
       )}

@@ -746,7 +746,8 @@ export default function App() {
       id: newClientData.id || `cli_${Date.now()}`,
       origem: newClientData.origem || 'admin',
       createdAt: newClientData.createdAt || new Date().toISOString(),
-      ...newClientData
+      ...newClientData,
+      email: (newClientData.email || '').trim().toLowerCase()
     };
     
     if (db) {
@@ -982,7 +983,8 @@ export default function App() {
 
     if (db) {
       updateDoc(doc(db, "eventos", eventId), {
-        [`selecoes_clientes.${clientId}`]: updatedClientSelection
+        [`selecoes_clientes.${clientId}.fotos_selecionadas`]: updatedSelected,
+        [`selecoes_clientes.${clientId}.status`]: clientSelection.status || 'em_progresso'
       })
         .then(() => console.log("[FIREBASE] Seleção individual atualizada para o cliente:", clientId))
         .catch(err => console.error("[FIREBASE] Erro ao atualizar seleção:", err));
@@ -1042,7 +1044,7 @@ export default function App() {
 
     if (db) {
       updateDoc(doc(db, "eventos", eventId), {
-        [`selecoes_clientes.${clientId}`]: updatedClientSelection
+        [`selecoes_clientes.${clientId}.fotos_talvez`]: updatedMaybe
       }).catch(err => console.error("[FIREBASE] Erro ao atualizar fotos Talvez:", err));
     } else {
       setEventos(prev => prev.map(e => e.id === eventId ? {
@@ -1089,7 +1091,7 @@ export default function App() {
 
     if (db) {
       updateDoc(doc(db, "eventos", eventId), {
-        [`selecoes_clientes.${clientId}`]: updatedClientSelection
+        [`selecoes_clientes.${clientId}.comentarios_fotos`]: updatedComments
       }).catch(err => console.error("[FIREBASE] Erro ao salvar comentário da foto:", err));
     } else {
       setEventos(prev => prev.map(e => e.id === eventId ? {
@@ -1134,8 +1136,11 @@ export default function App() {
     };
 
     if (db) {
+      // Usa dot-notation para não sobrescrever pagamento_extras_confirmado / transacao_pix gravados em paralelo
       updateDoc(doc(db, "eventos", eventId), {
-        [`selecoes_clientes.${clientId}`]: updatedClientSelection
+        [`selecoes_clientes.${clientId}.status`]: "finalizada",
+        [`selecoes_clientes.${clientId}.data_finalizacao`]: dateStr,
+        [`selecoes_clientes.${clientId}.fotos_travadas`]: lockedPhotos
       })
         .then(() => {
           console.log("[FIREBASE] Seleção finalizada para o cliente:", clientId);
@@ -1591,7 +1596,6 @@ export default function App() {
   // Callback acionado quando o Mercado Pago confirma o PIX em tempo real
   const handlePaymentSuccess = (eventId, clientId, paymentData) => {
     console.log("[PAYMENT] Pagamento PIX aprovado via Mercado Pago:", paymentData);
-    handleConfirmPayment(eventId, clientId, 'pix');
     const evtObj = eventos.find((e) => e.id === eventId) || (magicEvent?.id === eventId ? magicEvent : null);
     const cliObj = clientes.find((c) => c.id === clientId) || (magicClient?.id === clientId ? magicClient : null);
     const amountVal = paymentData?.amount ? Number(paymentData.amount) : null;
@@ -1611,9 +1615,9 @@ export default function App() {
       meta: { amount: amountVal, paymentId: paymentData?.paymentId || null }
     });
     const pixPayload = {
-      paymentId: paymentData.paymentId || null,
-      amount: paymentData.amount || null,
-      dateApproved: paymentData.dateApproved || new Date().toISOString(),
+      paymentId: paymentData?.paymentId || null,
+      amount: paymentData?.amount || null,
+      dateApproved: paymentData?.dateApproved || new Date().toISOString(),
       metodo: 'pix'
     };
     setEventos((prev) =>
@@ -1633,15 +1637,25 @@ export default function App() {
       })
     );
 
+    if (magicEvent && magicEvent.id === eventId) {
+      setMagicEvent((prev) => {
+        if (!prev) return null;
+        const sc = { ...(prev.selecoes_clientes || {}) };
+        if (clientId) {
+          sc[clientId] = { ...(sc[clientId] || {}), pagamento_extras_confirmado: true, transacao_pix: pixPayload };
+        }
+        return {
+          ...prev,
+          ...(clientId ? {} : { pagamento_extras_confirmado: true, transacao_pix: pixPayload }),
+          selecoes_clientes: sc
+        };
+      });
+    }
+
     if (db && clientId) {
       updateDoc(doc(db, "eventos", eventId), {
         [`selecoes_clientes.${clientId}.pagamento_extras_confirmado`]: true,
-        [`selecoes_clientes.${clientId}.transacao_pix`]: {
-          paymentId: paymentData.paymentId || null,
-          amount: paymentData.amount || null,
-          dateApproved: paymentData.dateApproved || new Date().toISOString(),
-          metodo: 'pix'
-        }
+        [`selecoes_clientes.${clientId}.transacao_pix`]: pixPayload
       })
         .then(() => console.log("[FIREBASE] Transação PIX salva com sucesso:", eventId))
         .catch((err) => console.error("[FIREBASE] Erro ao salvar dados do PIX:", err));
@@ -2740,7 +2754,7 @@ export default function App() {
             }
           >
             <PhotoVirtualGrid
-              key={`${matchedEvent.id}_${currentClient.id}_${photosWithClientSelection.length}_${isFinalized ? 'finalizada' : 'ativa'}_lim_${effectiveLimit}_ext_${effectivePermitirExtras}`}
+              key={`${matchedEvent.id}_${currentClient.id}`}
               eventId={matchedEvent.id}
               initialPhotos={photosWithClientSelection}
               categoriasFotos={matchedEvent.categorias_fotos}

@@ -912,7 +912,14 @@ export default function PhotoVirtualGrid({
 
   const isLimitReached = !selecaoLivre && (limiteFotos !== null && limiteFotos !== undefined) && selectedCount >= limiteFotos;
   const isPaid = !!pagamentoExtrasConfirmado || paidLocally;
-  const isDownloadBlocked = !selecaoLivre && (limiteFotos !== null && limiteFotos !== undefined) && selectedCount > limiteFotos && !isPaid;
+  const hasUnpaidExtras =
+    !selecaoLivre &&
+    permitirExtras &&
+    (limiteFotos !== null && limiteFotos !== undefined) &&
+    selectedCount > limiteFotos &&
+    (parseFloat(valorFotoExtra) || 0) > 0 &&
+    !isPaid;
+  const isDownloadBlocked = hasUnpaidExtras;
   // Download liberado quando o fotógrafo permitiu OU quando o cliente já pagou os extras via PIX
   const canDownload = (permitirDownload || isPaid) && selectedCount > 0;
 
@@ -1271,8 +1278,7 @@ export default function PhotoVirtualGrid({
               </button>
               <button
                 onClick={() => {
-                  const hasExtrasPending = permitirExtras && (limiteFotos !== null && limiteFotos !== undefined) && selectedCount > limiteFotos && valorFotoExtra > 0 && !pagamentoExtrasConfirmado;
-                  if (hasExtrasPending) {
+                  if (hasUnpaidExtras) {
                     setShowConfirmModal(false);
                     setIsPaymentModalOpen(true);
                   } else {
@@ -1281,7 +1287,7 @@ export default function PhotoVirtualGrid({
                 }}
                 className="px-5 py-2 bg-stone-900 hover:bg-stone-850 text-white rounded text-[10px] font-bold uppercase tracking-widest transition-all"
               >
-                {permitirExtras && (limiteFotos !== null && limiteFotos !== undefined) && selectedCount > limiteFotos && valorFotoExtra > 0 && !pagamentoExtrasConfirmado
+                {hasUnpaidExtras
                   ? 'Pagar PIX e Finalizar'
                   : 'Confirmar e Enviar'}
               </button>
@@ -1296,7 +1302,6 @@ export default function PhotoVirtualGrid({
         onClose={() => setIsPaymentModalOpen(false)}
         onPaymentSuccess={(paymentRes) => {
           setPaidLocally(true);
-          setIsPaymentModalOpen(false);
           if (onPaymentSuccess) {
             onPaymentSuccess(paymentRes);
           }

@@ -97,7 +97,7 @@ export default function PaymentModal({
     pollingRef.current = setInterval(async () => {
       const res = await checkPixPaymentStatus({
         paymentId: pixData.paymentId,
-        accessToken: mercadoPagoToken
+        accessToken: effectiveToken
       });
 
       if (res.success && res.isApproved) {
@@ -112,7 +112,7 @@ export default function PaymentModal({
     return () => {
       if (pollingRef.current) clearInterval(pollingRef.current);
     };
-  }, [isOpen, pixData?.paymentId, isApproved, mercadoPagoToken, onPaymentSuccess]);
+  }, [isOpen, pixData?.paymentId, isApproved, effectiveToken, onPaymentSuccess]);
 
   // Temporizador regressivo
   useEffect(() => {
@@ -143,7 +143,7 @@ export default function PaymentModal({
     setCheckingManual(true);
     const res = await checkPixPaymentStatus({
       paymentId: pixData.paymentId,
-      accessToken: mercadoPagoToken
+      accessToken: effectiveToken
     });
     setCheckingManual(false);
 

@@ -64,6 +64,7 @@ export default function AdminDashboard({
   onConfirmPayment,
   onDeleteEvento,
   onPurgeEventStorage,
+  onMigrateEventToChunks,
   onReopenEvento,
   onToggleClientLockedPhotos,
   onAddPortfolioPhoto,
@@ -192,6 +193,7 @@ export default function AdminDashboard({
   const [categoriasFotos, setCategoriasFotos] = useState(['Destaques', 'Preparativos', 'Cerimônia', 'Recepção']);
   const [reopenModalData, setReopenModalData] = useState(null);
   const [purgeStorageModalData, setPurgeStorageModalData] = useState(null);
+  const [migratingEventId, setMigratingEventId] = useState(null);
   const [adminToast, setAdminToast] = useState(null);
 
   const showAdminToast = (message, tone = 'dark') => {
@@ -1693,6 +1695,22 @@ export default function AdminDashboard({
                                     </span>
                                   )}
 
+                                  {evento.fotos_em_lotes ? (
+                                    <span
+                                      className="text-[8px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded border bg-sky-50 border-sky-200 text-sky-800"
+                                      title="Galeria otimizada em lotes no Firestore — sem limite de 1 MB para fotos ou clientes"
+                                    >
+                                      ⚡ Lotes
+                                    </span>
+                                  ) : photosCount >= 800 && (
+                                    <span
+                                      className="text-[8px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded border bg-amber-100 border-amber-300 text-amber-900"
+                                      title="Galeria grande no formato antigo — abra Detalhes e clique em Otimizar Galeria para liberar novos clientes"
+                                    >
+                                      ⚠️ Otimizar ({photosCount} fotos)
+                                    </span>
+                                  )}
+
                                   <span className={`text-[8px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full border ${
                                     computedStatus === 'finalizada'
                                       ? 'bg-emerald-50 border-emerald-250 text-emerald-700 font-bold'
@@ -2448,6 +2466,43 @@ export default function AdminDashboard({
                                         >
                                           🔄 Reabrir Galeria Completa
                                         </button>
+                                      )}
+
+                                      {/* Otimizar Galeria Grande (Migrar fotos para subcoleção em lotes - libera limite de 1 MB) */}
+                                      {!evento.fotos_em_lotes && photosCount >= 250 && onMigrateEventToChunks && (
+                                        <div className="col-span-2 pt-2 mt-1 border-t border-dashed border-amber-200 space-y-1">
+                                          <span className="text-[9px] font-bold uppercase tracking-widest text-amber-700 block">
+                                            Otimização de Galeria Grande (Limite 1 MB)
+                                          </span>
+                                          <button
+                                            type="button"
+                                            disabled={migratingEventId === evento.id}
+                                            onClick={async () => {
+                                              if (migratingEventId) return;
+                                              setMigratingEventId(evento.id);
+                                              try {
+                                                const res = await onMigrateEventToChunks(evento.id);
+                                                showAdminToast(
+                                                  `Galeria otimizada! ${res.totalPhotos} fotos movidas para ${res.totalChunks} lotes — agora você pode adicionar quantos clientes quiser.`,
+                                                  'success'
+                                                );
+                                              } catch (err) {
+                                                console.error('[MIGRATE] Erro ao otimizar galeria:', err);
+                                                showAdminToast(`Erro ao otimizar galeria: ${err?.message || 'tente novamente'}`, 'error');
+                                              } finally {
+                                                setMigratingEventId(null);
+                                              }
+                                            }}
+                                            className="w-full py-2 px-2.5 border border-sky-300 bg-sky-50 hover:bg-sky-100 text-sky-900 rounded text-[10px] font-bold uppercase tracking-wider transition-colors text-center flex items-center justify-center gap-1.5 disabled:opacity-60"
+                                            title="Move as fotos para lotes no Firestore (mantendo todas as fotos e seleções intactas) para liberar o limite de 1 MB e adicionar mais clientes"
+                                          >
+                                            <span>
+                                              {migratingEventId === evento.id
+                                                ? '⏳ Otimizando galeria em lotes...'
+                                                : `⚡ Otimizar Galeria (${photosCount} fotos → Lotes)`}
+                                            </span>
+                                          </button>
+                                        </div>
                                       )}
 
                                       {/* Liberar Storage (Separado para evitar exclusão acidental) */}

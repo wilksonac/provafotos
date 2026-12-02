@@ -5,6 +5,14 @@ const PhotoVirtualGrid = lazy(() => import('./components/PhotoVirtualGrid'));
 import { sendClientCredentialsEmail, sendSelectionFinalizedEmails } from './lib/brevo';
 import { logActivity, deleteActivityLog, ACTIVITY_TYPES } from './lib/activityLog';
 import { db, auth, storage } from './lib/firebase';
+import {
+  normalizePhotoItem,
+  loadEventChunkedPhotos,
+  saveEventChunkedPhotos,
+  appendPhotoToChunkedEvent,
+  migrateEventToChunks,
+  deleteEventChunkedPhotos
+} from './lib/photoChunks';
 import { collection, onSnapshot, doc, setDoc, updateDoc, deleteDoc, arrayUnion, deleteField, query, where, getDocs, orderBy, limit } from 'firebase/firestore';
 import { signInWithEmailAndPassword, signOut, onAuthStateChanged } from 'firebase/auth';
 import { ref, uploadBytesResumable, getDownloadURL, deleteObject } from 'firebase/storage';
@@ -446,32 +454,14 @@ export default function App() {
 
     const unsubscribeEventos = onSnapshot(collection(db, "eventos"), (snapshot) => {
       const docs = [];
+      const chunkedEventIdsToLoad = [];
       snapshot.forEach((docSnap) => {
         if (docSnap.id !== "config_fornecedores") {
           const data = docSnap.data();
-          const normalizedPhotos = (data.fotos || []).map((p, idx) => {
-            if (typeof p === 'string') {
-              return {
-                id: p,
-                url_storage: p,
-                name: `Foto ${idx + 1}`,
-                selecionada: false,
-                destaque: false,
-                cena: ''
-              };
-            }
-            return {
-              id: p.id || p.url_storage || `photo_${idx}`,
-              url_storage: p.url_storage || p.url || '',
-              name: p.name || `Foto ${idx + 1}`,
-              size: p.size || 150 * 1024,
-              ...(p.originalSize ? { originalSize: p.originalSize } : {}),
-              ...(p.hash ? { hash: p.hash } : {}),
-              selecionada: !!p.selecionada,
-              destaque: !!p.destaque,
-              cena: p.cena || ''
-            };
-          });
+          const normalizedPhotos = (data.fotos || []).map((p, idx) => normalizePhotoItem(p, idx));
+          if (data.fotos_em_lotes) {
+            chunkedEventIdsToLoad.push(docSnap.id);
+          }
           docs.push({ id: docSnap.id, ...data, fotos: normalizedPhotos });
         }
       });
@@ -516,7 +506,30 @@ export default function App() {
         return (b.id || '').localeCompare(a.id || '');
       });
 
-      setEventos(docs);
+      setEventos((prev) => {
+        const prevMap = new Map(prev.map((e) => [e.id, e]));
+        return docs.map((d) => {
+          if (d.fotos_em_lotes) {
+            const existing = prevMap.get(d.id);
+            if (existing && Array.isArray(existing.fotos) && existing.fotos.length > 0) {
+              return { ...d, fotos: existing.fotos };
+            }
+          }
+          return d;
+        });
+      });
+
+      if (chunkedEventIdsToLoad.length > 0) {
+        chunkedEventIdsToLoad.forEach((evtId) => {
+          loadEventChunkedPhotos(db, evtId)
+            .then((chunkPhotos) => {
+              setEventos((prev) =>
+                prev.map((e) => (e.id === evtId ? { ...e, fotos: chunkPhotos } : e))
+              );
+            })
+            .catch((err) => console.error(`[FIREBASE] Erro ao carregar lotes da galeria ${evtId}:`, err));
+        });
+      }
     }, (error) => {
       console.error("[FIREBASE] Erro ao sincronizar eventos para o admin:", error);
     });
@@ -592,29 +605,24 @@ export default function App() {
       if (!snapshot.empty) {
         const docSnap = snapshot.docs[0];
         const data = docSnap.data();
-        const normalizedPhotos = (data.fotos || []).map((p, idx) => {
-          if (typeof p === 'string') {
-            return {
-              id: p,
-              url_storage: p,
-              name: `Foto ${idx + 1}`,
-              selecionada: false,
-              destaque: false,
-              cena: ''
-            };
-          }
-          return {
-            id: p.id || p.url_storage || `photo_${idx}`,
-            url_storage: p.url_storage || p.url || '',
-            name: p.name || `Foto ${idx + 1}`,
-            selecionada: !!p.selecionada,
-            destaque: !!p.destaque,
-            cena: p.cena || ''
-          };
-        });
-        
+        const normalizedPhotos = (data.fotos || []).map((p, idx) => normalizePhotoItem(p, idx));
         const eventObj = { id: docSnap.id, ...data, fotos: normalizedPhotos };
-        setMagicEvent(eventObj);
+
+        if (data.fotos_em_lotes) {
+          setMagicEvent((prev) => {
+            if (prev && prev.id === docSnap.id && Array.isArray(prev.fotos) && prev.fotos.length > 0) {
+              return { ...eventObj, fotos: prev.fotos };
+            }
+            return eventObj;
+          });
+          loadEventChunkedPhotos(db, docSnap.id)
+            .then((chunkPhotos) => {
+              setMagicEvent((prev) => (prev && prev.id === docSnap.id ? { ...prev, fotos: chunkPhotos } : prev));
+            })
+            .catch((err) => console.error("[FIREBASE] Erro ao carregar lotes da galeria mágica:", err));
+        } else {
+          setMagicEvent(eventObj);
+        }
       } else {
         setMagicEvent(null);
       }
@@ -776,6 +784,9 @@ export default function App() {
       status: 'ativa',
       token: `${slug}-${Math.floor(1000 + Math.random() * 9000)}`, // token único de URL
       fotos: [],
+      fotos_em_lotes: true,
+      fotos_count: 0,
+      fotos_lotes_count: 0,
       createdAt: new Date().toISOString(),
       ...newEventData
     };
@@ -869,9 +880,23 @@ export default function App() {
     };
 
     if (db) {
-      updateDoc(doc(db, "eventos", activeEventId), { fotos: arrayUnion(newPhoto) })
-        .then(() => console.log("[FIREBASE] Foto vinculada ao evento via arrayUnion:", activeEventId))
-        .catch(err => console.error("[FIREBASE] Erro ao vincular foto:", err));
+      if (targetEvent.fotos_em_lotes) {
+        const currentCount = (targetEvent.fotos || []).length;
+        appendPhotoToChunkedEvent(db, activeEventId, newPhoto, currentCount)
+          .then(() => console.log("[FIREBASE] Foto salva em lote na subcoleção:", activeEventId))
+          .catch(err => console.error("[FIREBASE] Erro ao salvar foto em lote:", err));
+        setEventos((prevEventos) =>
+          prevEventos.map((evt) =>
+            evt.id === activeEventId
+              ? { ...evt, fotos: [...(evt.fotos || []), newPhoto], fotos_count: currentCount + 1 }
+              : evt
+          )
+        );
+      } else {
+        updateDoc(doc(db, "eventos", activeEventId), { fotos: arrayUnion(newPhoto) })
+          .then(() => console.log("[FIREBASE] Foto vinculada ao evento via arrayUnion:", activeEventId))
+          .catch(err => console.error("[FIREBASE] Erro ao vincular foto:", err));
+      }
     } else {
       setEventos((prevEventos) =>
         prevEventos.map((evt) => {
@@ -1711,11 +1736,26 @@ export default function App() {
     const cleanedAt = new Date().toISOString();
 
     if (db) {
-      await updateDoc(doc(db, "eventos", eventId), {
-        fotos: updatedPhotos,
-        storage_limpo: true,
-        storage_limpo_em: cleanedAt
-      });
+      if (targetEvent.fotos_em_lotes) {
+        await saveEventChunkedPhotos(db, eventId, updatedPhotos);
+        await updateDoc(doc(db, "eventos", eventId), {
+          storage_limpo: true,
+          storage_limpo_em: cleanedAt
+        });
+        setEventos((prevEventos) =>
+          prevEventos.map((evt) =>
+            evt.id === eventId
+              ? { ...evt, fotos: updatedPhotos, storage_limpo: true, storage_limpo_em: cleanedAt }
+              : evt
+          )
+        );
+      } else {
+        await updateDoc(doc(db, "eventos", eventId), {
+          fotos: updatedPhotos,
+          storage_limpo: true,
+          storage_limpo_em: cleanedAt
+        });
+      }
     } else {
       setEventos((prevEventos) =>
         prevEventos.map((evt) =>
@@ -1736,9 +1776,39 @@ export default function App() {
     return { deleted, total, errors };
   };
 
+  // Migrar galeria grande para subcoleção de lotes (libera limite de 1 MB do Firestore)
+  const handleMigrateEventToChunks = async (eventId) => {
+    const targetEvent = eventos.find(e => e.id === eventId);
+    if (!targetEvent) return { totalPhotos: 0, totalChunks: 0 };
+    if (!db) return { totalPhotos: (targetEvent.fotos || []).length, totalChunks: 1 };
+
+    const photosToMigrate = targetEvent.fotos || [];
+    const result = await migrateEventToChunks(db, eventId, photosToMigrate);
+    setEventos((prev) =>
+      prev.map((evt) =>
+        evt.id === eventId
+          ? {
+              ...evt,
+              fotos: photosToMigrate,
+              fotos_em_lotes: true,
+              fotos_count: result.totalPhotos,
+              fotos_lotes_count: result.totalChunks
+            }
+          : evt
+      )
+    );
+    return result;
+  };
+
   // Excluir galeria/evento
   const handleDeleteEvento = (eventId) => {
+    const targetEvent = eventos.find(e => e.id === eventId);
     if (db) {
+      if (targetEvent?.fotos_em_lotes) {
+        deleteEventChunkedPhotos(db, eventId).catch((err) =>
+          console.error("[FIREBASE] Erro ao excluir lotes da galeria:", err)
+        );
+      }
       deleteDoc(doc(db, "eventos", eventId))
         .then(() => console.log("[FIREBASE] Evento deletado:", eventId))
         .catch(err => console.error("[FIREBASE] Erro ao deletar evento:", err));
@@ -2115,9 +2185,16 @@ export default function App() {
     }));
 
     if (db) {
-      updateDoc(doc(db, "eventos", eventId), { fotos: updatedPhotos })
-        .then(() => console.log("[FIREBASE] Foto de destaque definida para o evento:", eventId))
-        .catch(err => console.error("[FIREBASE] Erro ao definir foto de destaque:", err));
+      if (targetEvent.fotos_em_lotes) {
+        saveEventChunkedPhotos(db, eventId, updatedPhotos)
+          .then(() => console.log("[FIREBASE] Capa atualizada nos lotes:", eventId))
+          .catch(err => console.error("[FIREBASE] Erro ao definir capa nos lotes:", err));
+        setEventos((prev) => prev.map(evt => evt.id === eventId ? { ...evt, fotos: updatedPhotos } : evt));
+      } else {
+        updateDoc(doc(db, "eventos", eventId), { fotos: updatedPhotos })
+          .then(() => console.log("[FIREBASE] Foto de destaque definida para o evento:", eventId))
+          .catch(err => console.error("[FIREBASE] Erro ao definir foto de destaque:", err));
+      }
     } else {
       setEventos((prev) => prev.map(evt => evt.id === eventId ? { ...evt, fotos: updatedPhotos } : evt));
     }
@@ -2136,9 +2213,17 @@ export default function App() {
     const updatedPhotos = (targetEvent.fotos || []).filter(p => p.id !== photoId);
 
     if (db) {
-      updateDoc(doc(db, "eventos", eventId), { fotos: updatedPhotos })
-        .then(() => console.log("[FIREBASE] Foto removida do evento:", eventId))
-        .catch(err => console.error("[FIREBASE] Erro ao remover foto:", err));
+      if (targetEvent.fotos_em_lotes) {
+        saveEventChunkedPhotos(db, eventId, updatedPhotos)
+          .then((chunksCount) => updateDoc(doc(db, "eventos", eventId), { fotos_count: updatedPhotos.length, fotos_lotes_count: chunksCount }))
+          .then(() => console.log("[FIREBASE] Foto removida dos lotes:", eventId))
+          .catch(err => console.error("[FIREBASE] Erro ao remover foto dos lotes:", err));
+        setEventos((prev) => prev.map(evt => evt.id === eventId ? { ...evt, fotos: updatedPhotos, fotos_count: updatedPhotos.length } : evt));
+      } else {
+        updateDoc(doc(db, "eventos", eventId), { fotos: updatedPhotos })
+          .then(() => console.log("[FIREBASE] Foto removida do evento:", eventId))
+          .catch(err => console.error("[FIREBASE] Erro ao remover foto:", err));
+      }
     } else {
       setEventos((prev) => prev.map(evt => evt.id === eventId ? { ...evt, fotos: updatedPhotos } : evt));
     }
@@ -2157,9 +2242,16 @@ export default function App() {
     });
 
     if (db) {
-      updateDoc(doc(db, "eventos", eventId), { fotos: updatedPhotos })
-        .then(() => console.log("[FIREBASE] Categoria da foto atualizada no evento:", eventId))
-        .catch(err => console.error("[FIREBASE] Erro ao atualizar categoria da foto:", err));
+      if (targetEvent.fotos_em_lotes) {
+        saveEventChunkedPhotos(db, eventId, updatedPhotos)
+          .then(() => console.log("[FIREBASE] Categoria atualizada nos lotes:", eventId))
+          .catch(err => console.error("[FIREBASE] Erro ao atualizar categoria nos lotes:", err));
+        setEventos((prev) => prev.map(evt => evt.id === eventId ? { ...evt, fotos: updatedPhotos } : evt));
+      } else {
+        updateDoc(doc(db, "eventos", eventId), { fotos: updatedPhotos })
+          .then(() => console.log("[FIREBASE] Categoria da foto atualizada no evento:", eventId))
+          .catch(err => console.error("[FIREBASE] Erro ao atualizar categoria da foto:", err));
+      }
     } else {
       setEventos((prev) => prev.map(evt => evt.id === eventId ? { ...evt, fotos: updatedPhotos } : evt));
     }
@@ -3482,6 +3574,7 @@ export default function App() {
                 onConfirmPayment={handleConfirmPayment}
                 onDeleteEvento={handleDeleteEvento}
                 onPurgeEventStorage={handlePurgeEventStorage}
+                onMigrateEventToChunks={handleMigrateEventToChunks}
                 onReopenEvento={handleReopenEvento}
                 onToggleClientLockedPhotos={handleToggleClientLockedPhotos}
                 onAddPortfolioPhoto={handleAddPortfolioPhoto}

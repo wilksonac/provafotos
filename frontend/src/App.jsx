@@ -676,14 +676,23 @@ export default function App() {
           setAuthenticatedGalleries((prev) => ({ ...prev, [magicEvent.id]: true }));
         }
       } else {
-        setMagicClient(null);
+        // Evita expulsar cliente recém-cadastrado (autocadastro) enquanto o setDoc ainda propaga no Firestore
+        setMagicClient((prev) => (prev && prev.id === targetClientId ? prev : null));
       }
     }, (error) => {
       console.error("[FIREBASE] Erro ao carregar cliente da galeria:", error);
     });
 
     return () => unsubscribeClient();
-  }, [magicEvent, selectedGalleryClientParam, db]);
+  }, [
+    magicEvent?.id,
+    magicEvent?.id_cliente,
+    magicEvent?.permitir_auto_cadastro,
+    magicEvent?.acesso_restrito,
+    (magicEvent?.clientes_permitidos || []).length,
+    selectedGalleryClientParam,
+    db
+  ]);
 
   // Controla contagem de visualizações do evento para estimativa de banda de tráfego
   useEffect(() => {
@@ -2588,11 +2597,9 @@ export default function App() {
           event={matchedEvent}
           onCheckEmail={handleCheckClientEmail}
           onAccessSuccess={(client) => {
-            setMagicClient(client);
             sessionStorage.setItem(`active_client_${matchedEvent.id}`, client.id);
-            if (matchedEvent.acesso_restrito) {
-              setAuthenticatedGalleries((prev) => ({ ...prev, [matchedEvent.id]: true }));
-            }
+            setMagicClient(client);
+            setAuthenticatedGalleries((prev) => ({ ...prev, [matchedEvent.id]: true }));
           }}
           onBack={handleBackToWorkspace}
           onAddCliente={handleAddCliente}

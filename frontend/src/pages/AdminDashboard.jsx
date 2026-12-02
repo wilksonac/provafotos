@@ -2741,21 +2741,109 @@ export default function AdminDashboard({
           );
         });
 
+        // Identifica clientes presentes no Histórico (activityLogs) que ainda não constam na coleção `clientes`
+        const existingClientIds = new Set(clientes.map((c) => c.id));
+        const existingClientEmails = new Set(
+          clientes.map((c) => (c.email || '').trim().toLowerCase()).filter(Boolean)
+        );
+        const recoverableMap = new Map();
+        (activityLogs || []).forEach((log) => {
+          if (!log) return;
+          const cid = log.clientId || null;
+          const cEmail = (log.clientEmail || '').trim().toLowerCase();
+          const cName = (log.clientName || '').trim();
+          if (!cid && !cEmail) return;
+          if (cid && existingClientIds.has(cid)) return;
+          if (cEmail && existingClientEmails.has(cEmail)) return;
+          if (!cName && !cEmail) return;
+
+          const mapKey = cid || cEmail;
+          const prev = recoverableMap.get(mapKey);
+          const phoneMatch = String(log.details || '').match(/Telefone:\s*(.+)$/i);
+          const extractedPhone = phoneMatch ? phoneMatch[1].trim() : '';
+          const eventIds = new Set(prev?.eventIds || []);
+          if (log.eventId) eventIds.add(log.eventId);
+
+          recoverableMap.set(mapKey, {
+            id: cid || prev?.id || `cli_rec_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            nome: (cName && cName !== 'Cliente' ? cName : prev?.nome) || cName || 'Cliente',
+            email: cEmail || prev?.email || '',
+            telefone: extractedPhone || prev?.telefone || '',
+            eventIds: Array.from(eventIds),
+            createdAt: log.createdAt || prev?.createdAt || new Date().toISOString()
+          });
+        });
+        const recoverableClients = Array.from(recoverableMap.values());
+
+        const handleRecoverFromHistory = () => {
+          if (recoverableClients.length === 0) return;
+          const previewNames = recoverableClients
+            .slice(0, 6)
+            .map((r) => `• ${r.nome}${r.email ? ` (${r.email})` : ''}`)
+            .join('\n');
+          const moreTxt = recoverableClients.length > 6 ? `\n... e mais ${recoverableClients.length - 6} cliente(s).` : '';
+          if (
+            !confirm(
+              `Foram encontrados ${recoverableClients.length} cliente(s) no Histórico que não estão na sua lista:\n\n${previewNames}${moreTxt}\n\nDeseja recuperá-los e vinculá-los às suas galerias agora?`
+            )
+          ) {
+            return;
+          }
+
+          let recoveredCount = 0;
+          recoverableClients.forEach((rec) => {
+            if (onAddCliente) {
+              const saved = onAddCliente({
+                id: rec.id,
+                nome: rec.nome,
+                email: rec.email,
+                telefone: rec.telefone,
+                senha: '',
+                origem: 'autocadastro',
+                createdAt: typeof rec.createdAt === 'string' ? rec.createdAt : new Date().toISOString()
+              });
+              const finalId = saved?.id || rec.id;
+              rec.eventIds.forEach((evtId) => {
+                if (onAssociateClientToEvent && eventos.some((e) => e.id === evtId)) {
+                  onAssociateClientToEvent(evtId, finalId);
+                }
+              });
+              recoveredCount += 1;
+            }
+          });
+
+          showAdminToast(
+            `${recoveredCount} cliente${recoveredCount === 1 ? '' : 's'} recuperado${recoveredCount === 1 ? '' : 's'} do Histórico com sucesso!`,
+            'success'
+          );
+        };
+
         return (
           <div className="animate-scale-in space-y-4">
             {clientes.length === 0 ? (
-              <div className="text-center py-16 border border-dashed border-stone-200 rounded-xl bg-stone-50/20 text-stone-400 font-serif-editorial">
+              <div className="text-center py-16 border border-dashed border-stone-200 rounded-xl bg-stone-50/20 text-stone-400 font-serif-editorial space-y-3">
                 <p className="text-lg">Nenhum cliente cadastrado.</p>
-                <button
-                  onClick={() => setActiveSubTab('new-client')}
-                  className="mt-4 px-5 py-2 bg-stone-900 text-white font-sans text-xs font-bold uppercase tracking-widest rounded hover:bg-stone-800"
-                >
-                  Cadastrar Primeiro Cliente
-                </button>
+                <div className="flex items-center justify-center gap-2 flex-wrap">
+                  <button
+                    onClick={() => setActiveSubTab('new-client')}
+                    className="px-5 py-2 bg-stone-900 text-white font-sans text-xs font-bold uppercase tracking-widest rounded hover:bg-stone-800"
+                  >
+                    Cadastrar Primeiro Cliente
+                  </button>
+                  {recoverableClients.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleRecoverFromHistory}
+                      className="px-4 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-sans text-xs font-bold uppercase tracking-wider rounded transition-colors"
+                    >
+                      🔄 Recuperar {recoverableClients.length} do Histórico
+                    </button>
+                  )}
+                </div>
               </div>
             ) : (
               <>
-                {/* Barra de Busca por Nome, E-mail ou Telefone */}
+                {/* Barra de Busca por Nome, E-mail ou Telefone + Recuperação do Histórico */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="relative flex-1 max-w-md">
                     <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400 text-sm pointer-events-none">
@@ -2779,9 +2867,21 @@ export default function AdminDashboard({
                       </button>
                     )}
                   </div>
-                  <span className="text-[11px] text-stone-500 font-medium">
-                    Exibindo <strong>{filteredClients.length}</strong> de <strong>{clientes.length}</strong> cliente{clientes.length !== 1 ? 's' : ''}
-                  </span>
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    {recoverableClients.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleRecoverFromHistory}
+                        className="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-colors flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                        title="Recuperar clientes que aparecem no Histórico de atividades mas ainda não estão na lista de Clientes"
+                      >
+                        <span>🔄 Recuperar do Histórico ({recoverableClients.length})</span>
+                      </button>
+                    )}
+                    <span className="text-[11px] text-stone-500 font-medium">
+                      Exibindo <strong>{filteredClients.length}</strong> de <strong>{clientes.length}</strong> cliente{clientes.length !== 1 ? 's' : ''}
+                    </span>
+                  </div>
                 </div>
 
                 {filteredClients.length === 0 ? (

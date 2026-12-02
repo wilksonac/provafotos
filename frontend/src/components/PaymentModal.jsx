@@ -243,25 +243,23 @@ export default function PaymentModal({
             </div>
           ) : (
             <>
-              {/* Resumo do Pedido / Fotos Extras */}
-              <div className="p-3.5 bg-stone-50 border border-stone-200/80 rounded-xl space-y-2 text-xs">
-                <div className="flex items-center justify-between text-stone-500">
-                  <span>Fotos do Pacote (Contratadas):</span>
-                  <span className="font-semibold text-stone-800">{limiteFotos === 0 ? '0 fotos (nenhuma inclusa)' : `${limiteFotos} fotos`}</span>
-                </div>
-                <div className="flex items-center justify-between text-stone-500">
-                  <span>Total de Fotos Escolhidas:</span>
-                  <span className="font-semibold text-stone-800">{selectedCount} fotos</span>
-                </div>
-                <div className="flex items-center justify-between text-amber-700 font-medium border-t border-stone-200/60 pt-1.5">
-                  <span>Fotos Extras ({extraCount} × R$ {parseFloat(valorFotoExtra).toFixed(2).replace('.', ',')}):</span>
-                  <span className="font-bold">+{extraCount} extras</span>
-                </div>
-                <div className="flex items-center justify-between text-sm font-bold text-stone-900 border-t border-stone-200 pt-2">
-                  <span>Valor Total a Pagar:</span>
-                  <span className="text-base text-emerald-800 font-extrabold">
-                    R$ {totalAmount.toFixed(2).replace('.', ',')}
-                  </span>
+              {/* Resumo Compacto do Pedido (1 linha no celular para caber QR Code + Copiar PIX de primeira) */}
+              <div className="px-3.5 py-2.5 sm:p-3.5 bg-stone-50 border border-stone-200/80 rounded-xl space-y-1.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <span className="text-[11px] sm:text-xs font-bold text-stone-800 block">
+                      +{extraCount} foto{extraCount === 1 ? '' : 's'} extra{extraCount === 1 ? '' : 's'} ({extraCount} × R$ {parseFloat(valorFotoExtra).toFixed(2).replace('.', ',')})
+                    </span>
+                    <span className="text-[10px] text-stone-500 block">
+                      Pacote: {limiteFotos === 0 ? '0 inclusas' : `${limiteFotos}`} &bull; Selecionadas: {selectedCount}
+                    </span>
+                  </div>
+                  <div className="text-right flex-shrink-0">
+                    <span className="text-[9px] uppercase tracking-wider text-stone-400 font-bold block">Total</span>
+                    <span className="text-base sm:text-lg text-emerald-800 font-extrabold leading-none">
+                      R$ {totalAmount.toFixed(2).replace('.', ',')}
+                    </span>
+                  </div>
                 </div>
               </div>
 
@@ -285,28 +283,28 @@ export default function PaymentModal({
                     {error}
                   </p>
                   <p className="text-[10px] text-stone-500 pt-1 border-t border-red-200/60">
-                    Você pode tentar novamente ou entrar em contato com o fotógrafo para acertar os extras diretamente.
+                    Você pode tentar novamente ou clicar em <strong>Avisar no WhatsApp</strong> abaixo para acertar diretamente com o fotógrafo.
                   </p>
                 </div>
               )}
 
               {/* Estado: QR Code gerado com sucesso */}
               {pixData && !loading && (
-                <div className="space-y-4 animate-fade-in">
+                <div className="space-y-3 animate-fade-in">
                   
-                  {/* Bloco QR Code e Temporizador */}
-                  <div className="flex flex-col items-center justify-center p-4 bg-white border border-stone-200 rounded-xl shadow-2xs space-y-3">
+                  {/* Bloco Unificado: QR Code + Botão Copiar Código PIX sempre visíveis juntos de primeira */}
+                  <div className="flex flex-col items-center justify-center p-3 sm:p-4 bg-white border border-stone-200 rounded-xl shadow-2xs space-y-2.5">
                     {pixData.qrCodeBase64 ? (
-                      <div className="p-2 bg-white rounded-lg border border-stone-200 shadow-xs">
+                      <div className="p-1.5 bg-white rounded-lg border border-stone-200 shadow-xs">
                         <img
                           src={`data:image/png;base64,${pixData.qrCodeBase64}`}
                           alt="QR Code PIX Mercado Pago"
-                          className="w-36 h-36 sm:w-44 sm:h-44 object-contain"
+                          className="w-32 h-32 sm:w-44 sm:h-44 object-contain"
                         />
                       </div>
                     ) : (
-                      <div className="w-36 h-36 sm:w-44 sm:h-44 bg-stone-100 flex items-center justify-center text-xs text-stone-400 text-center p-3 rounded-lg border">
-                        Utilize o código Copia e Cola abaixo no seu banco
+                      <div className="w-32 h-32 sm:w-44 sm:h-44 bg-stone-100 flex items-center justify-center text-xs text-stone-400 text-center p-3 rounded-lg border">
+                        Toque em Copiar Código PIX abaixo
                       </div>
                     )}
 
@@ -315,47 +313,38 @@ export default function PaymentModal({
                       <span className="font-mono font-bold text-stone-800">{formatTime(timeLeft)}</span>
                     </div>
 
-                    <p className="text-[11px] text-stone-500 text-center max-w-xs leading-normal">
-                      Abra o aplicativo do seu banco, escolha <strong>Pagar via PIX</strong> e aponte a câmera para o QR Code acima.
-                    </p>
-                  </div>
+                    {/* Botão Principal de Copiar Código PIX logo abaixo do QR Code */}
+                    <button
+                      type="button"
+                      onClick={handleCopyPix}
+                      className={`w-full px-4 py-3 min-h-[46px] rounded-xl text-xs font-bold uppercase tracking-wider transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] ${
+                        isCopied
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-stone-900 hover:bg-stone-850 text-white'
+                      }`}
+                    >
+                      <span>{isCopied ? '✓ Código PIX Copiado!' : '📋 Copiar Código PIX'}</span>
+                    </button>
 
-                  {/* Campo PIX Copia e Cola */}
-                  <div className="space-y-1.5">
-                    <label className="block text-[9.5px] font-bold uppercase tracking-widest text-stone-500">
-                      Ou utilize o PIX Copia e Cola:
-                    </label>
-                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                      <input
-                        type="text"
-                        readOnly
-                        value={pixData.qrCode}
-                        onClick={(e) => e.target.select()}
-                        className="flex-grow px-3 py-2.5 bg-stone-50 border border-stone-200 rounded-lg text-xs font-mono text-stone-700 truncate select-all focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={handleCopyPix}
-                        className={`px-4 py-2.5 min-h-[44px] rounded-lg text-xs font-bold uppercase tracking-wider transition-all shadow-2xs flex-shrink-0 flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] ${
-                          isCopied
-                            ? 'bg-emerald-600 text-white'
-                            : 'bg-stone-900 hover:bg-stone-850 text-white'
-                        }`}
-                      >
-                        <span>{isCopied ? '✓ Código Copiado!' : '📋 Copiar Código PIX'}</span>
-                      </button>
-                    </div>
+                    <input
+                      type="text"
+                      readOnly
+                      value={pixData.qrCode}
+                      onClick={(e) => e.target.select()}
+                      className="w-full px-2.5 py-1.5 bg-stone-50 border border-stone-200 rounded-lg text-[10px] font-mono text-stone-500 truncate select-all focus:outline-none text-center"
+                      aria-label="Código PIX Copia e Cola"
+                    />
                   </div>
 
                   {/* Monitoramento de Pagamento */}
-                  <div className="p-3 bg-emerald-50/70 border border-emerald-200/80 rounded-xl flex items-center justify-between gap-3 text-xs">
-                    <div className="flex items-center gap-2">
-                      <span className="relative flex h-2.5 w-2.5">
+                  <div className="p-2.5 sm:p-3 bg-emerald-50/70 border border-emerald-200/80 rounded-xl flex items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="relative flex h-2.5 w-2.5 flex-shrink-0">
                         <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
                         <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
                       </span>
-                      <span className="text-[11px] text-emerald-900 font-medium">
-                        Aguardando confirmação bancária em tempo real...
+                      <span className="text-[10.5px] sm:text-[11px] text-emerald-900 font-medium leading-tight">
+                        Aguardando confirmação automática...
                       </span>
                     </div>
 
@@ -363,7 +352,7 @@ export default function PaymentModal({
                       type="button"
                       disabled={checkingManual}
                       onClick={handleManualCheck}
-                      className="text-[9.5px] font-bold uppercase tracking-wider text-emerald-800 hover:text-emerald-950 underline cursor-pointer disabled:opacity-50"
+                      className="text-[9.5px] font-bold uppercase tracking-wider text-emerald-800 hover:text-emerald-950 underline cursor-pointer disabled:opacity-50 flex-shrink-0"
                     >
                       {checkingManual ? 'Checando...' : 'Já paguei'}
                     </button>

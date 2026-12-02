@@ -13,7 +13,8 @@ export default function PaymentModal({
   limiteFotos,
   selectedCount,
   valorFotoExtra,
-  mercadoPagoToken = ''
+  mercadoPagoToken = '',
+  photographerWhatsapp = ''
 }) {
   const extraCount = Math.max(0, selectedCount - (limiteFotos ?? 0));
   const valorUnitario = parseFloat(valorFotoExtra) || 0;
@@ -159,19 +160,35 @@ export default function PaymentModal({
 
   if (!isOpen) return null;
 
+  const cleanPhotographerPhone = String(photographerWhatsapp || '').replace(/\D/g, '');
+  const formattedPhotographerPhone =
+    cleanPhotographerPhone.length === 10 || cleanPhotographerPhone.length === 11
+      ? `55${cleanPhotographerPhone}`
+      : cleanPhotographerPhone;
+
+  const whatsappHelpMsg = `Olá! Sou ${cliente?.nome || 'cliente'} e selecionei ${selectedCount} foto${selectedCount === 1 ? '' : 's'} (+${extraCount} extra${extraCount === 1 ? '' : 's'}, total R$ ${totalAmount.toFixed(2).replace('.', ',')}) na galeria "${evento?.titulo || 'Galeria'}". Não consegui concluir o pagamento online — podemos acertar por aqui?`;
+  const whatsappHelpUrl = formattedPhotographerPhone
+    ? `https://api.whatsapp.com/send?phone=${formattedPhotographerPhone}&text=${encodeURIComponent(whatsappHelpMsg)}`
+    : `https://api.whatsapp.com/send?text=${encodeURIComponent(whatsappHelpMsg)}`;
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-950/70 backdrop-blur-md animate-fade-in select-none">
-      <div className="bg-white border border-stone-200 rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden flex flex-col animate-scale-in">
+    <div
+      className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-stone-950/75 backdrop-blur-md animate-fade-in select-none"
+      style={{ height: '100dvh' }}
+    >
+      <div
+        className="bg-white border-t sm:border border-stone-200 rounded-t-2xl sm:rounded-2xl shadow-2xl max-w-lg w-full max-h-[92dvh] sm:max-h-[90dvh] overflow-hidden flex flex-col animate-scale-in"
+      >
         
-        {/* Top Header */}
-        <div className="px-6 py-4 border-b border-stone-150 flex items-center justify-between bg-stone-50/80">
-          <div className="flex items-center gap-2">
-            <span className="text-xl">💳</span>
-            <div>
-              <h3 className="font-serif-editorial text-lg text-stone-900 leading-tight">
+        {/* Top Header (Sempre fixo no topo) */}
+        <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-stone-150 flex items-center justify-between bg-stone-50/90 flex-shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-lg sm:text-xl flex-shrink-0">💳</span>
+            <div className="min-w-0">
+              <h3 className="font-serif-editorial text-base sm:text-lg text-stone-900 leading-tight truncate">
                 Pagamento de Fotos Extras
               </h3>
-              <p className="text-[10px] text-stone-400 uppercase tracking-widest font-bold mt-0.5">
+              <p className="text-[9.5px] sm:text-[10px] text-stone-400 uppercase tracking-widest font-bold mt-0.5 truncate">
                 PIX Instantâneo Mercado Pago
               </p>
             </div>
@@ -181,7 +198,7 @@ export default function PaymentModal({
             <button
               type="button"
               onClick={onClose}
-              className="text-stone-400 hover:text-stone-700 text-2xl font-light w-8 h-8 rounded-full flex items-center justify-center hover:bg-stone-100 transition-colors"
+              className="text-stone-400 hover:text-stone-700 text-2xl font-light w-10 h-10 rounded-full flex items-center justify-center hover:bg-stone-100 active:bg-stone-200 transition-colors flex-shrink-0"
               title="Fechar"
             >
               &times;
@@ -189,8 +206,11 @@ export default function PaymentModal({
           )}
         </div>
 
-        {/* Modal Body */}
-        <div className="p-6 overflow-y-auto space-y-5 text-stone-800">
+        {/* Modal Body (Rolagem suave independente no iPhone/Android) */}
+        <div
+          className="p-4 sm:p-6 flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-4 text-stone-800"
+          style={{ WebkitOverflowScrolling: 'touch' }}
+        >
           
           {/* Tela de Sucesso */}
           {isApproved ? (
@@ -281,11 +301,11 @@ export default function PaymentModal({
                         <img
                           src={`data:image/png;base64,${pixData.qrCodeBase64}`}
                           alt="QR Code PIX Mercado Pago"
-                          className="w-48 h-48 object-contain"
+                          className="w-36 h-36 sm:w-44 sm:h-44 object-contain"
                         />
                       </div>
                     ) : (
-                      <div className="w-48 h-48 bg-stone-100 flex items-center justify-center text-xs text-stone-400 text-center p-3 rounded-lg border">
+                      <div className="w-36 h-36 sm:w-44 sm:h-44 bg-stone-100 flex items-center justify-center text-xs text-stone-400 text-center p-3 rounded-lg border">
                         Utilize o código Copia e Cola abaixo no seu banco
                       </div>
                     )}
@@ -305,24 +325,24 @@ export default function PaymentModal({
                     <label className="block text-[9.5px] font-bold uppercase tracking-widest text-stone-500">
                       Ou utilize o PIX Copia e Cola:
                     </label>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                       <input
                         type="text"
                         readOnly
                         value={pixData.qrCode}
                         onClick={(e) => e.target.select()}
-                        className="flex-grow px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-[11px] font-mono text-stone-700 truncate select-all focus:outline-none"
+                        className="flex-grow px-3 py-2.5 bg-stone-50 border border-stone-200 rounded-lg text-xs font-mono text-stone-700 truncate select-all focus:outline-none"
                       />
                       <button
                         type="button"
                         onClick={handleCopyPix}
-                        className={`px-4 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-all shadow-2xs flex-shrink-0 flex items-center gap-1 cursor-pointer ${
+                        className={`px-4 py-2.5 min-h-[44px] rounded-lg text-xs font-bold uppercase tracking-wider transition-all shadow-2xs flex-shrink-0 flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] ${
                           isCopied
                             ? 'bg-emerald-600 text-white'
                             : 'bg-stone-900 hover:bg-stone-850 text-white'
                         }`}
                       >
-                        <span>{isCopied ? '✓ Copiado!' : '📋 Copiar Código'}</span>
+                        <span>{isCopied ? '✓ Código Copiado!' : '📋 Copiar Código PIX'}</span>
                       </button>
                     </div>
                   </div>
@@ -356,20 +376,40 @@ export default function PaymentModal({
 
         </div>
 
-        {/* Modal Footer */}
-        <div className="px-6 py-3.5 border-t border-stone-150 bg-stone-50/60 flex items-center justify-between text-xs">
-          <span className="text-[10px] text-stone-400">
-            🔒 Ambiente seguro com compensação instantânea
-          </span>
+        {/* Modal Footer (Sempre fixo e visível no iPhone/Smartphone com safe-area) */}
+        <div
+          className="px-4 sm:px-6 py-3 border-t border-stone-200 bg-stone-50 flex-shrink-0 space-y-2.5"
+          style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
+        >
+          {!isApproved ? (
+            <>
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                <a
+                  href={whatsappHelpUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex-1 min-h-[44px] px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-xl text-[11px] font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5 shadow-xs text-center"
+                >
+                  <span>💬</span>
+                  <span>Avisar no WhatsApp</span>
+                </a>
 
-          {!isApproved && (
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-1.5 border border-stone-250 text-stone-600 rounded-lg text-[10px] font-bold uppercase tracking-widest hover:bg-stone-100 transition-colors"
-            >
-              Pagar Depois
-            </button>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="sm:w-auto min-h-[44px] px-4 py-2.5 bg-white border border-stone-300 text-stone-700 rounded-xl text-[11px] font-bold uppercase tracking-widest hover:bg-stone-100 active:bg-stone-200 transition-colors cursor-pointer"
+                >
+                  Pagar Depois
+                </button>
+              </div>
+              <p className="text-[9.5px] text-stone-400 text-center">
+                🔒 Pagamento seguro &bull; Não conseguiu pagar online? Avise pelo WhatsApp acima.
+              </p>
+            </>
+          ) : (
+            <p className="text-[10px] text-emerald-700 font-semibold text-center">
+              ✓ Pagamento confirmado com sucesso
+            </p>
           )}
         </div>
 

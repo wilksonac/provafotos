@@ -317,6 +317,7 @@ export default function PhotoVirtualGrid({
   clienteObj = null,
   eventoObj = null,
   mercadoPagoToken = '',
+  photographerWhatsapp = '',
   isDemo = true,
   isAdmin = false
 }) {
@@ -1313,6 +1314,7 @@ export default function PhotoVirtualGrid({
         selectedCount={selectedCount}
         valorFotoExtra={valorFotoExtra}
         mercadoPagoToken={mercadoPagoToken}
+        photographerWhatsapp={photographerWhatsapp}
       />
 
       {/* 6. Lightbox Premium de Visualização Ampliada */}

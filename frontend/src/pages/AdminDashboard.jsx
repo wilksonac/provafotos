@@ -230,6 +230,16 @@ export default function AdminDashboard({
   const [selectedPhotosModal, setSelectedPhotosModal] = useState(null); // { eventId, clientId: string | null }
   const [previewPhotoModal, setPreviewPhotoModal] = useState(null); // photo object for enlarged preview
   const [expandedEventIds, setExpandedEventIds] = useState(new Set());
+  const [expandedClientKeys, setExpandedClientKeys] = useState(new Set());
+
+  const toggleExpandClient = (key) => {
+    setExpandedClientKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
   const [tempTemplate, setTempTemplate] = useState(templateMensagem || DEFAULT_SYSTEM_TEMPLATE);
   const [galleryClientSearch, setGalleryClientSearch] = useState({}); // { [eventId]: string }
   const [clientSearchQuery, setClientSearchQuery] = useState('');
@@ -2005,12 +2015,25 @@ export default function AdminDashboard({
                                             </button>
                                           </div>
                                         )}
-                                        {filteredAssociatedClients.map((c) => {
+                                        {filteredAssociatedClients.map((c, clientIdx) => {
                                         const selectionId = `${evento.id}_${c.id}`;
+                                        const isClientExpanded = expandedClientKeys.has(selectionId);
                                         const activeSel = (selecoes || []).find(s => s.id === selectionId);
                                         const selectedPhotoIds = activeSel ? (activeSel.fotos_selecionadas || []) : [];
                                         const selecionadasCount = selectedPhotoIds.length;
                                         const statusSel = activeSel ? activeSel.status : 'não_iniciou';
+
+                                        const clientLimit = activeSel?.limite_fotos !== undefined && activeSel?.limite_fotos !== null
+                                          ? activeSel.limite_fotos
+                                          : (evento.limite_fotos !== undefined && evento.limite_fotos !== null ? evento.limite_fotos : null);
+                                        const clientExtrasCount = !evento.selecao_livre && clientLimit !== null && clientLimit !== undefined
+                                          ? Math.max(0, selecionadasCount - clientLimit)
+                                          : 0;
+                                        const clientExtrasPaid = Boolean(
+                                          activeSel?.pagamento_extras_confirmado ||
+                                          (evento.selecoes_clientes && evento.selecoes_clientes[c.id]?.pagamento_extras_confirmado)
+                                        );
+                                        const pixTx = activeSel?.transacao_pix || (evento.selecoes_clientes && evento.selecoes_clientes[c.id]?.transacao_pix);
 
                                         const targetPhotos = (evento.fotos || []).map((f, idx) => {
                                           if (typeof f === 'string') {
@@ -2029,289 +2052,340 @@ export default function AdminDashboard({
                                         return (
                                           <div
                                             key={c.id}
-                                            className="p-3 bg-white border border-stone-200/80 rounded-xl space-y-2 text-xs shadow-2xs hover:border-stone-300 transition-colors"
+                                            className={`border rounded-xl text-xs shadow-2xs transition-all overflow-hidden ${
+                                              clientIdx % 2 === 1 ? 'bg-stone-100/75' : 'bg-white'
+                                            } ${
+                                              isClientExpanded
+                                                ? 'border-stone-400/80 ring-1 ring-stone-900/5'
+                                                : 'border-stone-200/90 hover:border-stone-350'
+                                            }`}
                                           >
-                                            {/* Cabeçalho do Cliente */}
-                                            <div className="flex items-start justify-between gap-2">
-                                              <div className="truncate flex-grow flex items-start gap-1.5">
-                                                <button
-                                                  type="button"
-                                                  onClick={() => {
-                                                    if (confirm(`Deseja realmente desvincular o cliente "${c.nome}" desta galeria?`)) {
-                                                      onUnassociateClient(evento.id, c.id);
-                                                    }
-                                                  }}
-                                                  className="text-stone-350 hover:text-red-650 transition-colors font-bold text-[10px] mt-0.5 flex-shrink-0"
-                                                  title="Desvincular Cliente"
+                                            {/* Linha Compacta do Cliente (Clique para expandir/recolher) */}
+                                            <div
+                                              onClick={() => toggleExpandClient(selectionId)}
+                                              className={`px-3 py-2.5 flex items-center justify-between gap-2 cursor-pointer select-none transition-colors ${
+                                                clientIdx % 2 === 1 ? 'hover:bg-stone-200/50' : 'hover:bg-stone-50/80'
+                                              }`}
+                                            >
+                                              <div className="flex items-center gap-2 min-w-0 flex-1">
+                                                <div
+                                                  className={`w-5 h-5 rounded flex items-center justify-center flex-shrink-0 transition-transform duration-200 ${
+                                                    isClientExpanded
+                                                      ? 'bg-stone-900 text-white rotate-180'
+                                                      : 'bg-stone-200/70 text-stone-600'
+                                                  }`}
+                                                  title={isClientExpanded ? 'Recolher detalhes' : 'Expandir detalhes do cliente'}
                                                 >
-                                                  ✕
-                                                </button>
-                                                <div className="truncate">
+                                                  <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M19 9l-7 7-7-7" />
+                                                  </svg>
+                                                </div>
+
+                                                <div className="min-w-0 flex-1">
                                                   <div className="flex items-center gap-1.5 flex-wrap">
-                                                    <span className="font-semibold text-stone-850 truncate" title={c.nome}>
+                                                    <span className="font-semibold text-stone-900 truncate max-w-[180px] sm:max-w-[240px]" title={c.nome}>
                                                       {c.nome}
                                                     </span>
                                                     {c.origem === 'autocadastro' && (
-                                                      <span className="text-[7.5px] font-extrabold uppercase px-1 py-0.2 rounded bg-purple-50 text-purple-700 border border-purple-200">
-                                                        Auto-cadastrado
+                                                      <span className="text-[7px] font-extrabold uppercase px-1 py-0.2 rounded bg-purple-50 text-purple-700 border border-purple-200">
+                                                        Auto
                                                       </span>
                                                     )}
-                                                  </div>
-                                                  <span className="text-[9px] text-stone-400 block truncate" title={c.email}>
-                                                    {c.email} {c.telefone && `&bull; ${c.telefone}`}
-                                                  </span>
-                                                </div>
-                                              </div>
-
-                                              <span className={`inline-block text-[8px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded border flex-shrink-0 ${
-                                                statusSel === 'finalizada'
-                                                  ? 'bg-emerald-50 border-emerald-250 text-emerald-700'
-                                                  : statusSel === 'em_progresso'
-                                                  ? 'bg-amber-50 border-amber-250 text-amber-700'
-                                                  : 'bg-stone-100 border-stone-200 text-stone-400'
-                                              }`}>
-                                                {statusSel === 'finalizada' ? 'Finalizada' : statusSel === 'em_progresso' ? 'Em Aberto' : 'Não Iniciou'}
-                                              </span>
-                                            </div>
-
-                                            {/* Linha de Limites e Configurações */}
-                                            <div className="flex items-center justify-between text-[9px] border-t border-stone-100 pt-2 gap-2 flex-wrap">
-                                              <div className="flex items-center gap-1.5 flex-wrap">
-                                                {evento.selecao_livre ? (
-                                                  <span className="text-stone-600 font-medium">
-                                                    Selecionou: <strong>{selecionadasCount}</strong> fotos (Livre)
-                                                  </span>
-                                                ) : (
-                                                  <div className="flex items-center gap-1 text-stone-600 font-medium flex-wrap">
-                                                    <span>Selecionou: <strong>{selecionadasCount}</strong> de</span>
-                                                    <ClientLimitInput
-                                                      eventId={evento.id}
-                                                      clientId={c.id}
-                                                      initialValue={activeSel?.limite_fotos}
-                                                      placeholder={String(evento.limite_fotos !== undefined && evento.limite_fotos !== null ? evento.limite_fotos : 'Sem limite')}
-                                                      onUpdate={onUpdateClientSelectionLimit}
-                                                    />
-                                                  </div>
-                                                )}
-
-                                                {!evento.selecao_livre && (
-                                                  <div className="ml-1 pl-1 border-l border-stone-250 flex items-center">
-                                                    <ClientExtrasCheckbox
-                                                      eventId={evento.id}
-                                                      clientId={c.id}
-                                                      initialValue={activeSel?.permitir_extras !== undefined && activeSel?.permitir_extras !== null ? activeSel.permitir_extras : evento.permitir_extras}
-                                                      onUpdate={onUpdateClientSelectionExtras}
-                                                    />
-                                                  </div>
-                                                )}
-                                                {statusSel === 'em_progresso' && selecionadasCount > 0 && (
-                                                  <div className="ml-1 pl-1 border-l border-stone-250 flex items-center">
-                                                    {activeSel?.fotos_travadas && activeSel.fotos_travadas.length > 0 ? (
-                                                      <button
-                                                        type="button"
-                                                        onClick={() => {
-                                                          if (confirm(`Deseja DESTRAVAR as fotos de "${c.nome}"? O cliente poderá alterar ou desmarcar qualquer foto selecionada.`)) {
-                                                            onToggleClientLockedPhotos && onToggleClientLockedPhotos(evento.id, c.id, false);
-                                                          }
-                                                        }}
-                                                        title="Fotos travadas: o cliente só pode adicionar novas fotos. Clique para destravar."
-                                                        className="flex items-center gap-1 text-[9px] font-bold text-amber-850 bg-amber-50 hover:bg-amber-100 px-2 py-0.5 rounded border border-amber-300 transition-colors shadow-xs"
-                                                      >
-                                                        <span>🔒 {activeSel.fotos_travadas.length} travadas</span>
-                                                        <span className="text-[8px] font-medium text-stone-500 underline ml-0.5 hover:text-stone-850">Destravar</span>
-                                                      </button>
-                                                    ) : (
-                                                      <button
-                                                        type="button"
-                                                        onClick={() => {
-                                                          if (confirm(`Deseja TRAVAR as ${selecionadasCount} fotos atuais de "${c.nome}"? O cliente não poderá desmarcá-las, apenas adicionar novas fotos.`)) {
-                                                            onToggleClientLockedPhotos && onToggleClientLockedPhotos(evento.id, c.id, true);
-                                                          }
-                                                        }}
-                                                        title="Fotos livres. Clique para travar a seleção atual do cliente."
-                                                        className="flex items-center gap-1 text-[9px] font-bold text-stone-600 bg-stone-100 hover:bg-stone-200 px-2 py-0.5 rounded border border-stone-250 transition-colors shadow-xs"
-                                                      >
-                                                        <span>🔓 Livres</span>
-                                                        <span className="text-[8px] font-medium text-stone-500 underline ml-0.5 hover:text-stone-850">Travar</span>
-                                                      </button>
-                                                    )}
-                                                  </div>
-                                                )}
-                                              </div>
-
-                                              {statusSel === 'finalizada' && (
-                                                <button
-                                                  type="button"
-                                                  onClick={() => {
-                                                    setReopenModalData({
-                                                      eventId: evento.id,
-                                                      clientId: c.id,
-                                                      clientName: c.nome,
-                                                      galleryTitle: evento.titulo,
-                                                      selectedCount: selecionadasCount,
-                                                      defaultLock: evento.travar_fotos_finalizadas !== false,
-                                                      isGlobal: false
-                                                    });
-                                                  }}
-                                                  className="text-[9px] font-bold text-amber-700 hover:text-amber-850 uppercase tracking-wider transition-colors ml-auto flex-shrink-0 flex items-center gap-1 bg-amber-50 hover:bg-amber-100 px-2.5 py-1 rounded border border-amber-200"
-                                                >
-                                                  <span>🔄 Reabrir Seleção</span>
-                                                </button>
-                                              )}
-                                            </div>
-
-                                            {/* Bloco de Pagamento de Fotos Extras do Cliente */}
-                                            {(() => {
-                                              const clientLimit = activeSel?.limite_fotos !== undefined && activeSel?.limite_fotos !== null ? activeSel.limite_fotos : (evento.limite_fotos !== undefined && evento.limite_fotos !== null ? evento.limite_fotos : 0);
-                                              const clientExtrasCount = !evento.selecao_livre && clientLimit !== null && clientLimit !== undefined ? Math.max(0, selecionadasCount - clientLimit) : 0;
-                                              const clientExtrasPaid = activeSel?.pagamento_extras_confirmado || (evento.selecoes_clientes && evento.selecoes_clientes[c.id]?.pagamento_extras_confirmado) || evento.pagamento_extras_confirmado;
-                                              const pixTx = activeSel?.transacao_pix || (evento.selecoes_clientes && evento.selecoes_clientes[c.id]?.transacao_pix);
-
-                                              if (clientExtrasCount === 0) return null;
-
-                                              return (
-                                                <div className="flex items-center justify-between text-[9px] p-2 rounded-lg border bg-stone-50/70 border-stone-200/80 gap-2 flex-wrap">
-                                                  <div className="flex items-center gap-1.5 flex-wrap">
-                                                    <span className="font-bold text-stone-700">
-                                                      +{clientExtrasCount} {clientExtrasCount === 1 ? 'extra' : 'extras'} ({evento.valor_foto_extra ? `R$ ${(clientExtrasCount * evento.valor_foto_extra).toFixed(2).replace('.', ',')}` : 'Sem valor unitário'}):
+                                                    <span className="text-[9.5px] font-semibold text-stone-500">
+                                                      &bull; {selecionadasCount}{!evento.selecao_livre && clientLimit !== null ? `/${clientLimit}` : ''} foto{selecionadasCount === 1 ? '' : 's'}
                                                     </span>
-                                                    {clientExtrasPaid ? (
-                                                      <span className="text-emerald-700 bg-emerald-50 border border-emerald-250 px-1.5 py-0.5 rounded font-extrabold uppercase text-[7.5px] flex items-center gap-1">
-                                                        <span>✓ Pago</span>
-                                                        {pixTx?.paymentId && <span className="opacity-75 font-mono">#{pixTx.paymentId}</span>}
-                                                      </span>
-                                                    ) : (
-                                                      <span className="text-amber-800 bg-amber-50 border border-amber-250 px-1.5 py-0.5 rounded font-extrabold uppercase text-[7.5px]">
-                                                        Aguardando Pgto
+                                                    {clientExtrasCount > 0 && (
+                                                      <span className={`text-[7.5px] font-extrabold uppercase px-1.5 py-0.2 rounded border ${
+                                                        clientExtrasPaid
+                                                          ? 'bg-emerald-50 border-emerald-250 text-emerald-700'
+                                                          : 'bg-amber-50 border-amber-250 text-amber-800'
+                                                      }`}>
+                                                        +{clientExtrasCount} {clientExtrasPaid ? '✓ Pago' : 'Pendente'}
                                                       </span>
                                                     )}
                                                   </div>
-
-                                                  {!clientExtrasPaid && (
-                                                    <button
-                                                      type="button"
-                                                      onClick={() => {
-                                                        if (confirm(`Deseja confirmar manualmente o pagamento de fotos extras de "${c.nome}"?`)) {
-                                                          onConfirmPayment(evento.id, c.id);
-                                                        }
-                                                      }}
-                                                      className="px-2 py-0.5 bg-amber-700 hover:bg-amber-800 text-white rounded text-[8px] font-bold uppercase tracking-wider transition-colors shadow-2xs ml-auto"
-                                                      title="Confirmar pagamento manualmente"
-                                                    >
-                                                      Confirmar Pgto Manual
-                                                    </button>
-                                                  )}
                                                 </div>
-                                              );
-                                            })()}
+                                              </div>
 
-                                            {/* Ações de Compartilhamento / Link Exclusivo do Cliente */}
-                                            <div className="flex items-center gap-1.5 pt-2 border-t border-stone-100 flex-wrap">
-                                              <button
-                                                type="button"
-                                                onClick={() => handleOpenShareModal(evento, c)}
-                                                className="px-2.5 py-1 bg-stone-900 hover:bg-stone-800 text-white rounded text-[8.5px] font-bold uppercase tracking-wider transition-colors flex items-center gap-1 shadow-2xs"
-                                                title={`Gerar mensagem e enviar link exclusivo para ${c.nome}`}
-                                              >
-                                                <span>🔗 Gerar / Enviar Link</span>
-                                              </button>
+                                              <div className="flex items-center gap-1.5 flex-shrink-0" onClick={(e) => e.stopPropagation()}>
+                                                {selecionadasCount > 0 && (
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => setSelectedPhotosModal({ eventId: evento.id, clientId: c.id })}
+                                                    className="px-2 py-0.5 bg-emerald-50 hover:bg-emerald-100 border border-emerald-250 text-emerald-800 rounded text-[8px] font-bold uppercase tracking-wider transition-colors"
+                                                    title={`Ver ${selecionadasCount} fotos selecionadas de ${c.nome}`}
+                                                  >
+                                                    👁️ {selecionadasCount}
+                                                  </button>
+                                                )}
 
-                                              <button
-                                                type="button"
-                                                onClick={() => copyToClipboard(evento.token, c.id)}
-                                                className={`px-2 py-1 rounded text-[8.5px] font-bold uppercase tracking-wider transition-colors flex items-center gap-1 border ${
-                                                  copySuccess === `${evento.token}_${c.id}`
-                                                    ? 'bg-emerald-50 border-emerald-300 text-emerald-800 font-extrabold'
-                                                    : 'bg-white hover:bg-stone-50 border-stone-250 text-stone-700'
-                                                }`}
-                                                title={`Copiar link direto para ${c.nome}:\n${getShareLink(evento.token, c.id)}`}
-                                              >
-                                                <span>{copySuccess === `${evento.token}_${c.id}` ? '✓ Link Copiado!' : '📋 Copiar Link'}</span>
-                                              </button>
+                                                <span className={`inline-block text-[8px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded border ${
+                                                  statusSel === 'finalizada'
+                                                    ? 'bg-emerald-50 border-emerald-250 text-emerald-700'
+                                                    : statusSel === 'em_progresso'
+                                                    ? 'bg-amber-50 border-amber-250 text-amber-700'
+                                                    : 'bg-stone-100 border-stone-200 text-stone-400'
+                                                }`}>
+                                                  {statusSel === 'finalizada' ? 'Finalizada' : statusSel === 'em_progresso' ? 'Em Aberto' : 'Não Iniciou'}
+                                                </span>
+                                              </div>
+                                            </div>
 
-                                              {c.telefone && (
-                                                <>
+                                            {/* Painel Expansível com Detalhes e Ações do Cliente */}
+                                            {isClientExpanded && (
+                                              <div className="px-3 pb-3 pt-2 bg-white border-t border-stone-200/70 space-y-2 animate-fade-in">
+                                                {/* Contato + Desvincular */}
+                                                <div className="flex items-center justify-between gap-2 text-[9.5px] text-stone-500">
+                                                  <span className="truncate" title={c.email}>
+                                                    ✉️ {c.email} {c.telefone && `• 📱 ${c.telefone}`}
+                                                  </span>
                                                   <button
                                                     type="button"
                                                     onClick={() => {
-                                                      const initialForm = {
-                                                        observacoes: '',
-                                                        emailSuporte: 'wilkson@gmail.com',
-                                                        nomeFotografo: 'Wilkson Albuquerque Carvalho',
-                                                        prazo: evento.data || '',
-                                                        customMessage: ''
-                                                      };
-                                                      const msg = getCompiledMessage(evento, c, initialForm, templateMensagem || null);
-                                                      const cleanPhone = c.telefone.replace(/\D/g, '');
-                                                      const formattedPhone = cleanPhone.length === 10 || cleanPhone.length === 11 ? '55' + cleanPhone : cleanPhone;
-                                                      const waUrl = `https://api.whatsapp.com/send?phone=${formattedPhone}&text=${encodeURIComponent(msg)}`;
-                                                      window.open(waUrl, '_blank');
+                                                      if (confirm(`Deseja realmente desvincular o cliente "${c.nome}" desta galeria?`)) {
+                                                        onUnassociateClient(evento.id, c.id);
+                                                      }
                                                     }}
-                                                    className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 border border-emerald-250 text-emerald-800 rounded text-[8.5px] font-bold uppercase tracking-wider transition-colors flex items-center gap-1"
-                                                    title={`Enviar WhatsApp com link e credenciais para ${c.nome}`}
+                                                    className="text-[8.5px] font-bold uppercase tracking-wider text-red-500 hover:text-red-700 flex-shrink-0"
+                                                    title="Desvincular Cliente desta galeria"
                                                   >
-                                                    <span>💬 WhatsApp</span>
+                                                    ✕ Desvincular
                                                   </button>
+                                                </div>
 
-                                                  {statusSel !== 'finalizada' && (
+                                                {/* Linha de Limites e Configurações */}
+                                                <div className="flex items-center justify-between text-[9px] border-t border-stone-100 pt-2 gap-2 flex-wrap">
+                                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                                    {evento.selecao_livre ? (
+                                                      <span className="text-stone-600 font-medium">
+                                                        Selecionou: <strong>{selecionadasCount}</strong> fotos (Livre)
+                                                      </span>
+                                                    ) : (
+                                                      <div className="flex items-center gap-1 text-stone-600 font-medium flex-wrap">
+                                                        <span>Selecionou: <strong>{selecionadasCount}</strong> de</span>
+                                                        <ClientLimitInput
+                                                          eventId={evento.id}
+                                                          clientId={c.id}
+                                                          initialValue={activeSel?.limite_fotos}
+                                                          placeholder={String(evento.limite_fotos !== undefined && evento.limite_fotos !== null ? evento.limite_fotos : 'Sem limite')}
+                                                          onUpdate={onUpdateClientSelectionLimit}
+                                                        />
+                                                      </div>
+                                                    )}
+
+                                                    {!evento.selecao_livre && (
+                                                      <div className="ml-1 pl-1 border-l border-stone-250 flex items-center">
+                                                        <ClientExtrasCheckbox
+                                                          eventId={evento.id}
+                                                          clientId={c.id}
+                                                          initialValue={activeSel?.permitir_extras !== undefined && activeSel?.permitir_extras !== null ? activeSel.permitir_extras : evento.permitir_extras}
+                                                          onUpdate={onUpdateClientSelectionExtras}
+                                                        />
+                                                      </div>
+                                                    )}
+                                                    {statusSel === 'em_progresso' && selecionadasCount > 0 && (
+                                                      <div className="ml-1 pl-1 border-l border-stone-250 flex items-center">
+                                                        {activeSel?.fotos_travadas && activeSel.fotos_travadas.length > 0 ? (
+                                                          <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                              if (confirm(`Deseja DESTRAVAR as fotos de "${c.nome}"? O cliente poderá alterar ou desmarcar qualquer foto selecionada.`)) {
+                                                                onToggleClientLockedPhotos && onToggleClientLockedPhotos(evento.id, c.id, false);
+                                                              }
+                                                            }}
+                                                            title="Fotos travadas: o cliente só pode adicionar novas fotos. Clique para destravar."
+                                                            className="flex items-center gap-1 text-[9px] font-bold text-amber-850 bg-amber-50 hover:bg-amber-100 px-2 py-0.5 rounded border border-amber-300 transition-colors shadow-xs"
+                                                          >
+                                                            <span>🔒 {activeSel.fotos_travadas.length} travadas</span>
+                                                            <span className="text-[8px] font-medium text-stone-500 underline ml-0.5 hover:text-stone-850">Destravar</span>
+                                                          </button>
+                                                        ) : (
+                                                          <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                              if (confirm(`Deseja TRAVAR as ${selecionadasCount} fotos atuais de "${c.nome}"? O cliente não poderá desmarcá-las, apenas adicionar novas fotos.`)) {
+                                                                onToggleClientLockedPhotos && onToggleClientLockedPhotos(evento.id, c.id, true);
+                                                              }
+                                                            }}
+                                                            title="Fotos livres. Clique para travar a seleção atual do cliente."
+                                                            className="flex items-center gap-1 text-[9px] font-bold text-stone-600 bg-stone-100 hover:bg-stone-200 px-2 py-0.5 rounded border border-stone-250 transition-colors shadow-xs"
+                                                          >
+                                                            <span>🔓 Livres</span>
+                                                            <span className="text-[8px] font-medium text-stone-500 underline ml-0.5 hover:text-stone-850">Travar</span>
+                                                          </button>
+                                                        )}
+                                                      </div>
+                                                    )}
+                                                  </div>
+
+                                                  {statusSel === 'finalizada' && (
                                                     <button
                                                       type="button"
                                                       onClick={() => {
-                                                        const firstName = (c.nome || 'Cliente').split(' ')[0];
-                                                        const link = getShareLink(evento.token, c.id);
-                                                        const prazoStr = evento.data
-                                                          ? `\n📅 Prazo da galeria: *${evento.data.split('-').reverse().join('/')}*`
-                                                          : '';
-                                                        const statusHint = selecionadasCount > 0
-                                                          ? `Vi que você já escolheu *${selecionadasCount} foto${selecionadasCount > 1 ? 's' : ''}* e falta apenas concluir a seleção.`
-                                                          : `Sua galeria já está disponível aguardando a sua escolha de fotos.`;
-                                                        const reminderMsg = `Olá, ${firstName}! Tudo bem? 😊\n\nPassando rapidinho para lembrar da seleção da galeria *${evento.titulo}*. ${statusHint}${prazoStr}\n\n🔗 Acesse diretamente por aqui:\n${link}\n\nQualquer dúvida estou à disposição!`;
-                                                        const cleanPhone = c.telefone.replace(/\D/g, '');
-                                                        const formattedPhone = cleanPhone.length === 10 || cleanPhone.length === 11 ? '55' + cleanPhone : cleanPhone;
-                                                        window.open(`https://api.whatsapp.com/send?phone=${formattedPhone}&text=${encodeURIComponent(reminderMsg)}`, '_blank');
+                                                        setReopenModalData({
+                                                          eventId: evento.id,
+                                                          clientId: c.id,
+                                                          clientName: c.nome,
+                                                          galleryTitle: evento.titulo,
+                                                          selectedCount: selecionadasCount,
+                                                          defaultLock: evento.travar_fotos_finalizadas !== false,
+                                                          isGlobal: false
+                                                        });
                                                       }}
-                                                      className="px-2 py-1 bg-amber-50 hover:bg-amber-100 border border-amber-250 text-amber-800 rounded text-[8.5px] font-bold uppercase tracking-wider transition-colors flex items-center gap-1"
-                                                      title={`Enviar lembrete amigável no WhatsApp para ${c.nome} finalizar a seleção`}
+                                                      className="text-[9px] font-bold text-amber-700 hover:text-amber-850 uppercase tracking-wider transition-colors ml-auto flex-shrink-0 flex items-center gap-1 bg-amber-50 hover:bg-amber-100 px-2.5 py-1 rounded border border-amber-200"
                                                     >
-                                                      <span>⏰ Lembrete</span>
+                                                      <span>🔄 Reabrir Seleção</span>
                                                     </button>
                                                   )}
-                                                </>
-                                              )}
-                                            </div>
+                                                </div>
 
-                                            {/* Ações de Seleção do Cliente (Ver Fotos e Exportação) */}
-                                            {selecionadasCount > 0 && (
-                                              <div className="flex items-center gap-1.5 pt-2 border-t border-stone-100 flex-wrap">
-                                                <button
-                                                  type="button"
-                                                  onClick={() => setSelectedPhotosModal({ eventId: evento.id, clientId: c.id })}
-                                                  className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 border border-emerald-250 text-emerald-800 rounded text-[8.5px] font-bold uppercase tracking-wider transition-colors flex items-center gap-1"
-                                                >
-                                                  <span>👁️ Ver Fotos Selecionadas ({selecionadasCount})</span>
-                                                </button>
-                                                
-                                                <button
-                                                  onClick={() => {
-                                                    navigator.clipboard.writeText(lrNames);
-                                                    alert(`Lightroom para ${c.nome} copiado!`);
-                                                  }}
-                                                  className="px-2 py-1 bg-white hover:bg-stone-50 border border-stone-250 rounded text-[8.5px] font-bold text-stone-600 hover:text-stone-900 uppercase tracking-wider transition-colors"
-                                                  title={`Copiar Lightroom:\n${lrNames}`}
-                                                >
-                                                  Lightroom
-                                                </button>
-                                                
-                                                <button
-                                                  onClick={() => {
-                                                    navigator.clipboard.writeText(winNames);
-                                                    alert(`Windows para ${c.nome} copiado!`);
-                                                  }}
-                                                  className="px-2 py-1 bg-white hover:bg-stone-50 border border-stone-250 rounded text-[8.5px] font-bold text-stone-600 hover:text-stone-900 uppercase tracking-wider transition-colors"
-                                                  title={`Copiar Windows:\n${winNames}`}
-                                                >
-                                                  Windows
-                                                </button>
+                                                {/* Bloco de Pagamento de Fotos Extras do Cliente */}
+                                                {clientExtrasCount > 0 && (
+                                                  <div className="flex items-center justify-between text-[9px] p-2 rounded-lg border bg-stone-50/70 border-stone-200/80 gap-2 flex-wrap">
+                                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                                      <span className="font-bold text-stone-700">
+                                                        +{clientExtrasCount} {clientExtrasCount === 1 ? 'extra' : 'extras'} ({evento.valor_foto_extra ? `R$ ${(clientExtrasCount * evento.valor_foto_extra).toFixed(2).replace('.', ',')}` : 'Sem valor unitário'}):
+                                                      </span>
+                                                      {clientExtrasPaid ? (
+                                                        <span className="text-emerald-700 bg-emerald-50 border border-emerald-250 px-1.5 py-0.5 rounded font-extrabold uppercase text-[7.5px] flex items-center gap-1">
+                                                          <span>✓ Pago</span>
+                                                          {pixTx?.paymentId && <span className="opacity-75 font-mono">#{pixTx.paymentId}</span>}
+                                                        </span>
+                                                      ) : (
+                                                        <span className="text-amber-800 bg-amber-50 border border-amber-250 px-1.5 py-0.5 rounded font-extrabold uppercase text-[7.5px]">
+                                                          Aguardando Pgto
+                                                        </span>
+                                                      )}
+                                                    </div>
+
+                                                    {!clientExtrasPaid && (
+                                                      <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                          if (confirm(`Deseja confirmar manualmente o pagamento de fotos extras de "${c.nome}"?`)) {
+                                                            onConfirmPayment(evento.id, c.id);
+                                                          }
+                                                        }}
+                                                        className="px-2 py-0.5 bg-amber-700 hover:bg-amber-800 text-white rounded text-[8px] font-bold uppercase tracking-wider transition-colors shadow-2xs ml-auto"
+                                                        title="Confirmar pagamento manualmente"
+                                                      >
+                                                        Confirmar Pgto Manual
+                                                      </button>
+                                                    )}
+                                                  </div>
+                                                )}
+
+                                                {/* Ações de Compartilhamento / Link Exclusivo do Cliente */}
+                                                <div className="flex items-center gap-1.5 pt-2 border-t border-stone-100 flex-wrap">
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => handleOpenShareModal(evento, c)}
+                                                    className="px-2.5 py-1 bg-stone-900 hover:bg-stone-800 text-white rounded text-[8.5px] font-bold uppercase tracking-wider transition-colors flex items-center gap-1 shadow-2xs"
+                                                    title={`Gerar mensagem e enviar link exclusivo para ${c.nome}`}
+                                                  >
+                                                    <span>🔗 Gerar / Enviar Link</span>
+                                                  </button>
+
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => copyToClipboard(evento.token, c.id)}
+                                                    className={`px-2 py-1 rounded text-[8.5px] font-bold uppercase tracking-wider transition-colors flex items-center gap-1 border ${
+                                                      copySuccess === `${evento.token}_${c.id}`
+                                                        ? 'bg-emerald-50 border-emerald-300 text-emerald-800 font-extrabold'
+                                                        : 'bg-white hover:bg-stone-50 border-stone-250 text-stone-700'
+                                                    }`}
+                                                    title={`Copiar link direto para ${c.nome}:\n${getShareLink(evento.token, c.id)}`}
+                                                  >
+                                                    <span>{copySuccess === `${evento.token}_${c.id}` ? '✓ Link Copiado!' : '📋 Copiar Link'}</span>
+                                                  </button>
+
+                                                  {c.telefone && (
+                                                    <>
+                                                      <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                          const initialForm = {
+                                                            observacoes: '',
+                                                            emailSuporte: 'wilkson@gmail.com',
+                                                            nomeFotografo: 'Wilkson Albuquerque Carvalho',
+                                                            prazo: evento.data || '',
+                                                            customMessage: ''
+                                                          };
+                                                          const msg = getCompiledMessage(evento, c, initialForm, templateMensagem || null);
+                                                          const cleanPhone = c.telefone.replace(/\D/g, '');
+                                                          const formattedPhone = cleanPhone.length === 10 || cleanPhone.length === 11 ? '55' + cleanPhone : cleanPhone;
+                                                          const waUrl = `https://api.whatsapp.com/send?phone=${formattedPhone}&text=${encodeURIComponent(msg)}`;
+                                                          window.open(waUrl, '_blank');
+                                                        }}
+                                                        className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 border border-emerald-250 text-emerald-800 rounded text-[8.5px] font-bold uppercase tracking-wider transition-colors flex items-center gap-1"
+                                                        title={`Enviar WhatsApp com link e credenciais para ${c.nome}`}
+                                                      >
+                                                        <span>💬 WhatsApp</span>
+                                                      </button>
+
+                                                      {statusSel !== 'finalizada' && (
+                                                        <button
+                                                          type="button"
+                                                          onClick={() => {
+                                                            const firstName = (c.nome || 'Cliente').split(' ')[0];
+                                                            const link = getShareLink(evento.token, c.id);
+                                                            const prazoStr = evento.data
+                                                              ? `\n📅 Prazo da galeria: *${evento.data.split('-').reverse().join('/')}*`
+                                                              : '';
+                                                            const statusHint = selecionadasCount > 0
+                                                              ? `Vi que você já escolheu *${selecionadasCount} foto${selecionadasCount > 1 ? 's' : ''}* e falta apenas concluir a seleção.`
+                                                              : `Sua galeria já está disponível aguardando a sua escolha de fotos.`;
+                                                            const reminderMsg = `Olá, ${firstName}! Tudo bem? 😊\n\nPassando rapidinho para lembrar da seleção da galeria *${evento.titulo}*. ${statusHint}${prazoStr}\n\n🔗 Acesse diretamente por aqui:\n${link}\n\nQualquer dúvida estou à disposição!`;
+                                                            const cleanPhone = c.telefone.replace(/\D/g, '');
+                                                            const formattedPhone = cleanPhone.length === 10 || cleanPhone.length === 11 ? '55' + cleanPhone : cleanPhone;
+                                                            window.open(`https://api.whatsapp.com/send?phone=${formattedPhone}&text=${encodeURIComponent(reminderMsg)}`, '_blank');
+                                                          }}
+                                                          className="px-2 py-1 bg-amber-50 hover:bg-amber-100 border border-amber-250 text-amber-800 rounded text-[8.5px] font-bold uppercase tracking-wider transition-colors flex items-center gap-1"
+                                                          title={`Enviar lembrete amigável no WhatsApp para ${c.nome} finalizar a seleção`}
+                                                        >
+                                                          <span>⏰ Lembrete</span>
+                                                        </button>
+                                                      )}
+                                                    </>
+                                                  )}
+                                                </div>
+
+                                                {/* Ações de Seleção do Cliente (Ver Fotos e Exportação) */}
+                                                {selecionadasCount > 0 && (
+                                                  <div className="flex items-center gap-1.5 pt-2 border-t border-stone-100 flex-wrap">
+                                                    <button
+                                                      type="button"
+                                                      onClick={() => setSelectedPhotosModal({ eventId: evento.id, clientId: c.id })}
+                                                      className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 border border-emerald-250 text-emerald-800 rounded text-[8.5px] font-bold uppercase tracking-wider transition-colors flex items-center gap-1"
+                                                    >
+                                                      <span>👁️ Ver Fotos Selecionadas ({selecionadasCount})</span>
+                                                    </button>
+                                                    
+                                                    <button
+                                                      type="button"
+                                                      onClick={() => {
+                                                        navigator.clipboard.writeText(lrNames);
+                                                        showAdminToast(`Lightroom para ${c.nome} copiado!`, 'success');
+                                                      }}
+                                                      className="px-2 py-1 bg-white hover:bg-stone-50 border border-stone-250 rounded text-[8.5px] font-bold text-stone-600 hover:text-stone-900 uppercase tracking-wider transition-colors"
+                                                      title={`Copiar Lightroom:\n${lrNames}`}
+                                                    >
+                                                      Lightroom
+                                                    </button>
+                                                    
+                                                    <button
+                                                      type="button"
+                                                      onClick={() => {
+                                                        navigator.clipboard.writeText(winNames);
+                                                        showAdminToast(`Windows para ${c.nome} copiado!`, 'success');
+                                                      }}
+                                                      className="px-2 py-1 bg-white hover:bg-stone-50 border border-stone-250 rounded text-[8.5px] font-bold text-stone-600 hover:text-stone-900 uppercase tracking-wider transition-colors"
+                                                      title={`Copiar Windows:\n${winNames}`}
+                                                    >
+                                                      Windows
+                                                    </button>
+                                                  </div>
+                                                )}
                                               </div>
                                             )}
                                           </div>

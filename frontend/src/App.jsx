@@ -2798,6 +2798,7 @@ export default function App() {
               clienteObj={currentClient}
               eventoObj={matchedEvent}
               mercadoPagoToken={contato?.mercado_pago_token || ''}
+              photographerWhatsapp={contato?.whatsapp || contato?.telefone || ''}
               isDemo={!matchedEvent.fotos || matchedEvent.fotos.length === 0}
               isAdmin={false}
             />

@@ -3063,6 +3063,7 @@ export default function AdminDashboard({
                     <input
                       type="number"
                       min="0"
+                      onWheel={(e) => e.currentTarget.blur()}
                       required={selectionType === 'limited'}
                       value={galleryForm.limite_fotos}
                       onChange={(e) => setGalleryForm({ ...galleryForm, limite_fotos: e.target.value === '' ? '' : Math.max(0, parseInt(e.target.value, 10) || 0) })}
@@ -3093,6 +3094,7 @@ export default function AdminDashboard({
                       type="number"
                       min="0"
                       step="0.01"
+                      onWheel={(e) => e.currentTarget.blur()}
                       value={valorFotoExtra}
                       onChange={(e) => setValorFotoExtra(e.target.value)}
                       placeholder="Ex: 15.00"
@@ -6350,6 +6352,7 @@ function ClientLimitInput({ eventId, clientId, initialValue, placeholder, onUpda
     <input
       type="number"
       min="0"
+      onWheel={(e) => e.currentTarget.blur()}
       value={val}
       onChange={handleChange}
       onBlur={handleBlurOrEnter}
@@ -6509,6 +6512,7 @@ function InlineAssociateClient({ evento, clientes, associatedClients, onAssociat
             <input
               type="number"
               min="0"
+              onWheel={(e) => e.currentTarget.blur()}
               placeholder={`Geral (${evento.limite_fotos !== undefined && evento.limite_fotos !== null ? evento.limite_fotos : 'Sem limite'})`}
               value={limiteFotos}
               onChange={(e) => setLimiteFotos(e.target.value)}

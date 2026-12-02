@@ -7,6 +7,7 @@ export default async function handler(req, res) {
   const accessToken = (
     process.env.MERCADO_PAGO_ACCESS_TOKEN ||
     process.env.VITE_MERCADO_PAGO_ACCESS_TOKEN ||
+    req.headers["x-mp-token"] ||
     ""
   ).trim();
 

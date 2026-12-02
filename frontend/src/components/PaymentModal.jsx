@@ -64,6 +64,7 @@ export default function PaymentModal({
         description: `Fotos Extras (${extraCount} fotos) - ${evento?.titulo || 'Galeria'}`,
         payerEmail: cliente?.email || 'cliente.pagador@gmail.com',
         payerName: cliente?.nome || 'Cliente',
+        accessToken: effectiveToken,
         externalReference: `${evento?.id || 'evt'}_${cliente?.id || 'cli'}_${Date.now()}`
       });
 

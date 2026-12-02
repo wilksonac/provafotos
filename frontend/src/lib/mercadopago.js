@@ -24,6 +24,7 @@ export async function createPixPayment({
   payerEmail,
   payerName = "Cliente",
   payerCpf = "",
+  accessToken = "",
   externalReference = ""
 }) {
   // Validação mínima do valor
@@ -64,7 +65,8 @@ export async function createPixPayment({
 
   const headers = {
     "Content-Type": "application/json",
-    "X-Idempotency-Key": `pix_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`
+    "X-Idempotency-Key": `pix_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`,
+    ...(accessToken && String(accessToken).trim() ? { "x-mp-token": String(accessToken).trim() } : {})
   };
 
   try {
@@ -124,15 +126,18 @@ export async function createPixPayment({
  * @param {Object} params
  * @param {string|number} params.paymentId - ID do pagamento no Mercado Pago
  */
-export async function checkPixPaymentStatus({ paymentId }) {
+export async function checkPixPaymentStatus({ paymentId, accessToken = "" }) {
   if (!paymentId) {
     return { success: false, error: "paymentId é obrigatório." };
   }
 
   try {
+    const headers = accessToken && String(accessToken).trim()
+      ? { "x-mp-token": String(accessToken).trim() }
+      : {};
     const response = await fetch(
       `${MERCADO_PAGO_ENDPOINT}?paymentId=${encodeURIComponent(paymentId)}`,
-      { method: "GET" }
+      { method: "GET", headers }
     );
 
     if (!response.ok) {

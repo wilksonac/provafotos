@@ -53,6 +53,7 @@ export default function AdminDashboard({
   blogPosts = [],
   onAddCliente,
   onDeleteCliente,
+  onMergeDuplicateClients,
   onAddEvento,
   onUpdateEvento,
   onAssociateClientToEvent,
@@ -213,6 +214,7 @@ export default function AdminDashboard({
   const [reopenModalData, setReopenModalData] = useState(null);
   const [purgeStorageModalData, setPurgeStorageModalData] = useState(null);
   const [migratingEventId, setMigratingEventId] = useState(null);
+  const [isMergingDuplicates, setIsMergingDuplicates] = useState(false);
   const [adminToast, setAdminToast] = useState(null);
 
   const showAdminToast = (message, tone = 'dark') => {
@@ -2775,6 +2777,97 @@ export default function AdminDashboard({
         });
         const recoverableClients = Array.from(recoverableMap.values());
 
+        // Detecta grupos de clientes duplicados por mesmo e-mail, mesmo telefone (>=10 dígitos) ou mesmo nome completo
+        const normalizeStr = (s = '') => String(s || '').trim().toLowerCase();
+        const normalizeDigits = (s = '') => String(s || '').replace(/\D/g, '');
+        const parentMap = new Map(clientes.map((c) => [c.id, c.id]));
+        const findRoot = (id) => {
+          let curr = id;
+          while (parentMap.get(curr) !== curr) {
+            curr = parentMap.get(curr);
+          }
+          return curr;
+        };
+        const unionIds = (a, b) => {
+          const ra = findRoot(a);
+          const rb = findRoot(b);
+          if (ra !== rb) parentMap.set(rb, ra);
+        };
+
+        const seenByEmail = new Map();
+        const seenByPhone = new Map();
+        const seenByFullName = new Map();
+        clientes.forEach((c) => {
+          const em = normalizeStr(c.email);
+          const ph = normalizeDigits(c.telefone);
+          const nm = normalizeStr(c.nome).replace(/\s+/g, ' ');
+          if (em) {
+            if (seenByEmail.has(em)) unionIds(seenByEmail.get(em), c.id);
+            else seenByEmail.set(em, c.id);
+          }
+          if (ph.length >= 10) {
+            if (seenByPhone.has(ph)) unionIds(seenByPhone.get(ph), c.id);
+            else seenByPhone.set(ph, c.id);
+          }
+          if (nm && nm.includes(' ') && nm.length >= 6) {
+            if (seenByFullName.has(nm)) unionIds(seenByFullName.get(nm), c.id);
+            else seenByFullName.set(nm, c.id);
+          }
+        });
+
+        const groupedByRoot = new Map();
+        clientes.forEach((c) => {
+          const r = findRoot(c.id);
+          if (!groupedByRoot.has(r)) groupedByRoot.set(r, []);
+          groupedByRoot.get(r).push(c);
+        });
+
+        const duplicateGroups = [];
+        groupedByRoot.forEach((members) => {
+          if (members.length <= 1) return;
+          // Prioriza o cadastro mais completo e mais antigo como principal
+          const sorted = [...members].sort((a, b) => {
+            const scoreA = (a.email ? 2 : 0) + (a.telefone ? 2 : 0) + (a.senha ? 1 : 0);
+            const scoreB = (b.email ? 2 : 0) + (b.telefone ? 2 : 0) + (b.senha ? 1 : 0);
+            if (scoreA !== scoreB) return scoreB - scoreA;
+            return String(a.id || '').localeCompare(String(b.id || ''));
+          });
+          duplicateGroups.push({
+            primary: sorted[0],
+            duplicates: sorted.slice(1)
+          });
+        });
+        const totalDuplicatesToRemove = duplicateGroups.reduce((acc, g) => acc + g.duplicates.length, 0);
+
+        const handleMergeDuplicatesClick = async () => {
+          if (duplicateGroups.length === 0 || isMergingDuplicates || !onMergeDuplicateClients) return;
+          const preview = duplicateGroups
+            .slice(0, 6)
+            .map((g) => `• ${g.primary.nome} (${1 + g.duplicates.length} cadastros → 1)`)
+            .join('\n');
+          const moreTxt = duplicateGroups.length > 6 ? `\n... e mais ${duplicateGroups.length - 6} grupo(s).` : '';
+          if (
+            !confirm(
+              `Foram encontrados ${totalDuplicatesToRemove} cadastro(s) repetido(s) em ${duplicateGroups.length} cliente(s):\n\n${preview}${moreTxt}\n\nTodas as fotos selecionadas, comentários e pagamentos serão preservados e unificados no cadastro principal. Deseja mesclar agora?`
+            )
+          ) {
+            return;
+          }
+          setIsMergingDuplicates(true);
+          try {
+            const res = await onMergeDuplicateClients(duplicateGroups);
+            showAdminToast(
+              `${res.removedClients} cadastro(s) duplicado(s) mesclado(s) com sucesso! Seleções e pagamentos preservados.`,
+              'success'
+            );
+          } catch (err) {
+            console.error('[MERGE DUPLICATES] Erro:', err);
+            showAdminToast(`Erro ao mesclar duplicados: ${err?.message || 'tente novamente'}`, 'error');
+          } finally {
+            setIsMergingDuplicates(false);
+          }
+        };
+
         const handleRecoverFromHistory = () => {
           if (recoverableClients.length === 0) return;
           const previewNames = recoverableClients
@@ -2867,7 +2960,22 @@ export default function AdminDashboard({
                       </button>
                     )}
                   </div>
-                  <div className="flex items-center gap-2.5 flex-wrap">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {duplicateGroups.length > 0 && onMergeDuplicateClients && (
+                      <button
+                        type="button"
+                        disabled={isMergingDuplicates}
+                        onClick={handleMergeDuplicatesClick}
+                        className="px-3 py-1.5 bg-purple-50 hover:bg-purple-100 text-purple-900 border border-purple-300 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-colors flex items-center gap-1.5 shadow-2xs cursor-pointer disabled:opacity-60"
+                        title="Unifica cadastros repetidos do mesmo cliente mantendo todas as fotos selecionadas e pagamentos"
+                      >
+                        <span>
+                          {isMergingDuplicates
+                            ? '⏳ Mesclando...'
+                            : `🧹 Mesclar Duplicados (${totalDuplicatesToRemove})`}
+                        </span>
+                      </button>
+                    )}
                     {recoverableClients.length > 0 && (
                       <button
                         type="button"

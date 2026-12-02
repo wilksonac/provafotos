@@ -723,31 +723,98 @@ export default function App() {
     }
   }, [activeTab, selectedGalleryToken, authenticatedGalleries, magicEvent, db]);
 
-  // Função auxiliar para verificar o e-mail de um cliente de forma lazy no Firestore
-  const handleCheckClientEmail = async (email) => {
+  // Helper para normalizar telefone (apenas dígitos)
+  const normalizePhoneDigits = (phone = '') => String(phone || '').replace(/\D/g, '');
+
+  // Função auxiliar para verificar cliente existente por e-mail (case-insensitive) ou telefone
+  const handleCheckClientEmail = async (email, phone = '') => {
+    const normEmail = String(email || '').trim().toLowerCase();
+    const normPhone = normalizePhoneDigits(phone);
+
+    // 1. Tenta primeiro no estado local se já estiver carregado
+    if (clientes && clientes.length > 0) {
+      const localMatch = clientes.find((c) => {
+        const cEmail = String(c.email || '').trim().toLowerCase();
+        const cPhone = normalizePhoneDigits(c.telefone);
+        if (normEmail && cEmail && cEmail === normEmail) return true;
+        if (normPhone.length >= 10 && cPhone.length >= 10 && cPhone === normPhone) return true;
+        return false;
+      });
+      if (localMatch) return localMatch;
+    }
+
     if (!db) return null;
     try {
-      console.log(`[FIREBASE] Verificando e-mail do cliente: ${email}`);
-      const q = query(collection(db, "clientes"), where("email", "==", email.trim().toLowerCase()));
-      const snap = await getDocs(q);
-      if (!snap.empty) {
-        const docSnap = snap.docs[0];
-        return { id: docSnap.id, ...docSnap.data() };
+      // 2. Busca direta por e-mail exato normalizado (mais rápida)
+      if (normEmail) {
+        console.log(`[FIREBASE] Verificando e-mail do cliente: ${normEmail}`);
+        const q = query(collection(db, "clientes"), where("email", "==", normEmail));
+        const snap = await getDocs(q);
+        if (!snap.empty) {
+          const docSnap = snap.docs[0];
+          return { id: docSnap.id, ...docSnap.data() };
+        }
+      }
+
+      // 3. Fallback case-insensitive + checagem por telefone (evita duplicados antigos com maiúsculas ou outro e-mail)
+      if (normEmail || normPhone.length >= 10) {
+        const allSnap = await getDocs(collection(db, "clientes"));
+        let found = null;
+        allSnap.forEach((docSnap) => {
+          if (found) return;
+          const data = docSnap.data() || {};
+          const cEmail = String(data.email || '').trim().toLowerCase();
+          const cPhone = normalizePhoneDigits(data.telefone);
+          if ((normEmail && cEmail && cEmail === normEmail) || (normPhone.length >= 10 && cPhone.length >= 10 && cPhone === normPhone)) {
+            found = { id: docSnap.id, ...data };
+          }
+        });
+        if (found) return found;
       }
     } catch (err) {
-      console.error("[FIREBASE] Erro ao buscar e-mail de cliente:", err);
+      console.error("[FIREBASE] Erro ao buscar cliente existente:", err);
     }
     return null;
   };
 
-  // Handlers para Clientes (Retorna o cliente recém criado para vinculação síncrona inline)
+  // Handlers para Clientes (Retorna o cliente recém criado ou reaproveita existente se já cadastrado)
   const handleAddCliente = (newClientData) => {
+    const normEmail = (newClientData.email || '').trim().toLowerCase();
+    const normPhone = normalizePhoneDigits(newClientData.telefone);
+
+    // Se for cadastro novo (sem id explícito), evita duplicar cliente já existente por e-mail ou telefone
+    if (!newClientData.id && (normEmail || normPhone.length >= 10)) {
+      const existing = (clientes || []).find((c) => {
+        const cEmail = (c.email || '').trim().toLowerCase();
+        const cPhone = normalizePhoneDigits(c.telefone);
+        if (normEmail && cEmail && cEmail === normEmail) return true;
+        if (normPhone.length >= 10 && cPhone.length >= 10 && cPhone === normPhone) return true;
+        return false;
+      });
+      if (existing) {
+        const mergedExisting = {
+          ...existing,
+          nome: existing.nome || (newClientData.nome || '').trim(),
+          email: existing.email ? existing.email.trim().toLowerCase() : normEmail,
+          telefone: existing.telefone || (newClientData.telefone || '').trim(),
+          telefone_normalizado: normalizePhoneDigits(existing.telefone || newClientData.telefone)
+        };
+        if (db) {
+          setDoc(doc(db, "clientes", mergedExisting.id), mergedExisting, { merge: true })
+            .catch(err => console.error("[FIREBASE] Erro ao atualizar cliente existente:", err));
+        }
+        console.log("[ADMIN] Cliente já existente reaproveitado (evitou duplicado):", mergedExisting.id);
+        return mergedExisting;
+      }
+    }
+
     const newClient = {
       id: newClientData.id || `cli_${Date.now()}`,
       origem: newClientData.origem || 'admin',
       createdAt: newClientData.createdAt || new Date().toISOString(),
       ...newClientData,
-      email: (newClientData.email || '').trim().toLowerCase()
+      email: normEmail,
+      telefone_normalizado: normPhone
     };
     
     if (db) {
@@ -777,6 +844,136 @@ export default function App() {
         .catch(err => console.error("[FIREBASE] Erro ao excluir cliente:", err));
     }
     setClientes((prev) => prev.filter((c) => c.id !== clientId));
+  };
+
+  // Mesclar grupos de clientes duplicados preservando todas as seleções, comentários e pagamentos
+  const handleMergeDuplicateClients = async (duplicateGroups = []) => {
+    if (!Array.isArray(duplicateGroups) || duplicateGroups.length === 0) {
+      return { mergedGroups: 0, removedClients: 0 };
+    }
+
+    let removedClients = 0;
+
+    for (const group of duplicateGroups) {
+      if (!group || !group.primary || !Array.isArray(group.duplicates) || group.duplicates.length === 0) continue;
+
+      const primary = group.primary;
+      const dupList = group.duplicates;
+      const dupIds = dupList.map((d) => d.id);
+
+      // 1. Consolida os melhores dados cadastrais no cliente principal
+      const bestEmail =
+        (primary.email || '').trim().toLowerCase() ||
+        dupList.map((d) => (d.email || '').trim().toLowerCase()).find(Boolean) ||
+        '';
+      const bestPhone =
+        (primary.telefone || '').trim() ||
+        dupList.map((d) => (d.telefone || '').trim()).find(Boolean) ||
+        '';
+      const bestPass =
+        (primary.senha || '').trim() ||
+        dupList.map((d) => (d.senha || '').trim()).find(Boolean) ||
+        '';
+
+      const mergedPrimary = {
+        ...primary,
+        email: bestEmail,
+        telefone: bestPhone,
+        telefone_normalizado: normalizePhoneDigits(bestPhone),
+        ...(bestPass ? { senha: bestPass } : {})
+      };
+
+      if (db) {
+        await setDoc(doc(db, "clientes", primary.id), mergedPrimary, { merge: true });
+      }
+
+      // 2. Atualiza todos os eventos que referenciam algum dos IDs duplicados
+      for (const evt of eventos) {
+        const permitted = Array.isArray(evt.clientes_permitidos) ? evt.clientes_permitidos : [];
+        const sc = evt.selecoes_clientes || {};
+        const hasDupInPermitted = dupIds.some((id) => permitted.includes(id));
+        const hasDupInSelections = dupIds.some((id) => !!sc[id]);
+        const isPrimaryOwnerDup = dupIds.includes(evt.id_cliente);
+
+        if (!hasDupInPermitted && !hasDupInSelections && !isPrimaryOwnerDup) continue;
+
+        // Mescla seleções de primary + todos os duplicados nesta galeria
+        const allIdsInGroup = [primary.id, ...dupIds];
+        const selectionsToMerge = allIdsInGroup.map((id) => sc[id]).filter(Boolean);
+
+        const mergedFotos = Array.from(
+          new Set(selectionsToMerge.flatMap((s) => s.fotos_selecionadas || []))
+        );
+        const mergedTravadas = Array.from(
+          new Set(selectionsToMerge.flatMap((s) => s.fotos_travadas || []))
+        );
+        const mergedTalvez = Array.from(
+          new Set(selectionsToMerge.flatMap((s) => s.fotos_talvez || []))
+        );
+        const mergedComments = Object.assign(
+          {},
+          ...selectionsToMerge.map((s) => s.comentarios_fotos || {})
+        );
+        const anyFinalized = selectionsToMerge.some((s) => s.status === 'finalizada');
+        const anyPaid = selectionsToMerge.some((s) => !!s.pagamento_extras_confirmado);
+        const firstPixTx = selectionsToMerge.map((s) => s.transacao_pix).find(Boolean) || null;
+        const firstDateFin = selectionsToMerge.map((s) => s.data_finalizacao).find(Boolean) || null;
+        const customLimit = selectionsToMerge
+          .map((s) => s.limite_fotos)
+          .find((v) => v !== undefined && v !== null);
+        const customExtras = selectionsToMerge
+          .map((s) => s.permitir_extras)
+          .find((v) => v !== undefined && v !== null);
+
+        const mergedSelection = {
+          fotos_selecionadas: mergedFotos,
+          fotos_travadas: mergedTravadas,
+          ...(mergedTalvez.length > 0 ? { fotos_talvez: mergedTalvez } : {}),
+          ...(Object.keys(mergedComments).length > 0 ? { comentarios_fotos: mergedComments } : {}),
+          status: anyFinalized ? 'finalizada' : (mergedFotos.length > 0 ? 'em_progresso' : 'em_progresso'),
+          data_finalizacao: firstDateFin,
+          ...(anyPaid ? { pagamento_extras_confirmado: true } : {}),
+          ...(firstPixTx ? { transacao_pix: firstPixTx } : {}),
+          ...(customLimit !== undefined ? { limite_fotos: customLimit } : {}),
+          ...(customExtras !== undefined ? { permitir_extras: customExtras } : {})
+        };
+
+        const cleanedPermitted = Array.from(
+          new Set([
+            ...permitted.filter((id) => !dupIds.includes(id)),
+            primary.id
+          ])
+        );
+
+        const eventUpdate = {
+          clientes_permitidos: cleanedPermitted,
+          ...(isPrimaryOwnerDup ? { id_cliente: primary.id } : {})
+        };
+
+        if (selectionsToMerge.length > 0) {
+          eventUpdate[`selecoes_clientes.${primary.id}`] = mergedSelection;
+        }
+        dupIds.forEach((dupId) => {
+          if (sc[dupId]) {
+            eventUpdate[`selecoes_clientes.${dupId}`] = deleteField();
+          }
+        });
+
+        if (db) {
+          await updateDoc(doc(db, "eventos", evt.id), eventUpdate);
+        }
+      }
+
+      // 3. Remove os documentos duplicados da coleção `clientes`
+      for (const dupId of dupIds) {
+        if (db) {
+          await deleteDoc(doc(db, "clientes", dupId));
+        }
+        removedClients += 1;
+      }
+    }
+
+    return { mergedGroups: duplicateGroups.length, removedClients };
   };
 
   // Handlers para Eventos/Galerias
@@ -3592,6 +3789,7 @@ export default function App() {
                 blogPosts={blogPosts}
                 onAddCliente={handleAddCliente}
                 onDeleteCliente={handleDeleteCliente}
+                onMergeDuplicateClients={handleMergeDuplicateClients}
                 onAddEvento={handleAddEvento}
                 onUpdateEvento={handleUpdateEvento}
                 onAssociateClientToEvent={handleAssociateClientToEvent}
@@ -4020,8 +4218,8 @@ function ClientAccessPortal({ event, initialClient = null, onCheckEmail, onAcces
     try {
       const trimmedEmail = email.trim().toLowerCase();
 
-      // 1. Verifica se já existe um cliente com este e-mail
-      const existingClient = await onCheckEmail(trimmedEmail);
+      // 1. Verifica se já existe um cliente com este e-mail OU telefone (evita cadastros repetidos)
+      const existingClient = await onCheckEmail(trimmedEmail, phone.trim());
       if (existingClient) {
         // Já possui cadastro no sistema
         onAssociateClientToEvent(event.id, existingClient.id);

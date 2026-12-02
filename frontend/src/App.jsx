@@ -1507,10 +1507,12 @@ export default function App() {
 
   // Confirmar pagamento das fotos extras (manual pelo fotógrafo ou automático via PIX)
   const handleConfirmPayment = (eventId, clientId = null, source = 'manual') => {
-    const updatePayload = { pagamento_extras_confirmado: true };
+    const updatePayload = {};
     if (clientId) {
       updatePayload[`selecoes_clientes.${clientId}.pagamento_extras_confirmado`] = true;
       updatePayload[`selecoes_clientes.${clientId}.transacao_pix`] = { metodo: 'manual', dateApproved: new Date().toISOString(), confirmado_por: 'fotografo' };
+    } else {
+      updatePayload.pagamento_extras_confirmado = true;
     }
 
     if (db) {
@@ -1532,7 +1534,7 @@ export default function App() {
           }
           return {
             ...evt,
-            pagamento_extras_confirmado: true,
+            ...(clientId ? {} : { pagamento_extras_confirmado: true }),
             selecoes_clientes: updatedSelections
           };
         }
@@ -1552,7 +1554,7 @@ export default function App() {
         }
         return {
           ...prev,
-          pagamento_extras_confirmado: true,
+          ...(clientId ? {} : { pagamento_extras_confirmado: true }),
           selecoes_clientes: updatedSelections
         };
       });
@@ -1612,7 +1614,11 @@ export default function App() {
           if (clientId) {
             sc[clientId] = { ...(sc[clientId] || {}), pagamento_extras_confirmado: true, transacao_pix: pixPayload };
           }
-          return { ...e, pagamento_extras_confirmado: true, transacao_pix: pixPayload, selecoes_clientes: sc };
+          return {
+            ...e,
+            ...(clientId ? {} : { pagamento_extras_confirmado: true, transacao_pix: pixPayload }),
+            selecoes_clientes: sc
+          };
         }
         return e;
       })
@@ -1620,7 +1626,6 @@ export default function App() {
 
     if (db && clientId) {
       updateDoc(doc(db, "eventos", eventId), {
-        pagamento_extras_confirmado: true,
         [`selecoes_clientes.${clientId}.pagamento_extras_confirmado`]: true,
         [`selecoes_clientes.${clientId}.transacao_pix`]: {
           paymentId: paymentData.paymentId || null,
@@ -2745,11 +2750,10 @@ export default function App() {
               marcaDaguaEstilo={matchedEvent.marca_dagua_estilo || 'leve'}
               tipoGaleria={matchedEvent.tipo_galeria}
               permitirDownload={matchedEvent.permitir_download}
-              pagamentoExtrasConfirmado={
-                matchedEvent.pagamento_extras_confirmado ||
+              pagamentoExtrasConfirmado={Boolean(
                 (matchedEvent.selecoes_clientes && matchedEvent.selecoes_clientes[currentClient.id]?.pagamento_extras_confirmado) ||
                 (activeSelection && activeSelection.pagamento_extras_confirmado)
-              }
+              )}
               tituloEvent={matchedEvent.titulo}
               dataEvent={matchedEvent.data}
               onToggleSelection={(photoId, isSelected) => handleToggleSelection(matchedEvent.id, photoId, isSelected, currentClient.id)}

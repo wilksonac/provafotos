@@ -723,8 +723,14 @@ export default function App() {
     }
   }, [activeTab, selectedGalleryToken, authenticatedGalleries, magicEvent, db]);
 
-  // Helper para normalizar telefone (apenas dígitos)
-  const normalizePhoneDigits = (phone = '') => String(phone || '').replace(/\D/g, '');
+  // Helper para normalizar telefone (apenas dígitos, removendo DDI 55 para comparação consistente)
+  const normalizePhoneDigits = (phone = '') => {
+    const digits = String(phone || '').replace(/\D/g, '');
+    if ((digits.length === 12 || digits.length === 13) && digits.startsWith('55')) {
+      return digits.slice(2);
+    }
+    return digits;
+  };
 
   // Função auxiliar para verificar cliente existente por e-mail (case-insensitive) ou telefone
   const handleCheckClientEmail = async (email, phone = '') => {

@@ -244,6 +244,7 @@ export default function AdminDashboard({
   };
   const [tempTemplate, setTempTemplate] = useState(templateMensagem || DEFAULT_SYSTEM_TEMPLATE);
   const [galleryClientSearch, setGalleryClientSearch] = useState({}); // { [eventId]: string }
+  const [galleryClientFilter, setGalleryClientFilter] = useState({}); // { [eventId]: 'all' | 'finalizada' | 'aberto' | 'pago' | 'pendente_pgto' }
   const [clientSearchQuery, setClientSearchQuery] = useState('');
   const [modalClientSearch, setModalClientSearch] = useState('');
   const [shareModalClientSearch, setShareModalClientSearch] = useState('');
@@ -1967,13 +1968,82 @@ export default function AdminDashboard({
 
                                   {(() => {
                                     const clientQuery = (galleryClientSearch[evento.id] || '').trim().toLowerCase();
-                                    const filteredAssociatedClients = clientQuery
-                                      ? associatedClients.filter((c) =>
-                                          (c.nome || '').toLowerCase().includes(clientQuery) ||
-                                          (c.email || '').toLowerCase().includes(clientQuery) ||
-                                          (c.telefone || '').includes(clientQuery)
-                                        )
-                                      : associatedClients;
+                                    const activeClientFilter = galleryClientFilter[evento.id] || 'all';
+
+                                    const getClientMeta = (c) => {
+                                      const selId = `${evento.id}_${c.id}`;
+                                      const activeSel = (selecoes || []).find((s) => s.id === selId);
+                                      const directSel = evento.selecoes_clientes ? evento.selecoes_clientes[c.id] : null;
+                                      const status = activeSel?.status || directSel?.status || 'não_iniciou';
+                                      const selectedCountCli = (activeSel?.fotos_selecionadas || directSel?.fotos_selecionadas || []).length;
+                                      const limitCli = activeSel?.limite_fotos !== undefined && activeSel?.limite_fotos !== null
+                                        ? activeSel.limite_fotos
+                                        : (evento.limite_fotos !== undefined && evento.limite_fotos !== null ? evento.limite_fotos : null);
+                                      const extrasCountCli = !evento.selecao_livre && limitCli !== null && limitCli !== undefined
+                                        ? Math.max(0, selectedCountCli - limitCli)
+                                        : 0;
+                                      const isPaidCli = Boolean(activeSel?.pagamento_extras_confirmado || directSel?.pagamento_extras_confirmado);
+                                      return { status, extrasCountCli, isPaidCli };
+                                    };
+
+                                    const countFinalizados = associatedClients.filter((c) => getClientMeta(c).status === 'finalizada').length;
+                                    const countAbertos = associatedClients.filter((c) => getClientMeta(c).status !== 'finalizada').length;
+                                    const countPagos = associatedClients.filter((c) => getClientMeta(c).isPaidCli).length;
+                                    const countPendentePgto = associatedClients.filter((c) => {
+                                      const m = getClientMeta(c);
+                                      return m.extrasCountCli > 0 && !m.isPaidCli;
+                                    }).length;
+
+                                    const filteredAssociatedClients = associatedClients.filter((c) => {
+                                      const matchesText = !clientQuery ||
+                                        (c.nome || '').toLowerCase().includes(clientQuery) ||
+                                        (c.email || '').toLowerCase().includes(clientQuery) ||
+                                        (c.telefone || '').includes(clientQuery);
+                                      if (!matchesText) return false;
+
+                                      if (activeClientFilter === 'all') return true;
+                                      const m = getClientMeta(c);
+                                      if (activeClientFilter === 'finalizada') return m.status === 'finalizada';
+                                      if (activeClientFilter === 'aberto') return m.status !== 'finalizada';
+                                      if (activeClientFilter === 'pago') return m.isPaidCli;
+                                      if (activeClientFilter === 'pendente_pgto') return m.extrasCountCli > 0 && !m.isPaidCli;
+                                      return true;
+                                    });
+
+                                    const filterChips = associatedClients.length > 0 ? (
+                                      <div className="flex items-center gap-1.5 flex-wrap mb-2.5">
+                                        {[
+                                          { id: 'all', label: `Todos (${associatedClients.length})`, activeCls: 'bg-stone-900 text-white border-stone-900' },
+                                          { id: 'finalizada', label: `Finalizados (${countFinalizados})`, activeCls: 'bg-emerald-700 text-white border-emerald-700' },
+                                          { id: 'aberto', label: `Em Aberto (${countAbertos})`, activeCls: 'bg-amber-600 text-white border-amber-600' },
+                                          { id: 'pago', label: `✓ Pagos (${countPagos})`, activeCls: 'bg-teal-700 text-white border-teal-700' },
+                                          ...(countPendentePgto > 0
+                                            ? [{ id: 'pendente_pgto', label: `⏳ Pgto Pendente (${countPendentePgto})`, activeCls: 'bg-orange-700 text-white border-orange-700' }]
+                                            : [])
+                                        ].map((chip) => {
+                                          const isActive = activeClientFilter === chip.id;
+                                          return (
+                                            <button
+                                              key={chip.id}
+                                              type="button"
+                                              onClick={() =>
+                                                setGalleryClientFilter((prev) => ({
+                                                  ...prev,
+                                                  [evento.id]: chip.id
+                                                }))
+                                              }
+                                              className={`px-2 py-0.5 rounded-md text-[8.5px] font-bold uppercase tracking-wider border transition-colors cursor-pointer ${
+                                                isActive
+                                                  ? chip.activeCls
+                                                  : 'bg-white text-stone-600 border-stone-200 hover:border-stone-400 hover:text-stone-900'
+                                              }`}
+                                            >
+                                              {chip.label}
+                                            </button>
+                                          );
+                                        })}
+                                      </div>
+                                    ) : null;
 
                                     if (associatedClients.length === 0) {
                                       return (
@@ -1990,27 +2060,41 @@ export default function AdminDashboard({
 
                                     if (filteredAssociatedClients.length === 0) {
                                       return (
-                                        <div className="p-4 bg-white border border-stone-200/80 rounded-xl text-center text-xs text-stone-500 space-y-1.5 shadow-2xs">
-                                          <p className="font-semibold text-stone-700">Nenhum cliente encontrado para "{galleryClientSearch[evento.id]}".</p>
-                                          <button
-                                            type="button"
-                                            onClick={() => setGalleryClientSearch((prev) => ({ ...prev, [evento.id]: '' }))}
-                                            className="text-[10px] text-stone-900 font-bold uppercase underline"
-                                          >
-                                            Limpar filtro
-                                          </button>
-                                        </div>
+                                        <>
+                                          {filterChips}
+                                          <div className="p-4 bg-white border border-stone-200/80 rounded-xl text-center text-xs text-stone-500 space-y-1.5 shadow-2xs">
+                                            <p className="font-semibold text-stone-700">
+                                              {clientQuery
+                                                ? `Nenhum cliente encontrado para "${galleryClientSearch[evento.id]}" neste filtro.`
+                                                : 'Nenhum cliente encontrado para este filtro.'}
+                                            </p>
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                setGalleryClientSearch((prev) => ({ ...prev, [evento.id]: '' }));
+                                                setGalleryClientFilter((prev) => ({ ...prev, [evento.id]: 'all' }));
+                                              }}
+                                              className="text-[10px] text-stone-900 font-bold uppercase underline"
+                                            >
+                                              Limpar filtros
+                                            </button>
+                                          </div>
+                                        </>
                                       );
                                     }
 
                                     return (
-                                      <div className="space-y-2.5">
-                                        {clientQuery && (
+                                      <div className="space-y-2">
+                                        {filterChips}
+                                        {(clientQuery || activeClientFilter !== 'all') && (
                                           <div className="text-[9.5px] text-stone-500 font-medium px-1 flex justify-between items-center">
                                             <span>Exibindo <strong>{filteredAssociatedClients.length}</strong> de <strong>{associatedClients.length}</strong> clientes</span>
                                             <button
                                               type="button"
-                                              onClick={() => setGalleryClientSearch((prev) => ({ ...prev, [evento.id]: '' }))}
+                                              onClick={() => {
+                                                setGalleryClientSearch((prev) => ({ ...prev, [evento.id]: '' }));
+                                                setGalleryClientFilter((prev) => ({ ...prev, [evento.id]: 'all' }));
+                                              }}
                                               className="text-[9px] text-stone-400 hover:text-stone-700 underline uppercase"
                                             >
                                               Ver todos
@@ -2777,9 +2861,19 @@ export default function AdminDashboard({
         });
         const recoverableClients = Array.from(recoverableMap.values());
 
-        // Detecta grupos de clientes duplicados por mesmo e-mail, mesmo telefone (>=10 dígitos) ou mesmo nome completo
-        const normalizeStr = (s = '') => String(s || '').trim().toLowerCase();
-        const normalizeDigits = (s = '') => String(s || '').replace(/\D/g, '');
+        // Detecta grupos de clientes duplicados por mesmo e-mail, mesmo telefone (com/sem 55) ou mesmo nome completo (ignorando acentos)
+        const normalizeStr = (s = '') =>
+          String(s || '')
+            .trim()
+            .toLowerCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/\s+/g, ' ');
+        const normalizeDigits = (s = '') => {
+          const d = String(s || '').replace(/\D/g, '');
+          if ((d.length === 12 || d.length === 13) && d.startsWith('55')) return d.slice(2);
+          return d;
+        };
         const parentMap = new Map(clientes.map((c) => [c.id, c.id]));
         const findRoot = (id) => {
           let curr = id;
@@ -2798,18 +2892,19 @@ export default function AdminDashboard({
         const seenByPhone = new Map();
         const seenByFullName = new Map();
         clientes.forEach((c) => {
-          const em = normalizeStr(c.email);
+          const em = String(c.email || '').trim().toLowerCase();
           const ph = normalizeDigits(c.telefone);
-          const nm = normalizeStr(c.nome).replace(/\s+/g, ' ');
+          const nm = normalizeStr(c.nome);
           if (em) {
             if (seenByEmail.has(em)) unionIds(seenByEmail.get(em), c.id);
             else seenByEmail.set(em, c.id);
           }
-          if (ph.length >= 10) {
-            if (seenByPhone.has(ph)) unionIds(seenByPhone.get(ph), c.id);
-            else seenByPhone.set(ph, c.id);
+          if (ph.length >= 8) {
+            const phKey = ph.length >= 10 ? ph.slice(-10) : ph;
+            if (seenByPhone.has(phKey)) unionIds(seenByPhone.get(phKey), c.id);
+            else seenByPhone.set(phKey, c.id);
           }
-          if (nm && nm.includes(' ') && nm.length >= 6) {
+          if (nm && nm.includes(' ') && nm.length >= 5) {
             if (seenByFullName.has(nm)) unionIds(seenByFullName.get(nm), c.id);
             else seenByFullName.set(nm, c.id);
           }

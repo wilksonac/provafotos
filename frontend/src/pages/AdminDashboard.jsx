@@ -127,16 +127,35 @@ export default function AdminDashboard({
   
   // Calcular métricas do Firebase (Cotas Gratuitas)
   const totalStorageBytes = eventos.reduce((sum, evt) => {
-    return sum + (evt.fotos || []).reduce((fSum, f) => fSum + (f.size || 150 * 1024), 0);
+    return sum + (evt.fotos || []).reduce((fSum, f) => {
+      if (!f || f.storage_removido || !(f.storagePath || f.url_storage || f.url)) return fSum;
+      return fSum + (Number(f.size) || 150 * 1024);
+    }, 0);
   }, 0);
   
   const storagePercentage = Math.min(100, (totalStorageBytes / (5 * 1024 * 1024 * 1024)) * 100).toFixed(1);
   
+  const todayStr = new Date().toISOString().split('T')[0];
+  let totalDailyViews = 0;
   const totalBandwidthBytes = eventos.reduce((sum, evt) => {
-    const eventPhotosSize = (evt.fotos || []).reduce((fSum, f) => fSum + (f.size || 150 * 1024), 0);
-    const todayStr = new Date().toISOString().split('T')[0];
     const dailyViews = evt.ultima_visualizacao_data === todayStr ? (evt.views_diarias || 0) : 0;
-    return sum + dailyViews * eventPhotosSize;
+    if (dailyViews <= 0) return sum;
+    totalDailyViews += dailyViews;
+
+    const activePhotos = (evt.fotos || []).filter(
+      (f) => f && !f.storage_removido && (f.storagePath || f.url_storage || f.url)
+    );
+    if (activePhotos.length === 0) return sum;
+
+    // Estima o tráfego real considerando virtualização (~35% da grade rolada), miniaturas 420px (~22 KB) e cache longo em revisitas
+    const avgFullBytes = activePhotos.reduce((acc, f) => acc + (Number(f.size) || 120 * 1024), 0) / activePhotos.length;
+    const avgGridItemBytes = activePhotos.reduce((acc, f) => acc + (f.url_thumb ? 22 * 1024 : (Number(f.size) || 110 * 1024)), 0) / activePhotos.length;
+    const viewedInGrid = Math.min(activePhotos.length, Math.max(20, Math.round(activePhotos.length * 0.35)));
+    const openedInLightbox = Math.min(activePhotos.length, 12);
+    const bytesPerUniqueVisit = viewedInGrid * avgGridItemBytes + openedInLightbox * avgFullBytes;
+    const effectiveVisitsAfterCache = dailyViews <= 1 ? dailyViews : 1 + (dailyViews - 1) * 0.35;
+
+    return sum + effectiveVisitsAfterCache * bytesPerUniqueVisit;
   }, 0);
   
   const bandwidthPercentage = Math.min(100, (totalBandwidthBytes / (1 * 1024 * 1024 * 1024)) * 100).toFixed(1);
@@ -1166,9 +1185,20 @@ export default function AdminDashboard({
                   style={{ width: `${bandwidthPercentage}%` }}
                 ></div>
               </div>
-              <p className="text-[8px] text-stone-400 uppercase tracking-wider mt-2.5">
-                Banda acumulada das galerias. A cota real de 1 GB do Firebase Storage é zerada diariamente pelo Google à meia-noite.
-              </p>
+              <div className="flex items-center justify-between gap-2 mt-2.5">
+                <p className="text-[8px] text-stone-400 uppercase tracking-wider">
+                  Estimativa com miniaturas + cache ({totalDailyViews} {totalDailyViews === 1 ? 'acesso' : 'acessos'} hoje).
+                </p>
+                <a
+                  href="https://console.firebase.google.com/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[8px] font-bold uppercase tracking-wider text-stone-500 hover:text-stone-900 underline whitespace-nowrap"
+                  title="Abrir o Firebase Console para ver a medição oficial do Google"
+                >
+                  Uso oficial ↗
+                </a>
+              </div>
             </div>
           </div>
 

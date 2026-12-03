@@ -32,6 +32,7 @@ export default function UploadQueue({
   categories = [],
   existingPhotos = [],
   onUploadSuccess,
+  onSaveFaceDescriptors,
   onFinished
 }) {
   const [queue, setQueue] = useState([]);
@@ -54,6 +55,18 @@ export default function UploadQueue({
   const [batchCategory, setBatchCategory] = useState(categories[0] || '');
   const [batchDestaque, setBatchDestaque] = useState(false);
   const [batchHighQuality, setBatchHighQuality] = useState(false);
+  const [batchFaceIndex, setBatchFaceIndex] = useState(false);
+  const facePendingMapRef = useRef({});
+  const faceFlushTimerRef = useRef(null);
+
+  const flushFaceDescriptors = useCallback(() => {
+    if (!onSaveFaceDescriptors) return;
+    const pending = facePendingMapRef.current;
+    if (!pending || Object.keys(pending).length === 0) return;
+    const batchToSave = { ...pending };
+    facePendingMapRef.current = {};
+    onSaveFaceDescriptors(batchToSave);
+  }, [onSaveFaceDescriptors]);
 
   useEffect(() => {
     if (combinedCategories && combinedCategories.length > 0 && !batchCategory) {
@@ -301,6 +314,17 @@ const compressImage = (file, highQuality = false) => {
           });
       }
 
+      // Se reconhecimento facial estiver ligado para este item, analisa localmente antes/em paralelo ao upload (0 MB de banda extra)
+      let facePromise = Promise.resolve(null);
+      if (item.indexFaces && onSaveFaceDescriptors) {
+        facePromise = import('../lib/faceRecognition')
+          .then((faceMod) => faceMod.extractFaceDescriptors(fileToUpload, { maxDim: 640 }))
+          .catch((err) => {
+            console.warn(`[FACE] Falha isolada ao analisar ${item.name} (upload continua normal):`, err);
+            return [];
+          });
+      }
+
       const uploadTask = uploadBytesResumable(storageRef, fileToUpload, uploadMetadata);
       
       uploadTasksRef.current[item.id] = uploadTask;
@@ -324,10 +348,20 @@ const compressImage = (file, highQuality = false) => {
         },
         async () => {
           try {
-            const [downloadURL, thumbDownloadURL] = await Promise.all([
+            const [downloadURL, thumbDownloadURL, faceDescriptors] = await Promise.all([
               getDownloadURL(uploadTask.snapshot.ref),
-              thumbUploadPromise
+              thumbUploadPromise,
+              facePromise
             ]);
+            if (item.indexFaces && Array.isArray(faceDescriptors) && onSaveFaceDescriptors) {
+              facePendingMapRef.current[item.id] = faceDescriptors;
+              if (Object.keys(facePendingMapRef.current).length >= 15) {
+                flushFaceDescriptors();
+              } else {
+                if (faceFlushTimerRef.current) clearTimeout(faceFlushTimerRef.current);
+                faceFlushTimerRef.current = setTimeout(() => flushFaceDescriptors(), 3500);
+              }
+            }
             updateFileState(item.id, {
               status: 'completed',
               progress: 100,
@@ -451,7 +485,8 @@ const compressImage = (file, highQuality = false) => {
           error: null,
           categoria: batchCategory,
           destaque: batchDestaque,
-          highQuality: batchHighQuality
+          highQuality: batchHighQuality,
+          indexFaces: batchFaceIndex
         });
       }
 
@@ -618,6 +653,37 @@ const compressImage = (file, highQuality = false) => {
                 : 'Padrão: 1200px WebP (ultra leve p/ prova/seleção)'}
             </span>
           </div>
+
+          {/* Opção Opcional: Reconhecimento Facial durante o Upload */}
+          {onSaveFaceDescriptors && (
+            <div className="w-full pt-2.5 mt-1 border-t border-stone-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <label className="relative inline-flex items-center cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={batchFaceIndex}
+                  onChange={(e) => {
+                    const newVal = e.target.checked;
+                    setBatchFaceIndex(newVal);
+                    setQueue(prev => prev.map(item => item.status === 'idle' ? { ...item, indexFaces: newVal } : item));
+                  }}
+                  className="sr-only peer"
+                />
+                <div className="w-8 h-4 bg-stone-200 border border-stone-300 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[3px] after:left-[3px] after:bg-stone-400 after:rounded-full after:h-2.5 after:w-2.5 after:transition-all peer-checked:bg-emerald-600 peer-checked:after:bg-white"></div>
+                <span className="ml-2 text-[10px] font-bold text-stone-800 uppercase tracking-wider">
+                  🤳 Reconhecimento Facial (Busca por Selfie)
+                </span>
+              </label>
+              <span className={`text-[10px] font-medium px-2 py-0.5 rounded border ${
+                batchFaceIndex
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  : 'bg-white border-stone-200 text-stone-500'
+              }`}>
+                {batchFaceIndex
+                  ? 'Ativo: detecta rostos no PC (custo R$ 0,00)'
+                  : 'Desligado (você pode indexar depois na galeria)'}
+              </span>
+            </div>
+          )}
         </div>
       )}
 

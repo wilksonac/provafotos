@@ -318,6 +318,8 @@ export default function PhotoVirtualGrid({
   eventoObj = null,
   mercadoPagoToken = '',
   photographerWhatsapp = '',
+  reconhecimentoFacialAtivo = false,
+  onLoadFaceIndex = null,
   isDemo = true,
   isAdmin = false
 }) {
@@ -472,6 +474,63 @@ export default function PhotoVirtualGrid({
   const [isCompareModalOpen, setIsCompareModalOpen] = useState(false);
   const [commentDraft, setCommentDraft] = useState('');
   const [commentSavedFlash, setCommentSavedFlash] = useState(false);
+
+  // Estados de Busca por Selfie (Reconhecimento Facial sob demanda)
+  const [isFaceSearchModalOpen, setIsFaceSearchModalOpen] = useState(false);
+  const [faceSearchLoading, setFaceSearchLoading] = useState(false);
+  const [faceSearchStatus, setFaceSearchStatus] = useState('');
+  const [faceSearchError, setFaceSearchError] = useState('');
+  const [faceSensitivity, setFaceSensitivity] = useState(0.54); // 0.50 preciso | 0.54 normal | 0.60 abrangente
+  const [faceMatchedIds, setFaceMatchedIds] = useState(null); // null = desativado | string[] = ativo
+  const [lastSelfieDescriptor, setLastSelfieDescriptor] = useState(null);
+  const cachedFaceIndexRef = useRef(null);
+
+  const handleSelfieFileSelected = useCallback(async (file) => {
+    if (!file || !onLoadFaceIndex) return;
+    setFaceSearchLoading(true);
+    setFaceSearchError('');
+    setFaceSearchStatus('Iniciando reconhecimento facial...');
+    try {
+      const faceMod = await import('../lib/faceRecognition');
+      const descriptor = await faceMod.extractSelfieDescriptor(file, (msg) => setFaceSearchStatus(msg));
+      if (!descriptor) {
+        setFaceSearchError('Não conseguimos detectar um rosto nítido nessa foto. Tente uma selfie de frente e com boa iluminação.');
+        return;
+      }
+
+      setFaceSearchStatus('Buscando suas fotos na galeria...');
+      if (!cachedFaceIndexRef.current) {
+        cachedFaceIndexRef.current = await onLoadFaceIndex();
+      }
+      const matched = faceMod.findMatchingPhotoIds(descriptor, cachedFaceIndexRef.current, faceSensitivity);
+      setLastSelfieDescriptor(descriptor);
+      setFaceMatchedIds(matched);
+      setActiveScene('Todas');
+      setActiveLightboxIndex(null);
+
+      if (matched.length === 0) {
+        setFaceSearchError('Nenhuma foto encontrada com essa sensibilidade. Tente mudar para "Mais abrangente" ou enviar outra selfie de frente.');
+      } else {
+        setIsFaceSearchModalOpen(false);
+      }
+    } catch (err) {
+      console.error('[FACE SEARCH] Erro na busca por selfie:', err);
+      setFaceSearchError('Não foi possível concluir a busca facial agora. Tente novamente.');
+    } finally {
+      setFaceSearchLoading(false);
+      setFaceSearchStatus('');
+    }
+  }, [onLoadFaceIndex, faceSensitivity]);
+
+  const handleChangeFaceSensitivity = useCallback(async (newThreshold) => {
+    setFaceSensitivity(newThreshold);
+    if (lastSelfieDescriptor && cachedFaceIndexRef.current) {
+      const faceMod = await import('../lib/faceRecognition');
+      const matched = faceMod.findMatchingPhotoIds(lastSelfieDescriptor, cachedFaceIndexRef.current, newThreshold);
+      setFaceMatchedIds(matched);
+      if (matched.length > 0) setFaceSearchError('');
+    }
+  }, [lastSelfieDescriptor]);
 
   // Estados para Proteção Antifurto e Antiprint (para clientes)
   const [isWindowBlurred, setIsWindowBlurred] = useState(false);
@@ -706,10 +765,18 @@ export default function PhotoVirtualGrid({
     }
   }, [tipoGaleria]);
 
-  // Filtragem dinâmica de fotos com base na cena ou aba selecionada (com suporte a ver apenas selecionadas)
+  // Filtragem dinâmica de fotos com base na cena/aba selecionada e eventual filtro facial (selfie)
   const visiblePhotos = useMemo(() => {
-    return (photos || []).filter((p) => isPhotoInScene(p, activeScene));
-  }, [photos, activeScene]);
+    const base = (photos || []).filter((p) => isPhotoInScene(p, activeScene));
+    if (faceMatchedIds === null) return base;
+    const matchSet = new Set(faceMatchedIds);
+    const filtered = base.filter((p) => matchSet.has(p.id));
+    if (activeScene === 'Todas') {
+      const orderMap = new Map(faceMatchedIds.map((id, idx) => [id, idx]));
+      return [...filtered].sort((a, b) => (orderMap.get(a.id) ?? 999999) - (orderMap.get(b.id) ?? 999999));
+    }
+    return filtered;
+  }, [photos, activeScene, faceMatchedIds]);
 
   const containerRef = useRef(null);
   const [dimensions, setDimensions] = useState({ width: 800, height: 600 });
@@ -1045,7 +1112,47 @@ export default function PhotoVirtualGrid({
             })}
           </div>
 
-          <div className="flex items-center gap-3 w-full sm:w-auto justify-end flex-shrink-0">
+          <div className="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-end flex-shrink-0">
+            {reconhecimentoFacialAtivo && onLoadFaceIndex && (
+              faceMatchedIds !== null ? (
+                <div className="flex items-center gap-1 bg-emerald-50 border border-emerald-300 text-emerald-900 rounded-full pl-2.5 pr-1 py-0.5 text-[10px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setIsFaceSearchModalOpen(true)}
+                    className="uppercase tracking-wider hover:underline flex items-center gap-1"
+                    title="Ajustar sensibilidade ou enviar outra selfie"
+                  >
+                    <span>🤳 Minhas Fotos ({faceMatchedIds.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFaceMatchedIds(null);
+                      setLastSelfieDescriptor(null);
+                      setFaceSearchError('');
+                    }}
+                    className="w-5 h-5 rounded-full bg-emerald-200/70 hover:bg-emerald-300 text-emerald-950 flex items-center justify-center text-[10px] font-extrabold"
+                    title="Limpar busca facial e ver todas as fotos"
+                  >
+                    ✕
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFaceSearchError('');
+                    setIsFaceSearchModalOpen(true);
+                  }}
+                  className="px-3 py-1 bg-stone-900 hover:bg-stone-800 text-white rounded-full text-[10px] font-bold uppercase tracking-wider transition-all shadow-2xs flex items-center gap-1.5 cursor-pointer"
+                  title="Envie uma selfie para encontrar automaticamente todas as fotos em que você aparece"
+                >
+                  <span>🤳</span>
+                  <span>Encontrar minhas fotos</span>
+                </button>
+              )
+            )}
+
             <span className={`text-[10px] font-bold uppercase tracking-widest px-3 py-1 rounded-full border ${
               currentStatus === 'ativa'
                 ? 'bg-stone-50 border-stone-200 text-stone-600'
@@ -1690,6 +1797,143 @@ export default function PhotoVirtualGrid({
           <span className="px-4 py-2 rounded-full bg-white/15 hover:bg-white/25 border border-white/20 text-[10px] font-bold uppercase tracking-widest transition-all">
             Clique na tela para continuar visualizando
           </span>
+        </div>
+      )}
+
+      {/* Modal de Busca por Selfie (Reconhecimento Facial 100% no Aparelho) */}
+      {isFaceSearchModalOpen && (
+        <div
+          className="fixed inset-0 z-[105] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-stone-950/75 backdrop-blur-md animate-fade-in"
+          style={{ height: '100dvh' }}
+          onClick={() => { if (!faceSearchLoading) setIsFaceSearchModalOpen(false); }}
+        >
+          <div
+            className="bg-white border-t sm:border border-stone-200 rounded-t-2xl sm:rounded-2xl shadow-2xl max-w-md w-full max-h-[90dvh] overflow-hidden flex flex-col animate-scale-in"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-stone-150 bg-stone-50/90 flex items-center justify-between flex-shrink-0">
+              <div className="flex items-center gap-2.5">
+                <span className="text-xl">🤳</span>
+                <div>
+                  <h3 className="font-serif-editorial text-lg text-stone-900 leading-tight">
+                    Encontrar Minhas Fotos
+                  </h3>
+                  <p className="text-[10px] text-stone-400 uppercase tracking-widest font-bold mt-0.5">
+                    Busca Inteligente por Selfie
+                  </p>
+                </div>
+              </div>
+              {!faceSearchLoading && (
+                <button
+                  type="button"
+                  onClick={() => setIsFaceSearchModalOpen(false)}
+                  className="text-stone-400 hover:text-stone-700 text-2xl font-light w-9 h-9 rounded-full flex items-center justify-center hover:bg-stone-100"
+                >
+                  &times;
+                </button>
+              )}
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-4 text-xs text-stone-700">
+              <p className="text-xs text-stone-600 leading-relaxed text-center">
+                Tire uma <strong>selfie de frente</strong> (ou escolha uma foto sua) para filtrarmos automaticamente todas as fotos em que você aparece nesta galeria.
+              </p>
+
+              {faceSearchLoading ? (
+                <div className="py-8 text-center space-y-3">
+                  <div className="w-8 h-8 border-2 border-stone-300 border-t-stone-900 rounded-full animate-spin mx-auto" />
+                  <p className="text-xs font-semibold text-stone-700">{faceSearchStatus || 'Analisando...'}</p>
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  <label className="w-full min-h-[48px] px-4 py-3 bg-stone-900 hover:bg-stone-800 active:bg-stone-950 text-white rounded-xl text-xs font-bold uppercase tracking-wider transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer">
+                    <span>📸 Tirar Selfie Agora</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="user"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = '';
+                        if (f) handleSelfieFileSelected(f);
+                      }}
+                    />
+                  </label>
+
+                  <label className="w-full min-h-[46px] px-4 py-2.5 bg-white hover:bg-stone-50 border border-stone-300 text-stone-800 rounded-xl text-xs font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-2 cursor-pointer">
+                    <span>🖼️ Escolher Foto da Galeria</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = '';
+                        if (f) handleSelfieFileSelected(f);
+                      }}
+                    />
+                  </label>
+                </div>
+              )}
+
+              {/* Controle de Sensibilidade */}
+              <div className="p-3 bg-stone-50 border border-stone-200/80 rounded-xl space-y-2">
+                <span className="text-[9.5px] font-bold uppercase tracking-widest text-stone-500 block">
+                  Sensibilidade da Busca
+                </span>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {[
+                    { val: 0.48, label: 'Precisa' },
+                    { val: 0.54, label: 'Normal' },
+                    { val: 0.60, label: 'Abrangente' }
+                  ].map((opt) => (
+                    <button
+                      key={opt.val}
+                      type="button"
+                      disabled={faceSearchLoading}
+                      onClick={() => handleChangeFaceSensitivity(opt.val)}
+                      className={`py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider border transition-colors cursor-pointer ${
+                        faceSensitivity === opt.val
+                          ? 'bg-stone-900 text-white border-stone-900'
+                          : 'bg-white text-stone-600 border-stone-200 hover:border-stone-400'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {faceSearchError && (
+                <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-900 leading-relaxed">
+                  ⚠️ {faceSearchError}
+                </div>
+              )}
+
+              {faceMatchedIds !== null && !faceSearchLoading && (
+                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center justify-between gap-2 text-[11px] text-emerald-900">
+                  <span>
+                    ✓ <strong>{faceMatchedIds.length}</strong> foto{faceMatchedIds.length === 1 ? '' : 's'} encontrada{faceMatchedIds.length === 1 ? '' : 's'}.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setIsFaceSearchModalOpen(false)}
+                    className="px-3 py-1 bg-emerald-700 text-white rounded-lg text-[10px] font-bold uppercase tracking-wider"
+                  >
+                    Ver Fotos
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div
+              className="px-5 py-3 border-t border-stone-150 bg-stone-50/70 text-[10px] text-stone-400 text-center flex-shrink-0"
+              style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
+            >
+              🔒 Privacidade (LGPD): sua selfie é analisada apenas no seu aparelho e nunca é armazenada.
+            </div>
+          </div>
         </div>
       )}
 

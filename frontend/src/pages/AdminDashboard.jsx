@@ -66,6 +66,8 @@ export default function AdminDashboard({
   onDeleteEvento,
   onPurgeEventStorage,
   onMigrateEventToChunks,
+  onIndexEventFaces,
+  onClearEventFaces,
   onReopenEvento,
   onToggleClientLockedPhotos,
   onAddPortfolioPhoto,
@@ -213,6 +215,7 @@ export default function AdminDashboard({
   const [categoriasFotos, setCategoriasFotos] = useState(['Destaques', 'Preparativos', 'Cerimônia', 'Recepção']);
   const [reopenModalData, setReopenModalData] = useState(null);
   const [purgeStorageModalData, setPurgeStorageModalData] = useState(null);
+  const [faceIndexModalData, setFaceIndexModalData] = useState(null);
   const [migratingEventId, setMigratingEventId] = useState(null);
   const [isMergingDuplicates, setIsMergingDuplicates] = useState(false);
   const [adminToast, setAdminToast] = useState(null);
@@ -926,7 +929,7 @@ export default function AdminDashboard({
 
   // Bloquear rolagem do fundo quando qualquer modal estiver aberto
   useEffect(() => {
-    const isAnyModalOpen = isShareModalOpen || photosModalEventId || selectedPhotosModal || previewPhotoModal || showAddCategoryModal || showGalleryCategoryModal || !!reopenModalData || !!purgeStorageModalData;
+    const isAnyModalOpen = isShareModalOpen || photosModalEventId || selectedPhotosModal || previewPhotoModal || showAddCategoryModal || showGalleryCategoryModal || !!reopenModalData || !!purgeStorageModalData || !!faceIndexModalData;
     if (isAnyModalOpen) {
       const originalOverflow = document.body.style.overflow;
       document.body.style.overflow = 'hidden';
@@ -934,7 +937,7 @@ export default function AdminDashboard({
         document.body.style.overflow = originalOverflow;
       };
     }
-  }, [isShareModalOpen, photosModalEventId, selectedPhotosModal, previewPhotoModal, showAddCategoryModal, showGalleryCategoryModal, reopenModalData, purgeStorageModalData]);
+  }, [isShareModalOpen, photosModalEventId, selectedPhotosModal, previewPhotoModal, showAddCategoryModal, showGalleryCategoryModal, reopenModalData, purgeStorageModalData, faceIndexModalData]);
 
   return (
     <div className="w-full max-w-5xl mx-auto p-3 sm:p-6 bg-white border border-stone-200 rounded-xl shadow-sm text-stone-900 font-sans max-w-full">
@@ -1751,6 +1754,15 @@ export default function AdminDashboard({
                                       title="Galeria grande no formato antigo — abra Detalhes e clique em Otimizar Galeria para liberar novos clientes"
                                     >
                                       ⚠️ Otimizar ({photosCount} fotos)
+                                    </span>
+                                  )}
+
+                                  {(evento.reconhecimento_facial_ativo || (evento.rostos_indexados_count || 0) > 0) && (
+                                    <span
+                                      className="text-[8px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded border bg-emerald-50 border-emerald-200 text-emerald-800"
+                                      title={`Busca por selfie ativa (${evento.rostos_indexados_count || 0} fotos indexadas)`}
+                                    >
+                                      🤳 Facial ({evento.rostos_indexados_count || 0})
                                     </span>
                                   )}
 
@@ -2692,6 +2704,56 @@ export default function AdminDashboard({
                                                 : `⚡ Otimizar Galeria (${photosCount} fotos → Lotes)`}
                                             </span>
                                           </button>
+                                        </div>
+                                      )}
+
+                                      {/* Reconhecimento Facial (Busca por Selfie - 100% no Navegador) */}
+                                      {activeStoragePhotos.length > 0 && onIndexEventFaces && (
+                                        <div className="col-span-2 pt-2 mt-1 border-t border-dashed border-stone-200 space-y-1">
+                                          <span className="text-[9px] font-bold uppercase tracking-widest text-stone-400 block">
+                                            Reconhecimento Facial (Busca por Selfie)
+                                          </span>
+                                          <div className="flex items-center gap-1.5">
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                setFaceIndexModalData({
+                                                  eventId: evento.id,
+                                                  galleryTitle: evento.titulo,
+                                                  totalPhotos: activeStoragePhotos.length,
+                                                  indexedCount: evento.rostos_indexados_count || 0
+                                                });
+                                              }}
+                                              className="flex-1 py-1.5 px-2.5 border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 rounded text-[10px] font-bold uppercase tracking-wider transition-colors text-center flex items-center justify-center gap-1.5"
+                                              title="Analisa os rostos das fotos desta galeria no seu computador (custo zero) para liberar o botão Encontrar minhas fotos para os clientes"
+                                            >
+                                              <span>
+                                                {(evento.rostos_indexados_count || 0) >= activeStoragePhotos.length
+                                                  ? `✓ Rostos Indexados (${evento.rostos_indexados_count}/${activeStoragePhotos.length})`
+                                                  : (evento.rostos_indexados_count || 0) > 0
+                                                    ? `🤳 Continuar Indexação (${evento.rostos_indexados_count}/${activeStoragePhotos.length})`
+                                                    : `🤳 Indexar Rostos (${activeStoragePhotos.length} fotos)`}
+                                              </span>
+                                            </button>
+                                            {(evento.rostos_indexados_count || 0) > 0 && onClearEventFaces && (
+                                              <button
+                                                type="button"
+                                                onClick={async () => {
+                                                  if (!confirm(`Remover o índice facial da galeria "${evento.titulo}"? O botão de busca por selfie será desativado para os clientes.`)) return;
+                                                  try {
+                                                    await onClearEventFaces(evento.id);
+                                                    showAdminToast('Índice facial removido com sucesso.', 'success');
+                                                  } catch (err) {
+                                                    showAdminToast(`Erro ao limpar índice facial: ${err?.message || ''}`, 'error');
+                                                  }
+                                                }}
+                                                className="py-1.5 px-2 border border-stone-250 bg-white hover:bg-red-50 text-stone-500 hover:text-red-700 rounded text-[10px] font-bold uppercase tracking-wider transition-colors"
+                                                title="Apagar dados faciais desta galeria (LGPD)"
+                                              >
+                                                🗑️
+                                              </button>
+                                            )}
+                                          </div>
                                         </div>
                                       )}
 
@@ -6478,6 +6540,16 @@ export default function AdminDashboard({
         document.body
       )}
 
+      {/* Modal de Indexação de Reconhecimento Facial */}
+      {faceIndexModalData && typeof document !== 'undefined' && createPortal(
+        <FaceIndexingModal
+          data={faceIndexModalData}
+          onClose={() => setFaceIndexModalData(null)}
+          onStart={(opts) => onIndexEventFaces(faceIndexModalData.eventId, opts)}
+        />,
+        document.body
+      )}
+
       {/* Toast de Feedback Elegante do Painel Admin */}
       {adminToast && typeof document !== 'undefined' && createPortal(
         <div className="fixed bottom-5 right-5 z-[130] animate-fade-in">
@@ -6497,6 +6569,162 @@ export default function AdminDashboard({
         document.body
       )}
 
+    </div>
+  );
+}
+
+function FaceIndexingModal({ data, onClose, onStart }) {
+  const [isRunning, setIsRunning] = useState(false);
+  const [progress, setProgress] = useState({
+    processed: data?.indexedCount || 0,
+    total: data?.totalPhotos || 0,
+    facesFound: 0,
+    statusText: 'Pronto para iniciar a análise facial no seu computador (custo R$ 0,00).'
+  });
+  const [result, setResult] = useState(null);
+  const [errorMsg, setErrorMsg] = useState('');
+  const cancelRef = React.useRef(false);
+
+  if (!data) return null;
+
+  const pct = progress.total > 0 ? Math.min(100, Math.round((progress.processed / progress.total) * 100)) : 0;
+
+  const handleStart = async () => {
+    if (isRunning) return;
+    cancelRef.current = false;
+    setIsRunning(true);
+    setErrorMsg('');
+    setResult(null);
+    try {
+      const res = await onStart({
+        onProgress: (p) => setProgress(p),
+        shouldCancelRef: cancelRef
+      });
+      setResult(res);
+    } catch (err) {
+      console.error('[FACE MODAL] Erro na indexação:', err);
+      setErrorMsg(err?.message || 'Erro inesperado ao indexar rostos.');
+    } finally {
+      setIsRunning(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 bg-black/75 z-[115] flex items-center justify-center p-4 animate-fade-in backdrop-blur-xs"
+      onClick={() => { if (!isRunning) onClose(); }}
+    >
+      <div
+        className="bg-white rounded-xl max-w-md w-full overflow-hidden shadow-2xl border border-stone-200 animate-reveal"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="bg-emerald-950 text-white p-4 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <span className="text-xl">🤳</span>
+            <div>
+              <h3 className="font-serif-editorial text-lg leading-tight tracking-wide">
+                Indexar Reconhecimento Facial
+              </h3>
+              <p className="text-[10px] text-emerald-200 font-mono tracking-wider truncate max-w-xs">
+                {data.galleryTitle} • {data.totalPhotos} fotos
+              </p>
+            </div>
+          </div>
+          {!isRunning && (
+            <button type="button" onClick={onClose} className="text-emerald-200 hover:text-white text-xl leading-none">
+              &times;
+            </button>
+          )}
+        </div>
+
+        <div className="p-5 space-y-4">
+          {errorMsg && (
+            <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-800">
+              ⚠️ {errorMsg}
+            </div>
+          )}
+
+          {result ? (
+            <div className="text-center space-y-3 py-2">
+              <div className="w-12 h-12 mx-auto rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center text-2xl">
+                {result.cancelled ? '⏸️' : '✓'}
+              </div>
+              <h4 className="font-bold text-stone-900 text-sm">
+                {result.cancelled ? 'Indexação pausada com progresso salvo!' : 'Reconhecimento facial ativado!'}
+              </h4>
+              <p className="text-xs text-stone-600 leading-relaxed">
+                <strong>{result.indexed}</strong> de <strong>{result.total}</strong> fotos indexadas (<strong>{result.facesFound}</strong> rostos detectados).
+              </p>
+              <p className="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg p-2.5">
+                O botão <strong>🤳 Encontrar minhas fotos</strong> já está disponível para os clientes desta galeria!
+                {result.cancelled && ' Você pode clicar em Continuar Indexação depois para completar o restante.'}
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div className="bg-stone-50 border border-stone-200 rounded-lg p-3 text-xs text-stone-700 space-y-1">
+                <p className="font-semibold text-stone-900">Como funciona:</p>
+                <p className="text-[11px] leading-relaxed text-stone-600">
+                  A análise roda direto no seu computador (custo R$ 0,00) e salva o progresso a cada 25 fotos. Você pode <strong>pausar e retomar</strong> de onde parou a qualquer momento.
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs font-semibold text-stone-700">
+                  <span className="truncate pr-2">{progress.statusText}</span>
+                  <span className="font-mono flex-shrink-0">{pct}%</span>
+                </div>
+                <div className="w-full h-2.5 bg-stone-200 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-600 transition-all duration-300"
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+                <p className="text-[10.5px] text-stone-500 text-center font-mono">
+                  {progress.processed} / {progress.total} fotos • {progress.facesFound} rostos detectados
+                </p>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="p-4 bg-stone-50 border-t border-stone-200 flex items-center justify-end gap-2.5">
+          {result ? (
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-5 py-2 bg-stone-900 hover:bg-stone-800 text-white rounded text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
+            >
+              Concluir
+            </button>
+          ) : isRunning ? (
+            <button
+              type="button"
+              onClick={() => { cancelRef.current = true; }}
+              className="px-5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
+            >
+              ⏸️ Pausar e Salvar Progresso
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 border border-stone-300 rounded text-xs font-bold text-stone-700 hover:bg-stone-100 transition-colors cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleStart}
+                className="px-5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded text-xs font-bold uppercase tracking-wider transition-colors shadow-sm cursor-pointer"
+              >
+                🤳 Iniciar Indexação
+              </button>
+            </>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

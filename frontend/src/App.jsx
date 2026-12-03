@@ -1997,6 +1997,13 @@ export default function App() {
       );
     }
 
+    // Remove também eventuais vetores faciais (LGPD) ao liberar o Storage
+    if (db && (targetEvent.reconhecimento_facial_ativo || (targetEvent.rostos_indexados_count || 0) > 0)) {
+      import('./lib/faceRecognition')
+        .then((m) => m.clearEventFaceIndex(db, eventId))
+        .catch((err) => console.warn('[FACE] Erro ao limpar índice facial na purga:', err));
+    }
+
     logActivity({
       type: ACTIVITY_TYPES.GALLERY_UPDATED || 'gallery_updated',
       eventId: targetEvent.id,
@@ -2005,6 +2012,99 @@ export default function App() {
     });
 
     return { deleted, total, errors };
+  };
+
+  // Salvar lote de descritores faciais extraídos durante o upload (carregamento 100% sob demanda)
+  const handleSaveFaceDescriptorsBatch = async (eventId, newEntriesMap = {}) => {
+    if (!db || !eventId || !newEntriesMap || Object.keys(newEntriesMap).length === 0) return;
+    try {
+      const faceMod = await import('./lib/faceRecognition');
+      const existing = await faceMod.loadEventFaceIndex(db, eventId);
+      const merged = { ...existing, ...newEntriesMap };
+      await faceMod.saveEventFaceIndex(db, eventId, merged);
+    } catch (err) {
+      console.warn('[FACE] Erro ao salvar descritores faciais do upload:', err);
+    }
+  };
+
+  // Indexar rostos de uma galeria já existente (retomável, com checkpoints a cada 25 fotos)
+  const handleIndexEventFaces = async (eventId, { onProgress, shouldCancelRef } = {}) => {
+    const targetEvent = eventos.find((e) => e.id === eventId);
+    if (!targetEvent || !db) return { indexed: 0, total: 0, facesFound: 0, cancelled: false };
+
+    const faceMod = await import('./lib/faceRecognition');
+    if (onProgress) onProgress({ processed: 0, total: 0, facesFound: 0, statusText: 'Carregando modelos de IA facial...' });
+    await faceMod.ensureFaceModelsLoaded((msg) => {
+      if (onProgress) onProgress({ processed: 0, total: 0, facesFound: 0, statusText: msg });
+    });
+
+    const existingMap = await faceMod.loadEventFaceIndex(db, eventId);
+    const activePhotos = (targetEvent.fotos || []).filter((p) => p && p.url_storage && !p.storage_removido);
+    const total = activePhotos.length;
+
+    let processed = Object.keys(existingMap).filter((pid) => activePhotos.some((p) => p.id === pid)).length;
+    let facesFound = Object.values(existingMap).reduce((acc, arr) => acc + (Array.isArray(arr) ? arr.length : 0), 0);
+    const pendingPhotos = activePhotos.filter((p) => existingMap[p.id] === undefined);
+
+    if (onProgress) {
+      onProgress({
+        processed,
+        total,
+        facesFound,
+        statusText: pendingPhotos.length === 0 ? 'Todas as fotos já estão indexadas!' : `Analisando ${pendingPhotos.length} fotos restantes...`
+      });
+    }
+
+    const updatedMap = { ...existingMap };
+    let unsavedCount = 0;
+    let cancelled = false;
+
+    for (const photo of pendingPhotos) {
+      if (shouldCancelRef && shouldCancelRef.current) {
+        cancelled = true;
+        break;
+      }
+
+      try {
+        const descriptors = await faceMod.extractFaceDescriptors(photo.url_storage, { maxDim: 640 });
+        updatedMap[photo.id] = descriptors;
+        facesFound += descriptors.length;
+      } catch (err) {
+        console.warn(`[FACE] Falha ao analisar foto ${photo.name}:`, err);
+        updatedMap[photo.id] = [];
+      }
+
+      processed += 1;
+      unsavedCount += 1;
+
+      if (onProgress) {
+        onProgress({
+          processed,
+          total,
+          facesFound,
+          statusText: `Analisando foto ${processed} de ${total} (${facesFound} rostos encontrados)...`
+        });
+      }
+
+      // Salva checkpoint a cada 25 fotos para permitir pausar e retomar sem perder nada
+      if (unsavedCount >= 25) {
+        await faceMod.saveEventFaceIndex(db, eventId, updatedMap);
+        unsavedCount = 0;
+      }
+    }
+
+    if (unsavedCount > 0 || (pendingPhotos.length === 0 && Object.keys(updatedMap).length > 0)) {
+      await faceMod.saveEventFaceIndex(db, eventId, updatedMap);
+    }
+
+    return { indexed: processed, total, facesFound, cancelled };
+  };
+
+  // Limpar índice facial de uma galeria (LGPD)
+  const handleClearEventFaces = async (eventId) => {
+    if (!db || !eventId) return;
+    const faceMod = await import('./lib/faceRecognition');
+    await faceMod.clearEventFaceIndex(db, eventId);
   };
 
   // Migrar galeria grande para subcoleção de lotes (libera limite de 1 MB do Firestore)
@@ -3002,6 +3102,14 @@ export default function App() {
               eventoObj={matchedEvent}
               mercadoPagoToken={contato?.mercado_pago_token || ''}
               photographerWhatsapp={contato?.whatsapp || contato?.telefone || ''}
+              reconhecimentoFacialAtivo={Boolean(
+                matchedEvent.reconhecimento_facial_ativo || (matchedEvent.rostos_indexados_count || 0) > 0
+              )}
+              onLoadFaceIndex={async () => {
+                if (!db) return {};
+                const faceMod = await import('./lib/faceRecognition');
+                return faceMod.loadEventFaceIndex(db, matchedEvent.id);
+              }}
               isDemo={!matchedEvent.fotos || matchedEvent.fotos.length === 0}
               isAdmin={false}
             />
@@ -3805,6 +3913,8 @@ export default function App() {
                 onDeleteEvento={handleDeleteEvento}
                 onPurgeEventStorage={handlePurgeEventStorage}
                 onMigrateEventToChunks={handleMigrateEventToChunks}
+                onIndexEventFaces={handleIndexEventFaces}
+                onClearEventFaces={handleClearEventFaces}
                 onReopenEvento={handleReopenEvento}
                 onToggleClientLockedPhotos={handleToggleClientLockedPhotos}
                 onAddPortfolioPhoto={handleAddPortfolioPhoto}
@@ -3873,6 +3983,7 @@ export default function App() {
                 categories={activeEvent.categorias_fotos || ['Destaques', 'Preparativos', 'Cerimônia', 'Recepção']}
                 existingPhotos={activeEvent.fotos || []}
                 onUploadSuccess={handleUploadSuccess}
+                onSaveFaceDescriptors={(entriesMap) => handleSaveFaceDescriptorsBatch(activeEvent.id, entriesMap)}
                 onFinished={() => setActiveTab('admin')}
               />
             </Suspense>

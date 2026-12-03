@@ -45,6 +45,8 @@ export async function loadEventChunkedPhotos(db, eventId) {
   const snap = await getDocs(collection(db, 'eventos', eventId, 'fotos_lotes'));
   const chunks = [];
   snap.forEach((docSnap) => {
+    // Ignora documentos de índice facial (faces_*) salvos na mesma subcoleção
+    if (!docSnap.id.startsWith('lote_')) return;
     const data = docSnap.data() || {};
     chunks.push({
       id: docSnap.id,
@@ -84,10 +86,11 @@ export async function saveEventChunkedPhotos(db, eventId, allPhotos = []) {
   }
   await Promise.all(writePromises);
 
-  // Remove lotes sobrando se a galeria diminuiu
+  // Remove lotes sobrando se a galeria diminuiu (mantendo documentos faces_* intactos)
   const existingSnap = await getDocs(collection(db, 'eventos', eventId, 'fotos_lotes'));
   const deletePromises = [];
   existingSnap.forEach((docSnap) => {
+    if (!docSnap.id.startsWith('lote_')) return;
     const order = parseInt(docSnap.id.replace('lote_', ''), 10);
     if (!isNaN(order) && order >= totalChunks) {
       deletePromises.push(deleteDoc(docSnap.ref));

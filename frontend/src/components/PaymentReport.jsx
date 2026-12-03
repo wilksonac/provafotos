@@ -14,13 +14,38 @@ export default function PaymentReport({
   showMercadoPagoToken,
   setShowMercadoPagoToken,
   onSaveContato,
-  onConfirmPayment
+  onConfirmPayment,
+  onSyncMercadoPagoPayments
 }) {
   const [activeTab, setActiveTab] = useState('report'); // 'report' | 'settings'
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'pix' | 'manual' | 'pendente'
   const [eventFilter, setEventFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTxModal, setSelectedTxModal] = useState(null);
+  const [isSyncingPix, setIsSyncingPix] = useState(false);
+  const [syncPixNotice, setSyncPixNotice] = useState(null);
+
+  const handleSyncPixClick = async () => {
+    if (!onSyncMercadoPagoPayments || isSyncingPix) return;
+    setIsSyncingPix(true);
+    setSyncPixNotice(null);
+    try {
+      const res = await onSyncMercadoPagoPayments();
+      setSyncPixNotice({
+        tone: 'success',
+        text: res.synced > 0
+          ? `✓ ${res.synced} pagamento(s) PIX sincronizado(s) e atualizado(s) como Pago!`
+          : `✓ Tudo atualizado (${res.checked || 0} PIX aprovados verificados no Mercado Pago).`
+      });
+    } catch (err) {
+      setSyncPixNotice({
+        tone: 'error',
+        text: `⚠️ Erro ao sincronizar: ${err?.message || 'verifique o token do Mercado Pago na Vercel.'}`
+      });
+    } finally {
+      setIsSyncingPix(false);
+    }
+  };
 
   // Consolidação de todos os pagamentos e pendências a partir dos eventos
   const paymentsList = useMemo(() => {
@@ -297,8 +322,21 @@ export default function PaymentReport({
           </p>
         </div>
 
-        {/* Abas Superiores */}
-        <div className="flex items-center bg-stone-100 p-1 rounded-xl gap-1 w-fit border border-stone-200/70">
+        {/* Abas Superiores + Sincronizar PIX */}
+        <div className="flex items-center gap-2 flex-wrap">
+          {onSyncMercadoPagoPayments && activeTab === 'report' && (
+            <button
+              type="button"
+              onClick={handleSyncPixClick}
+              disabled={isSyncingPix}
+              className="px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white rounded-xl text-[10px] font-bold uppercase tracking-wider transition-all flex items-center gap-1.5 shadow-2xs cursor-pointer"
+              title="Consulta os PIX aprovados direto no Mercado Pago e marca automaticamente como Pago os clientes que saíram do navegador após pagar"
+            >
+              <span className={isSyncingPix ? 'animate-spin inline-block' : ''}>🔄</span>
+              <span>{isSyncingPix ? 'Sincronizando...' : 'Sincronizar PIX'}</span>
+            </button>
+          )}
+          <div className="flex items-center bg-stone-100 p-1 rounded-xl gap-1 w-fit border border-stone-200/70">
           <button
             type="button"
             onClick={() => setActiveTab('report')}
@@ -327,7 +365,19 @@ export default function PaymentReport({
             )}
           </button>
         </div>
+        </div>
       </div>
+
+      {syncPixNotice && activeTab === 'report' && (
+        <div className={`p-3 rounded-xl border text-xs font-semibold flex items-center justify-between gap-2 ${
+          syncPixNotice.tone === 'success'
+            ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+            : 'bg-red-50 border-red-200 text-red-800'
+        }`}>
+          <span>{syncPixNotice.text}</span>
+          <button type="button" onClick={() => setSyncPixNotice(null)} className="text-base leading-none opacity-60 hover:opacity-100">&times;</button>
+        </div>
+      )}
 
       {/* AVISO SE TOKEN NÃO ESTÁ CONFIGURADO */}
       {!contatoForm.mercado_pago_token && activeTab === 'report' && (

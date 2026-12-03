@@ -1858,12 +1858,124 @@ export default function App() {
     if (db && clientId) {
       updateDoc(doc(db, "eventos", eventId), {
         [`selecoes_clientes.${clientId}.pagamento_extras_confirmado`]: true,
-        [`selecoes_clientes.${clientId}.transacao_pix`]: pixPayload
+        [`selecoes_clientes.${clientId}.transacao_pix`]: pixPayload,
+        [`selecoes_clientes.${clientId}.pix_pendente`]: null
       })
         .then(() => console.log("[FIREBASE] Transação PIX salva com sucesso:", eventId))
         .catch((err) => console.error("[FIREBASE] Erro ao salvar dados do PIX:", err));
     }
   };
+
+  // Salva o ID do PIX pendente assim que o QR Code é gerado (garante recuperação mesmo se o cliente sair do navegador no celular)
+  const handlePixCreated = (eventId, clientId, pixRes) => {
+    if (!eventId || !clientId || !pixRes?.paymentId) return;
+    const pendingPayload = {
+      paymentId: pixRes.paymentId,
+      amount: pixRes.amount || null,
+      createdAt: new Date().toISOString()
+    };
+    if (db) {
+      updateDoc(doc(db, "eventos", eventId), {
+        [`selecoes_clientes.${clientId}.pix_pendente`]: pendingPayload
+      }).catch((err) => console.warn("[FIREBASE] Aviso ao salvar PIX pendente:", err));
+    }
+  };
+
+  // Reconciliação automática de pagamentos PIX aprovados direto na API do Mercado Pago
+  const handleSyncMercadoPagoPayments = async () => {
+    if (!db) return { synced: 0, checked: 0 };
+    const { searchApprovedPixPayments } = await import('./lib/mercadopago');
+    const mpToken = (contato?.mercado_pago_token || (typeof window !== 'undefined' ? localStorage.getItem('mercado_pago_token') : '') || '').trim();
+    const res = await searchApprovedPixPayments({ accessToken: mpToken, limit: 100 });
+    if (!res.success) {
+      throw new Error(res.error || 'Não foi possível consultar o Mercado Pago.');
+    }
+
+    const approvedList = res.results || [];
+    let synced = 0;
+
+    for (const p of approvedList) {
+      const extRef = String(p.externalReference || '');
+      if (!extRef) continue;
+
+      const matchedEvt = eventos.find((e) => e?.id && extRef.startsWith(`${e.id}_`));
+      if (!matchedEvt) continue;
+
+      const rest = extRef.slice(matchedEvt.id.length + 1);
+      let matchedClientId = rest.replace(/_\d{10,14}$/, '');
+      if (!matchedClientId || matchedClientId === 'cli') continue;
+
+      // Verifica se já está marcado como pago
+      const existingSel = matchedEvt.selecoes_clientes?.[matchedClientId];
+      if (existingSel?.pagamento_extras_confirmado) continue;
+
+      const pixPayload = {
+        paymentId: p.paymentId || null,
+        amount: p.amount || null,
+        dateApproved: p.dateApproved || new Date().toISOString(),
+        metodo: 'pix'
+      };
+
+      const updateFields = {
+        [`selecoes_clientes.${matchedClientId}.pagamento_extras_confirmado`]: true,
+        [`selecoes_clientes.${matchedClientId}.transacao_pix`]: pixPayload,
+        [`selecoes_clientes.${matchedClientId}.pix_pendente`]: null
+      };
+      if (existingSel?.status !== 'finalizada') {
+        updateFields[`selecoes_clientes.${matchedClientId}.status`] = 'finalizada';
+        updateFields[`selecoes_clientes.${matchedClientId}.data_finalizacao`] = p.dateApproved || new Date().toISOString();
+      }
+
+      try {
+        await updateDoc(doc(db, "eventos", matchedEvt.id), updateFields);
+        synced += 1;
+      } catch (err) {
+        console.warn(`[SYNC PIX] Falha ao atualizar ${matchedEvt.id} / ${matchedClientId}:`, err);
+      }
+    }
+
+    return { synced, checked: approvedList.length };
+  };
+
+  // Dispara 1 sincronização silenciosa de PIX ao abrir o Painel Admin
+  const didAutoSyncPixRef = React.useRef(false);
+  useEffect(() => {
+    if (!isAdminAuthenticated || !db || eventos.length === 0 || didAutoSyncPixRef.current) return;
+    didAutoSyncPixRef.current = true;
+    handleSyncMercadoPagoPayments()
+      .then(({ synced }) => {
+        if (synced > 0) {
+          console.log(`[SYNC PIX] ${synced} pagamento(s) PIX reconciliado(s) automaticamente do Mercado Pago!`);
+        }
+      })
+      .catch((err) => console.warn('[SYNC PIX] Sincronização silenciosa ignorada:', err?.message || err));
+  }, [isAdminAuthenticated, eventos.length]);
+
+  // Se o cliente voltar/recarregar a galeria com um PIX pendente salvo, verifica automaticamente no Mercado Pago
+  const checkedPendingPixKeyRef = React.useRef('');
+  useEffect(() => {
+    if (!magicEvent?.id || !magicClient?.id || !db) return;
+    const sel = magicEvent.selecoes_clientes?.[magicClient.id];
+    const pendingId = sel?.pix_pendente?.paymentId;
+    if (!pendingId || sel?.pagamento_extras_confirmado) return;
+    const checkKey = `${magicEvent.id}_${magicClient.id}_${pendingId}`;
+    if (checkedPendingPixKeyRef.current === checkKey) return;
+    checkedPendingPixKeyRef.current = checkKey;
+
+    (async () => {
+      try {
+        const { checkPixPaymentStatus } = await import('./lib/mercadopago');
+        const mpToken = (contato?.mercado_pago_token || '').trim();
+        const res = await checkPixPaymentStatus({ paymentId: pendingId, accessToken: mpToken });
+        if (res.success && res.isApproved) {
+          handlePaymentSuccess(magicEvent.id, magicClient.id, res);
+          handleFinalizeEvent(magicEvent.id, magicClient.id);
+        }
+      } catch (err) {
+        console.warn('[PIX RECOVERY] Falha ao checar PIX pendente:', err);
+      }
+    })();
+  }, [magicEvent?.id, magicClient?.id, magicEvent?.selecoes_clientes]);
 
   // Helper para extrair o caminho interno do Firebase Storage a partir da URL
   const extractStoragePathFromUrl = (url) => {
@@ -3111,6 +3223,7 @@ export default function App() {
               onSavePhotoComment={(photoId, commentText) => handleSavePhotoComment(matchedEvent.id, photoId, commentText, currentClient.id)}
               onFinalizeEvent={(eventId) => handleFinalizeEvent(eventId, currentClient.id)}
               onPaymentSuccess={(paymentData) => handlePaymentSuccess(matchedEvent.id, currentClient.id, paymentData)}
+              onPixCreated={(pixRes) => handlePixCreated(matchedEvent.id, currentClient.id, pixRes)}
               onDownloadPhotos={(count) => {
                 recordActivity({
                   type: ACTIVITY_TYPES.GALLERY_DOWNLOAD,
@@ -3935,6 +4048,7 @@ export default function App() {
                 onSelectEventUpload={triggerEventUpload}
                 onSelectEventView={triggerEventView}
                 onConfirmPayment={handleConfirmPayment}
+                onSyncMercadoPagoPayments={handleSyncMercadoPagoPayments}
                 onDeleteEvento={handleDeleteEvento}
                 onPurgeEventStorage={handlePurgeEventStorage}
                 onMigrateEventToChunks={handleMigrateEventToChunks}

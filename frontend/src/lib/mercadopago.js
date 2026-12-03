@@ -167,3 +167,27 @@ export async function checkPixPaymentStatus({ paymentId, accessToken = "" }) {
     return { success: false, error: err.message };
   }
 }
+
+/**
+ * Busca os últimos pagamentos PIX aprovados no Mercado Pago para reconciliação automática
+ * (recupera pagamentos em que o cliente fechou a aba/saiu do navegador após pagar no app do banco).
+ */
+export async function searchApprovedPixPayments({ accessToken = "", limit = 100 } = {}) {
+  try {
+    const headers = accessToken && String(accessToken).trim()
+      ? { "x-mp-token": String(accessToken).trim() }
+      : {};
+    const response = await fetch(
+      `${MERCADO_PAGO_ENDPOINT}?action=searchApproved&limit=${encodeURIComponent(limit)}`,
+      { method: "GET", headers }
+    );
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      return { success: false, error: data.message || `Erro HTTP ${response.status}`, results: [] };
+    }
+    return { success: true, results: Array.isArray(data.results) ? data.results : [] };
+  } catch (err) {
+    console.error("[MERCADO PAGO] Erro ao buscar PIX aprovados:", err);
+    return { success: false, error: err.message, results: [] };
+  }
+}

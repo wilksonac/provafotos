@@ -111,6 +111,7 @@ export default function AdminDashboard({
   onSelectEventUpload,
   onSelectEventView,
   onConfirmPayment,
+  onSyncMercadoPagoPayments,
   onDeleteEvento,
   onPurgeEventStorage,
   onMigrateEventToChunks,
@@ -4221,6 +4222,7 @@ export default function AdminDashboard({
             setShowMercadoPagoToken={setShowMercadoPagoToken}
             onSaveContato={onSaveContato}
             onConfirmPayment={onConfirmPayment}
+            onSyncMercadoPagoPayments={onSyncMercadoPagoPayments}
           />
         </Suspense>
       )}

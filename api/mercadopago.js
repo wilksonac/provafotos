@@ -16,6 +16,39 @@ module.exports = async function handler(req, res) {
     });
   }
 
+  if (req.method === "GET" && req.query && req.query.action === "searchApproved") {
+    const limit = Math.min(100, Math.max(10, parseInt(req.query.limit || "100", 10) || 100));
+    try {
+      const mpRes = await fetch(
+        `https://api.mercadopago.com/v1/payments/search?sort=date_approved&criteria=desc&status=approved&limit=${limit}`,
+        {
+          method: "GET",
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            "Content-Type": "application/json"
+          }
+        }
+      );
+      const data = await mpRes.json().catch(() => ({}));
+      if (!mpRes.ok) {
+        return res.status(mpRes.status).json(data);
+      }
+      const results = (Array.isArray(data.results) ? data.results : []).map((p) => ({
+        paymentId: p.id,
+        status: p.status,
+        paymentMethodId: p.payment_method_id,
+        externalReference: p.external_reference || "",
+        amount: p.transaction_amount,
+        dateApproved: p.date_approved || p.date_last_updated || p.date_created || null,
+        payerEmail: p.payer?.email || ""
+      }));
+      return res.status(200).json({ results });
+    } catch (err) {
+      console.error("[API/MERCADOPAGO] Erro ao buscar PIX aprovados:", err);
+      return res.status(500).json({ message: "Erro interno ao sincronizar pagamentos PIX." });
+    }
+  }
+
   if (req.method === "GET") {
     const paymentId = String((req.query && req.query.paymentId) || "").trim();
     if (!paymentId || !/^\d+$/.test(paymentId)) {

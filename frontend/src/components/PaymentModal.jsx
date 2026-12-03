@@ -8,6 +8,7 @@ export default function PaymentModal({
   isOpen,
   onClose,
   onPaymentSuccess,
+  onPixCreated,
   evento,
   cliente,
   limiteFotos,
@@ -74,6 +75,9 @@ export default function PaymentModal({
       if (res.success) {
         setPixData(res);
         setTimeLeft(900); // 15 minutos
+        if (onPixCreated) {
+          onPixCreated(res);
+        }
       } else {
         setError(res.error || 'Não foi possível gerar a cobrança PIX no momento.');
       }
@@ -88,30 +92,45 @@ export default function PaymentModal({
     };
   }, [isOpen, totalAmount, extraCount, valorUnitario, effectiveToken, evento?.id, cliente?.id]);
 
-  // Polling automático para verificar se o PIX foi pago (a cada 3.5 segundos)
+  // Polling automático para verificar se o PIX foi pago (a cada 3.5 segundos + imediato ao voltar do app do banco)
   useEffect(() => {
     if (!isOpen || !pixData?.paymentId || isApproved) {
       if (pollingRef.current) clearInterval(pollingRef.current);
       return;
     }
 
-    pollingRef.current = setInterval(async () => {
+    let approvedTriggered = false;
+    const checkNow = async () => {
+      if (approvedTriggered) return;
       const res = await checkPixPaymentStatus({
         paymentId: pixData.paymentId,
         accessToken: effectiveToken
       });
 
-      if (res.success && res.isApproved) {
+      if (res.success && res.isApproved && !approvedTriggered) {
+        approvedTriggered = true;
         setIsApproved(true);
         if (pollingRef.current) clearInterval(pollingRef.current);
         if (onPaymentSuccess) {
           onPaymentSuccess(res);
         }
       }
-    }, 3500);
+    };
+
+    pollingRef.current = setInterval(checkNow, 3500);
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        checkNow();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    window.addEventListener('focus', handleVisibilityOrFocus);
 
     return () => {
       if (pollingRef.current) clearInterval(pollingRef.current);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
     };
   }, [isOpen, pixData?.paymentId, isApproved, effectiveToken, onPaymentSuccess]);
 

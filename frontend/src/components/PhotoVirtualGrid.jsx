@@ -313,6 +313,7 @@ export default function PhotoVirtualGrid({
   onSavePhotoComment,
   onFinalizeEvent,
   onPaymentSuccess,
+  onPixCreated,
   onDownloadPhotos,
   clienteObj = null,
   eventoObj = null,
@@ -1604,6 +1605,11 @@ export default function PhotoVirtualGrid({
             onPaymentSuccess(paymentRes);
           }
           handleFinalize();
+        }}
+        onPixCreated={(pixRes) => {
+          if (onPixCreated) {
+            onPixCreated(pixRes);
+          }
         }}
         evento={eventoObj || { id: eventId, titulo: tituloEvent }}
         cliente={clienteObj}

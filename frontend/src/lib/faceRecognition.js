@@ -10,7 +10,7 @@
 import { collection, doc, getDocs, setDoc, updateDoc, deleteDoc } from 'firebase/firestore';
 
 const MODEL_BASE_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model';
-const FACE_ENTRIES_PER_CHUNK = 120;
+const FACE_ENTRIES_PER_CHUNK = 100;
 
 let faceApiInstance = null;
 let modelsLoadedPromise = null;
@@ -201,6 +201,25 @@ export async function loadEventFaceIndex(db, eventId) {
   snap.forEach((docSnap) => {
     if (!docSnap.id.startsWith('faces_')) return;
     const data = docSnap.data() || {};
+
+    if (typeof data.payload === 'string' && data.payload.length > 0) {
+      try {
+        const parsed = JSON.parse(data.payload);
+        if (Array.isArray(parsed)) {
+          parsed.forEach((entry) => {
+            const photoId = entry?.p || entry?.photoId;
+            const descriptors = entry?.d || entry?.descriptors;
+            if (photoId) {
+              faceMap[photoId] = Array.isArray(descriptors) ? descriptors : [];
+            }
+          });
+        }
+      } catch (e) {
+        console.warn('Erro ao ler payload facial do lote', docSnap.id, e);
+      }
+      return;
+    }
+
     const entries = Array.isArray(data.entries) ? data.entries : [];
     entries.forEach((entry) => {
       if (entry && entry.photoId) {
@@ -215,13 +234,15 @@ export async function loadEventFaceIndex(db, eventId) {
 /**
  * Salva o índice facial em lotes (`faces_0`, `faces_1`, ...) dentro de `eventos/{eventId}/fotos_lotes`
  * e atualiza `rostos_indexados_count` e `reconhecimento_facial_ativo` no evento.
+ * Serializa como JSON string (`payload`) porque o Firestore não suporta arrays aninhados (number[][])
+ * e também reduz drasticamente o tamanho de cada documento.
  */
 export async function saveEventFaceIndex(db, eventId, faceMap = {}) {
   if (!db || !eventId) return 0;
 
   const entries = Object.entries(faceMap).map(([photoId, descriptors]) => ({
-    photoId,
-    descriptors: Array.isArray(descriptors) ? descriptors : []
+    p: photoId,
+    d: Array.isArray(descriptors) ? descriptors : []
   }));
 
   const totalChunks = Math.ceil(entries.length / FACE_ENTRIES_PER_CHUNK);
@@ -233,7 +254,8 @@ export async function saveEventFaceIndex(db, eventId, faceMap = {}) {
       setDoc(doc(db, 'eventos', eventId, 'fotos_lotes', `faces_${i}`), {
         type: 'faces',
         order: i,
-        entries: slice
+        count: slice.length,
+        payload: JSON.stringify(slice)
       })
     );
   }
@@ -253,7 +275,7 @@ export async function saveEventFaceIndex(db, eventId, faceMap = {}) {
     await Promise.all(deletePromises);
   }
 
-  const photosWithFacesCount = entries.filter((e) => e.descriptors.length > 0).length;
+  const photosWithFacesCount = entries.filter((e) => e.d.length > 0).length;
   await updateDoc(doc(db, 'eventos', eventId), {
     rostos_indexados_count: entries.length,
     rostos_encontrados_fotos: photosWithFacesCount,

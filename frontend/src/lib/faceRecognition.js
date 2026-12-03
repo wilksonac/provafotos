@@ -10,7 +10,7 @@
 import { collection, doc, getDocs, setDoc, updateDoc, deleteDoc } from 'firebase/firestore';
 
 const MODEL_BASE_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model';
-const FACE_ENTRIES_PER_CHUNK = 100;
+const MAX_FACE_CHUNK_BYTES = 650000; // ~650 KB por lote (limite do Firestore = 1.048.487 bytes)
 
 let faceApiInstance = null;
 let modelsLoadedPromise = null;
@@ -121,7 +121,7 @@ function computeBoxIoU(a, b) {
 }
 
 function roundDescriptor(float32Array) {
-  return Array.from(float32Array, (v) => Math.round(v * 10000) / 10000);
+  return Array.from(float32Array, (v) => Math.round(v * 1000) / 1000);
 }
 
 /**
@@ -405,20 +405,36 @@ export async function saveEventFaceIndex(db, eventId, faceMap = {}) {
     d: Array.isArray(descriptors) ? descriptors : []
   }));
 
-  const totalChunks = Math.ceil(entries.length / FACE_ENTRIES_PER_CHUNK);
-  const writePromises = [];
+  // Agrupa dinamicamente por tamanho em bytes (~650 KB) para nunca estourar o limite de 1 MB do Firestore
+  const chunks = [];
+  let currentSlice = [];
+  let currentSize = 2; // "[]"
 
-  for (let i = 0; i < totalChunks; i++) {
-    const slice = entries.slice(i * FACE_ENTRIES_PER_CHUNK, (i + 1) * FACE_ENTRIES_PER_CHUNK);
-    writePromises.push(
-      setDoc(doc(db, 'eventos', eventId, 'fotos_lotes', `faces_${i}`), {
-        type: 'faces',
-        order: i,
-        count: slice.length,
-        payload: JSON.stringify(slice)
-      })
-    );
+  for (const entry of entries) {
+    const serialized = JSON.stringify(entry);
+    const entryBytes = serialized.length + 1; // + vírgula
+    if (currentSlice.length > 0 && currentSize + entryBytes > MAX_FACE_CHUNK_BYTES) {
+      chunks.push(currentSlice);
+      currentSlice = [entry];
+      currentSize = 2 + entryBytes;
+    } else {
+      currentSlice.push(entry);
+      currentSize += entryBytes;
+    }
   }
+  if (currentSlice.length > 0) {
+    chunks.push(currentSlice);
+  }
+
+  const totalChunks = chunks.length;
+  const writePromises = chunks.map((slice, i) =>
+    setDoc(doc(db, 'eventos', eventId, 'fotos_lotes', `faces_${i}`), {
+      type: 'faces',
+      order: i,
+      count: slice.length,
+      payload: JSON.stringify(slice)
+    })
+  );
   await Promise.all(writePromises);
 
   // Remove eventuais lotes `faces_*` antigos que sobraram

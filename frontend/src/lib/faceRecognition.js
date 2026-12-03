@@ -62,7 +62,7 @@ function loadImageElement(src) {
   });
 }
 
-function drawResizedCanvas(img, maxDim = 640) {
+function drawResizedCanvas(img, maxDim = 1920) {
   const canvas = document.createElement('canvas');
   let w = img.naturalWidth || img.width;
   let h = img.naturalHeight || img.height;
@@ -80,15 +80,57 @@ function drawResizedCanvas(img, maxDim = 640) {
   return canvas;
 }
 
+function drawCropCanvas(sourceCanvas, x, y, w, h) {
+  const crop = document.createElement('canvas');
+  crop.width = Math.max(1, Math.round(w));
+  crop.height = Math.max(1, Math.round(h));
+  const ctx = crop.getContext('2d');
+  ctx.drawImage(sourceCanvas, x, y, w, h, 0, 0, crop.width, crop.height);
+  return crop;
+}
+
+function drawFlippedCanvas(sourceCanvas) {
+  const flipped = document.createElement('canvas');
+  flipped.width = sourceCanvas.width;
+  flipped.height = sourceCanvas.height;
+  const ctx = flipped.getContext('2d');
+  ctx.translate(flipped.width, 0);
+  ctx.scale(-1, 1);
+  ctx.drawImage(sourceCanvas, 0, 0);
+  return flipped;
+}
+
+function releaseCanvas(canvas) {
+  if (!canvas) return;
+  canvas.width = 0;
+  canvas.height = 0;
+}
+
+function computeBoxIoU(a, b) {
+  const x1 = Math.max(a.x, b.x);
+  const y1 = Math.max(a.y, b.y);
+  const x2 = Math.min(a.x + a.width, b.x + b.width);
+  const y2 = Math.min(a.y + a.height, b.y + b.height);
+  const interW = Math.max(0, x2 - x1);
+  const interH = Math.max(0, y2 - y1);
+  const interArea = interW * interH;
+  if (interArea <= 0) return 0;
+  const areaA = Math.max(1, a.width * a.height);
+  const areaB = Math.max(1, b.width * b.height);
+  return interArea / (areaA + areaB - interArea);
+}
+
 function roundDescriptor(float32Array) {
   return Array.from(float32Array, (v) => Math.round(v * 10000) / 10000);
 }
 
 /**
- * Extrai todos os descritores faciais de um File/Blob ou URL de imagem.
+ * Extrai todos os descritores faciais de um File/Blob ou URL de imagem em Alta Precisão (até 1920px).
+ * Usa estratégia Multi-Recorte (quadro inteiro + zoom na região superior onde ficam os rostos em fotos
+ * de corpo inteiro e grupos), deduplicando por IoU e priorizando o recorte mais nítido.
  * Retorna array de descritores (cada descritor = array de 128 números).
  */
-export async function extractFaceDescriptors(fileOrUrl, { maxDim = 640, minConfidence = 0.45 } = {}) {
+export async function extractFaceDescriptors(fileOrUrl, { maxDim = 1920, minConfidence = 0.30, multiCrop = true } = {}) {
   const faceapi = await ensureFaceModelsLoaded();
 
   let objectUrl = null;
@@ -103,16 +145,97 @@ export async function extractFaceDescriptors(fileOrUrl, { maxDim = 640, minConfi
     return [];
   }
 
+  let baseCanvas = null;
   try {
     const img = await loadImageElement(imgSrc);
-    const canvas = drawResizedCanvas(img, maxDim);
-    const detections = await faceapi
-      .detectAllFaces(canvas, new faceapi.SsdMobilenetv1Options({ minConfidence }))
+    baseCanvas = drawResizedCanvas(img, maxDim);
+    const w = baseCanvas.width;
+    const h = baseCanvas.height;
+
+    const options = new faceapi.SsdMobilenetv1Options({ minConfidence });
+    const allDetections = [];
+
+    // Passagem 1: quadro inteiro (ideal para retratos, meio corpo e rostos grandes)
+    const fullDetections = await faceapi
+      .detectAllFaces(baseCanvas, options)
       .withFaceLandmarks()
       .withFaceDescriptors();
 
-    return detections.map((d) => roundDescriptor(d.descriptor));
+    fullDetections.forEach((d) => {
+      allDetections.push({
+        box: {
+          x: d.detection.box.x,
+          y: d.detection.box.y,
+          width: d.detection.box.width,
+          height: d.detection.box.height
+        },
+        score: d.detection.score,
+        isZoomed: false,
+        descriptor: roundDescriptor(d.descriptor)
+      });
+    });
+
+    // Passagem 2: recortes com zoom na região superior (excelente para fotos de corpo inteiro e grupos)
+    if (multiCrop && Math.max(w, h) >= 700) {
+      const regions = [];
+      if (w >= h) {
+        // Horizontal: dois quadrantes superiores com 16% de sobreposição central
+        const tileW = Math.round(w * 0.58);
+        const tileH = Math.round(h * 0.72);
+        const rightX = Math.max(0, w - tileW);
+        regions.push({ x: 0, y: 0, w: tileW, h: tileH });
+        regions.push({ x: rightX, y: 0, w: tileW, h: tileH });
+      } else {
+        // Vertical (clássica de corpo inteiro): metade superior com zoom
+        regions.push({ x: 0, y: 0, w, h: Math.round(h * 0.58) });
+      }
+
+      for (const reg of regions) {
+        let cropCanvas = null;
+        try {
+          cropCanvas = drawCropCanvas(baseCanvas, reg.x, reg.y, reg.w, reg.h);
+          const cropDetections = await faceapi
+            .detectAllFaces(cropCanvas, options)
+            .withFaceLandmarks()
+            .withFaceDescriptors();
+
+          cropDetections.forEach((d) => {
+            allDetections.push({
+              box: {
+                x: d.detection.box.x + reg.x,
+                y: d.detection.box.y + reg.y,
+                width: d.detection.box.width,
+                height: d.detection.box.height
+              },
+              score: d.detection.score,
+              isZoomed: true,
+              descriptor: roundDescriptor(d.descriptor)
+            });
+          });
+        } finally {
+          releaseCanvas(cropCanvas);
+        }
+      }
+    }
+
+    // Deduplica rostos encontrados em mais de um recorte (IoU >= 0.35), priorizando detecção com zoom/maior confiança
+    allDetections.sort((a, b) => {
+      const scoreA = a.score + (a.isZoomed ? 0.05 : 0);
+      const scoreB = b.score + (b.isZoomed ? 0.05 : 0);
+      return scoreB - scoreA;
+    });
+
+    const unique = [];
+    for (const det of allDetections) {
+      const isDuplicate = unique.some((kept) => computeBoxIoU(det.box, kept.box) >= 0.35);
+      if (!isDuplicate) {
+        unique.push(det);
+      }
+    }
+
+    return unique.map((u) => u.descriptor);
   } finally {
+    releaseCanvas(baseCanvas);
     if (objectUrl) {
       URL.revokeObjectURL(objectUrl);
     }
@@ -120,18 +243,24 @@ export async function extractFaceDescriptors(fileOrUrl, { maxDim = 640, minConfi
 }
 
 /**
- * Extrai o descritor do rosto principal de uma selfie enviada pelo cliente.
+ * Extrai o descritor do rosto principal de uma selfie enviada pelo cliente (normal + espelhada).
+ * Comparar com a versão espelhada melhora o acerto em fotos de corpo inteiro em ângulo.
+ * Retorna array de descritores (1 ou 2 vetores) ou null se nenhum rosto for detectado.
  */
 export async function extractSelfieDescriptor(file, onStatus = null) {
   const faceapi = await ensureFaceModelsLoaded(onStatus);
   if (onStatus) onStatus('Analisando seu rosto...');
 
   const objectUrl = URL.createObjectURL(file);
+  let canvas = null;
+  let flippedCanvas = null;
   try {
     const img = await loadImageElement(objectUrl);
-    const canvas = drawResizedCanvas(img, 640);
+    canvas = drawResizedCanvas(img, 1024);
+    const options = new faceapi.SsdMobilenetv1Options({ minConfidence: 0.30 });
+
     const detections = await faceapi
-      .detectAllFaces(canvas, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.35 }))
+      .detectAllFaces(canvas, options)
       .withFaceLandmarks()
       .withFaceDescriptors();
 
@@ -146,8 +275,31 @@ export async function extractSelfieDescriptor(file, onStatus = null) {
       return currArea > bestArea ? curr : best;
     });
 
-    return roundDescriptor(largest.descriptor);
+    const descriptors = [roundDescriptor(largest.descriptor)];
+
+    // Também extrai a versão espelhada horizontalmente para melhorar acerto em fotos viradas/em ângulo
+    try {
+      flippedCanvas = drawFlippedCanvas(canvas);
+      const flippedDetections = await faceapi
+        .detectAllFaces(flippedCanvas, options)
+        .withFaceLandmarks()
+        .withFaceDescriptors();
+      if (flippedDetections && flippedDetections.length > 0) {
+        const largestFlipped = flippedDetections.reduce((best, curr) => {
+          const bestArea = best.detection.box.width * best.detection.box.height;
+          const currArea = curr.detection.box.width * curr.detection.box.height;
+          return currArea > bestArea ? curr : best;
+        });
+        descriptors.push(roundDescriptor(largestFlipped.descriptor));
+      }
+    } catch {
+      // Se falhar no espelho, segue normalmente com o descritor principal
+    }
+
+    return descriptors;
   } finally {
+    releaseCanvas(canvas);
+    releaseCanvas(flippedCanvas);
     URL.revokeObjectURL(objectUrl);
   }
 }
@@ -167,18 +319,26 @@ export function euclideanDistance(a, b) {
 
 /**
  * Encontra todos os photoIds que contêm o rosto da selfie, ordenados por maior similaridade.
- * threshold padrão = 0.54 (bom equilíbrio entre precisão e abrangência).
+ * Aceita tanto um único descritor (number[]) quanto uma lista (ex: [normal, espelhado]).
+ * threshold padrão = 0.58 (calibrado para fotos reais de corpo inteiro e eventos).
  */
-export function findMatchingPhotoIds(queryDescriptor, faceMap = {}, threshold = 0.54) {
-  if (!queryDescriptor || !faceMap) return [];
+export function findMatchingPhotoIds(queryDescriptorOrList, faceMap = {}, threshold = 0.58) {
+  if (!queryDescriptorOrList || !faceMap) return [];
+  const queryList = Array.isArray(queryDescriptorOrList[0])
+    ? queryDescriptorOrList
+    : [queryDescriptorOrList];
+  if (queryList.length === 0) return [];
+
   const matches = [];
 
   Object.entries(faceMap).forEach(([photoId, descriptors]) => {
     if (!Array.isArray(descriptors) || descriptors.length === 0) return;
     let bestDist = Infinity;
     for (const desc of descriptors) {
-      const dist = euclideanDistance(queryDescriptor, desc);
-      if (dist < bestDist) bestDist = dist;
+      for (const qDesc of queryList) {
+        const dist = euclideanDistance(qDesc, desc);
+        if (dist < bestDist) bestDist = dist;
+      }
     }
     if (bestDist <= threshold) {
       matches.push({ photoId, distance: bestDist });

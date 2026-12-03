@@ -2028,7 +2028,7 @@ export default function App() {
   };
 
   // Indexar rostos de uma galeria já existente (retomável, com checkpoints a cada 25 fotos)
-  const handleIndexEventFaces = async (eventId, { onProgress, shouldCancelRef } = {}) => {
+  const handleIndexEventFaces = async (eventId, { onProgress, shouldCancelRef, forceReindex = false } = {}) => {
     const targetEvent = eventos.find((e) => e.id === eventId);
     if (!targetEvent || !db) return { indexed: 0, total: 0, facesFound: 0, cancelled: false };
 
@@ -2038,7 +2038,7 @@ export default function App() {
       if (onProgress) onProgress({ processed: 0, total: 0, facesFound: 0, statusText: msg });
     });
 
-    const existingMap = await faceMod.loadEventFaceIndex(db, eventId);
+    const existingMap = forceReindex ? {} : await faceMod.loadEventFaceIndex(db, eventId);
     const activePhotos = (targetEvent.fotos || []).filter((p) => p && p.url_storage && !p.storage_removido);
     const total = activePhotos.length;
 
@@ -2051,7 +2051,7 @@ export default function App() {
         processed,
         total,
         facesFound,
-        statusText: pendingPhotos.length === 0 ? 'Todas as fotos já estão indexadas!' : `Analisando ${pendingPhotos.length} fotos restantes...`
+        statusText: pendingPhotos.length === 0 ? 'Todas as fotos já estão indexadas!' : `Analisando ${pendingPhotos.length} fotos em alta precisão (1920px)...`
       });
     }
 
@@ -2066,7 +2066,7 @@ export default function App() {
       }
 
       try {
-        const descriptors = await faceMod.extractFaceDescriptors(photo.url_storage, { maxDim: 640 });
+        const descriptors = await faceMod.extractFaceDescriptors(photo.url_storage, { maxDim: 1920, minConfidence: 0.30, multiCrop: true });
         updatedMap[photo.id] = descriptors;
         facesFound += descriptors.length;
       } catch (err) {

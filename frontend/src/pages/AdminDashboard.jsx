@@ -2735,6 +2735,24 @@ export default function AdminDashboard({
                                                     : `🤳 Indexar Rostos (${activeStoragePhotos.length} fotos)`}
                                               </span>
                                             </button>
+                                            {(evento.rostos_indexados_count || 0) > 0 && (
+                                              <button
+                                                type="button"
+                                                onClick={() => {
+                                                  setFaceIndexModalData({
+                                                    eventId: evento.id,
+                                                    galleryTitle: evento.titulo,
+                                                    totalPhotos: activeStoragePhotos.length,
+                                                    indexedCount: 0,
+                                                    forceReindex: true
+                                                  });
+                                                }}
+                                                className="py-1.5 px-2 border border-emerald-300 bg-white hover:bg-emerald-50 text-emerald-800 rounded text-[10px] font-bold uppercase tracking-wider transition-colors"
+                                                title="Reindexar toda a galeria do zero em Alta Precisão (1920px + zoom de corpo inteiro)"
+                                              >
+                                                🔄
+                                              </button>
+                                            )}
                                             {(evento.rostos_indexados_count || 0) > 0 && onClearEventFaces && (
                                               <button
                                                 type="button"
@@ -6598,7 +6616,8 @@ function FaceIndexingModal({ data, onClose, onStart }) {
     try {
       const res = await onStart({
         onProgress: (p) => setProgress(p),
-        shouldCancelRef: cancelRef
+        shouldCancelRef: cancelRef,
+        forceReindex: Boolean(data?.forceReindex)
       });
       setResult(res);
     } catch (err) {
@@ -6623,7 +6642,7 @@ function FaceIndexingModal({ data, onClose, onStart }) {
             <span className="text-xl">🤳</span>
             <div>
               <h3 className="font-serif-editorial text-lg leading-tight tracking-wide">
-                Indexar Reconhecimento Facial
+                {data?.forceReindex ? 'Reindexar em Alta Precisão (1920px)' : 'Indexar Reconhecimento Facial'}
               </h3>
               <p className="text-[10px] text-emerald-200 font-mono tracking-wider truncate max-w-xs">
                 {data.galleryTitle} • {data.totalPhotos} fotos

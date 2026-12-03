@@ -318,7 +318,7 @@ const compressImage = (file, highQuality = false) => {
       let facePromise = Promise.resolve(null);
       if (item.indexFaces && onSaveFaceDescriptors) {
         facePromise = import('../lib/faceRecognition')
-          .then((faceMod) => faceMod.extractFaceDescriptors(fileToUpload, { maxDim: 640 }))
+          .then((faceMod) => faceMod.extractFaceDescriptors(item.file || fileToUpload, { maxDim: 1920, minConfidence: 0.30, multiCrop: true }))
           .catch((err) => {
             console.warn(`[FACE] Falha isolada ao analisar ${item.name} (upload continua normal):`, err);
             return [];

@@ -480,7 +480,7 @@ export default function PhotoVirtualGrid({
   const [faceSearchLoading, setFaceSearchLoading] = useState(false);
   const [faceSearchStatus, setFaceSearchStatus] = useState('');
   const [faceSearchError, setFaceSearchError] = useState('');
-  const [faceSensitivity, setFaceSensitivity] = useState(0.54); // 0.50 preciso | 0.54 normal | 0.60 abrangente
+  const [faceSensitivity, setFaceSensitivity] = useState(0.58); // 0.50 preciso | 0.58 normal | 0.64 abrangente
   const [faceMatchedIds, setFaceMatchedIds] = useState(null); // null = desativado | string[] = ativo
   const [lastSelfieDescriptor, setLastSelfieDescriptor] = useState(null);
   const cachedFaceIndexRef = useRef(null);
@@ -1884,9 +1884,9 @@ export default function PhotoVirtualGrid({
                 </span>
                 <div className="grid grid-cols-3 gap-1.5">
                   {[
-                    { val: 0.48, label: 'Precisa' },
-                    { val: 0.54, label: 'Normal' },
-                    { val: 0.60, label: 'Abrangente' }
+                    { val: 0.50, label: 'Precisa' },
+                    { val: 0.58, label: 'Normal' },
+                    { val: 0.64, label: 'Abrangente' }
                   ].map((opt) => (
                     <button
                       key={opt.val}

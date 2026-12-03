@@ -631,10 +631,214 @@ export default function PhotoVirtualGrid({
     };
   }, [isAdmin, triggerSecurityWarning]);
 
-  // Estados de download
+  // Estados de download (Modal JPG direto na Galeria + Individual + ZIP)
+  const [isDownloadModalOpen, setIsDownloadModalOpen] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState(0);
+  const [downloadStatusText, setDownloadStatusText] = useState('');
+  const [downloadingSingleId, setDownloadingSingleId] = useState(null);
+  const [savedPhotoIds, setSavedPhotoIds] = useState(() => new Set());
+  const [readyShareBatch, setReadyShareBatch] = useState(null); // { label, files, photoIds } para toque síncrono garantido no iOS Safari
   const [paidLocally, setPaidLocally] = useState(false);
+
+  const selectedPhotosForDownload = useMemo(() => {
+    return (photos || []).filter((p) => p.selecionada && p.url_storage);
+  }, [photos]);
+
+  const canShareFilesNatively = useMemo(() => {
+    try {
+      if (typeof navigator === 'undefined' || typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') {
+        return false;
+      }
+      const testFile = new File([new Uint8Array([1])], 'test.jpg', { type: 'image/jpeg' });
+      return navigator.canShare({ files: [testFile] });
+    } catch {
+      return false;
+    }
+  }, []);
+
+  // Converte qualquer foto (inclusive WebP do Firebase Storage) em File/Blob JPEG nítido no navegador
+  const fetchPhotoAsJpegFile = useCallback(async (photo, index = 0) => {
+    const res = await fetch(photo.url_storage);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const rawBlob = await res.blob();
+
+    const needsConvert = rawBlob.type !== 'image/jpeg' || /\.webp(\?|$)/i.test(photo.url_storage);
+    const finalBlob = needsConvert
+      ? await new Promise((resolve) => {
+          const objectUrl = URL.createObjectURL(rawBlob);
+          const img = new Image();
+          img.onload = () => {
+            let canvas = null;
+            try {
+              canvas = document.createElement('canvas');
+              canvas.width = img.naturalWidth || img.width;
+              canvas.height = img.naturalHeight || img.height;
+              const ctx = canvas.getContext('2d');
+              ctx.fillStyle = '#ffffff';
+              ctx.fillRect(0, 0, canvas.width, canvas.height);
+              ctx.drawImage(img, 0, 0);
+              canvas.toBlob(
+                (jpgBlob) => {
+                  URL.revokeObjectURL(objectUrl);
+                  if (canvas) { canvas.width = 0; canvas.height = 0; }
+                  resolve(jpgBlob || rawBlob);
+                },
+                'image/jpeg',
+                0.93
+              );
+            } catch {
+              URL.revokeObjectURL(objectUrl);
+              if (canvas) { canvas.width = 0; canvas.height = 0; }
+              resolve(rawBlob);
+            }
+          };
+          img.onerror = () => {
+            URL.revokeObjectURL(objectUrl);
+            resolve(rawBlob);
+          };
+          img.src = objectUrl;
+        })
+      : rawBlob;
+
+    const base = String(photo.name || `foto_${index + 1}`).replace(/\.[^.]+$/, '').replace(/[^\w\-]+/g, '_');
+    const fileName = `${base}.jpg`;
+    const file = new File([finalBlob], fileName, { type: 'image/jpeg' });
+    return { blob: finalBlob, file, fileName };
+  }, []);
+
+  const triggerBlobDownload = (blob, fileName) => {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  };
+
+  // Baixar uma única foto em JPG (usa compartilhamento nativo no iPhone ou download direto JPG no Android/PC)
+  const handleDownloadSingleJpg = useCallback(async (photo, index = 0) => {
+    if (!photo || downloadingSingleId || isDownloading) return;
+    setDownloadingSingleId(photo.id);
+    try {
+      const { blob, file, fileName } = await fetchPhotoAsJpegFile(photo, index);
+      const isIOS = typeof navigator !== 'undefined' && /iPad|iPhone|iPod/i.test(navigator.userAgent || '');
+
+      if (isIOS && canShareFilesNatively) {
+        try {
+          await navigator.share({ files: [file], title: fileName });
+        } catch (shareErr) {
+          if (shareErr?.name === 'AbortError') return;
+          triggerBlobDownload(blob, fileName);
+        }
+      } else {
+        triggerBlobDownload(blob, fileName);
+      }
+
+      setSavedPhotoIds((prev) => {
+        const next = new Set(prev);
+        next.add(photo.id);
+        return next;
+      });
+      if (onDownloadPhotos) {
+        onDownloadPhotos(1);
+      }
+    } catch (err) {
+      console.error('[DOWNLOAD JPG] Erro ao baixar foto individual:', err);
+      alert('Não foi possível baixar esta foto agora. Tente novamente.');
+    } finally {
+      setDownloadingSingleId(null);
+    }
+  }, [downloadingSingleId, isDownloading, fetchPhotoAsJpegFile, canShareFilesNatively, onDownloadPhotos]);
+
+  // Salvar lote de fotos direto na Galeria do Celular (JPG) — lotes de até 10 fotos para máxima estabilidade no iPhone
+  const handleSaveBatchToGallery = useCallback(async (batchPhotos, batchLabel = '') => {
+    if (!batchPhotos || batchPhotos.length === 0 || isDownloading) return;
+    setIsDownloading(true);
+    setDownloadProgress(0);
+    setReadyShareBatch(null);
+    setDownloadStatusText(`Preparando ${batchPhotos.length} foto${batchPhotos.length === 1 ? '' : 's'} em JPG...`);
+
+    try {
+      const files = [];
+      const blobs = [];
+      for (let i = 0; i < batchPhotos.length; i++) {
+        const photo = batchPhotos[i];
+        const { blob, file, fileName } = await fetchPhotoAsJpegFile(photo, i);
+        files.push(file);
+        blobs.push({ blob, fileName, id: photo.id });
+        setDownloadProgress(Math.round(((i + 1) / batchPhotos.length) * 100));
+        setDownloadStatusText(`Convertendo foto ${i + 1} de ${batchPhotos.length} para JPG...`);
+      }
+
+      if (canShareFilesNatively) {
+        try {
+          await navigator.share({
+            files,
+            title: `${tituloEvent || 'Fotos'} ${batchLabel}`.trim()
+          });
+          setSavedPhotoIds((prev) => {
+            const next = new Set(prev);
+            batchPhotos.forEach((p) => next.add(p.id));
+            return next;
+          });
+          if (onDownloadPhotos) onDownloadPhotos(batchPhotos.length);
+        } catch (shareErr) {
+          if (shareErr?.name === 'AbortError') {
+            return;
+          }
+          // No iOS Safari, se o preparo demorou mais de ~3s, o navegador pede um toque síncrono para abrir "Salvar Imagens"
+          setReadyShareBatch({
+            label: batchLabel || `${files.length} foto${files.length === 1 ? '' : 's'}`,
+            files,
+            photoIds: batchPhotos.map((p) => p.id)
+          });
+        }
+      } else {
+        // Android sem Web Share / Computador: baixa cada JPG diretamente para a pasta Downloads/Galeria
+        for (let i = 0; i < blobs.length; i++) {
+          triggerBlobDownload(blobs[i].blob, blobs[i].fileName);
+          await new Promise((r) => setTimeout(r, 280));
+        }
+        setSavedPhotoIds((prev) => {
+          const next = new Set(prev);
+          batchPhotos.forEach((p) => next.add(p.id));
+          return next;
+        });
+        if (onDownloadPhotos) onDownloadPhotos(batchPhotos.length);
+      }
+    } catch (err) {
+      console.error('[DOWNLOAD GALLERY] Erro ao preparar lote JPG:', err);
+      alert('Não foi possível preparar as fotos agora. Tente baixar individualmente ou em ZIP.');
+    } finally {
+      setIsDownloading(false);
+      setDownloadStatusText('');
+    }
+  }, [isDownloading, fetchPhotoAsJpegFile, canShareFilesNatively, tituloEvent, onDownloadPhotos]);
+
+  // Executa o navigator.share de forma 100% síncrona no toque (garantia total no iPhone Safari)
+  const handleTriggerPreparedShare = useCallback(async () => {
+    if (!readyShareBatch || !readyShareBatch.files?.length) return;
+    try {
+      await navigator.share({
+        files: readyShareBatch.files,
+        title: `${tituloEvent || 'Fotos'} ${readyShareBatch.label}`.trim()
+      });
+      setSavedPhotoIds((prev) => {
+        const next = new Set(prev);
+        readyShareBatch.photoIds.forEach((id) => next.add(id));
+        return next;
+      });
+      if (onDownloadPhotos) onDownloadPhotos(readyShareBatch.files.length);
+      setReadyShareBatch(null);
+    } catch (err) {
+      if (err?.name !== 'AbortError') {
+        console.warn('[SHARE] Falha no compartilhamento nativo:', err);
+      }
+    }
+  }, [readyShareBatch, tituloEvent, onDownloadPhotos]);
 
   const handleDownloadZIP = useCallback(async () => {
     const selected = (photos || []).filter((p) => p.selecionada && p.url_storage);
@@ -645,55 +849,13 @@ export default function PhotoVirtualGrid({
 
     setIsDownloading(true);
     setDownloadProgress(0);
+    setDownloadStatusText('Empacotando fotos em JPG no arquivo ZIP...');
 
     if (onDownloadPhotos) {
       onDownloadPhotos(selected.length);
     }
 
     const safeTitle = String(tituloEvent || 'galeria').replace(/[^\w\-]+/g, '_');
-    const extOf = (url, blobType) => {
-      if (blobType && blobType.includes('/')) return blobType.split('/')[1].replace('jpeg', 'jpg');
-      const m = String(url).split('?')[0].match(/\.(jpe?g|png|webp|gif)$/i);
-      if (m) return m[1].toLowerCase().replace('jpeg', 'jpg');
-      return 'jpg';
-    };
-
-    // Converte WebP (ou outros formatos) para JPEG no navegador do cliente para 100% de compatibilidade
-    const convertBlobToJpeg = (blob) => new Promise((resolve) => {
-      if (!blob || blob.type === 'image/jpeg') {
-        resolve(blob);
-        return;
-      }
-      const objectUrl = URL.createObjectURL(blob);
-      const img = new Image();
-      img.onload = () => {
-        try {
-          const canvas = document.createElement('canvas');
-          canvas.width = img.naturalWidth || img.width;
-          canvas.height = img.naturalHeight || img.height;
-          const ctx = canvas.getContext('2d');
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(0, 0, canvas.width, canvas.height);
-          ctx.drawImage(img, 0, 0);
-          canvas.toBlob(
-            (jpgBlob) => {
-              URL.revokeObjectURL(objectUrl);
-              resolve(jpgBlob || blob);
-            },
-            'image/jpeg',
-            0.92
-          );
-        } catch {
-          URL.revokeObjectURL(objectUrl);
-          resolve(blob);
-        }
-      };
-      img.onerror = () => {
-        URL.revokeObjectURL(objectUrl);
-        resolve(blob);
-      };
-      img.src = objectUrl;
-    });
 
     try {
       const { default: JSZip } = await import('jszip');
@@ -702,32 +864,20 @@ export default function PhotoVirtualGrid({
 
       for (let i = 0; i < selected.length; i++) {
         const photo = selected[i];
-        const res = await fetch(photo.url_storage);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const rawBlob = await res.blob();
-        const finalBlob = rawBlob.type === 'image/webp' || /\.webp(\?|$)/i.test(photo.url_storage)
-          ? await convertBlobToJpeg(rawBlob)
-          : rawBlob;
-        const base = String(photo.name || `foto_${i + 1}`).replace(/\.[^.]+$/, '').replace(/[^\w\-]+/g, '_');
-        zip.file(`${String(i + 1).padStart(3, '0')}_${base}.${extOf(photo.url_storage, finalBlob.type)}`, finalBlob);
+        const { blob, fileName } = await fetchPhotoAsJpegFile(photo, i);
+        zip.file(`${String(i + 1).padStart(3, '0')}_${fileName}`, blob);
         done++;
         setDownloadProgress(Math.round((done / selected.length) * 90));
+        setDownloadStatusText(`Compactando foto ${done} de ${selected.length}...`);
       }
 
       const content = await zip.generateAsync({ type: 'blob' }, (meta) => {
         setDownloadProgress(90 + Math.round(meta.percent / 10));
       });
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(content);
-      link.download = `${safeTitle}_fotos_selecionadas.zip`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+      triggerBlobDownload(content, `${safeTitle}_fotos_selecionadas.zip`);
       setDownloadProgress(100);
     } catch (err) {
       console.warn('[DOWNLOAD] ZIP indisponível, baixando fotos individualmente:', err);
-      // Fallback: dispara o download de cada foto separadamente
       for (let i = 0; i < selected.length; i++) {
         const link = document.createElement('a');
         link.href = selected[i].url_storage;
@@ -740,9 +890,12 @@ export default function PhotoVirtualGrid({
         await new Promise((r) => setTimeout(r, 500));
       }
     } finally {
-      setTimeout(() => setIsDownloading(false), 600);
+      setTimeout(() => {
+        setIsDownloading(false);
+        setDownloadStatusText('');
+      }, 600);
     }
-  }, [photos, tituloEvent, onDownloadPhotos]);
+  }, [photos, tituloEvent, onDownloadPhotos, fetchPhotoAsJpegFile]);
 
   // Mapeamento dinâmico de imagem de capa premium baseado no tipo de galeria
   const coverImage = useMemo(() => {
@@ -1340,14 +1493,19 @@ export default function PhotoVirtualGrid({
             {canDownload && (
               <div className="flex flex-col items-end gap-1 flex-shrink-0">
                 <button
-                  onClick={() => !isDownloadBlocked && !isDownloading && handleDownloadZIP()}
-                  disabled={isDownloadBlocked || isDownloading}
+                  type="button"
+                  onClick={() => {
+                    if (isDownloadBlocked) return;
+                    setReadyShareBatch(null);
+                    setIsDownloadModalOpen(true);
+                  }}
+                  disabled={isDownloadBlocked}
                   className={`px-4 py-2 rounded text-xs font-bold uppercase tracking-widest transition-all duration-300 flex items-center gap-2 ${
                     isDownloadBlocked
                       ? 'bg-red-50 text-red-405 border border-red-150 cursor-not-allowed shadow-none'
                       : isDownloading
-                      ? 'bg-stone-100 text-stone-500 border border-stone-200 cursor-not-allowed'
-                      : 'bg-stone-900 hover:bg-stone-850 text-white hover:scale-[1.01] active:scale-95 shadow-sm'
+                      ? 'bg-stone-100 text-stone-500 border border-stone-200 cursor-pointer'
+                      : 'bg-stone-900 hover:bg-stone-850 text-white hover:scale-[1.01] active:scale-95 shadow-sm cursor-pointer'
                   }`}
                 >
                   <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -2003,6 +2161,217 @@ export default function PhotoVirtualGrid({
               style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
             >
               🔒 Privacidade (LGPD): sua selfie é usada apenas nesta busca instantânea e nunca é salva ou exibida para terceiros.
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Baixar Suas Fotos (JPG direto na Galeria do Celular + Individual + ZIP) */}
+      {isDownloadModalOpen && (
+        <div
+          className="fixed inset-0 z-[9995] bg-stone-950/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4 animate-fade-in"
+          style={{ height: '100dvh' }}
+          onClick={() => { if (!isDownloading) setIsDownloadModalOpen(false); }}
+        >
+          <div
+            className="bg-white rounded-t-2xl sm:rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl border border-stone-200 animate-reveal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className="px-5 py-4 border-b border-stone-150 flex items-center justify-between flex-shrink-0">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-full bg-stone-900 text-white flex items-center justify-center text-base">
+                  ⬇️
+                </div>
+                <div>
+                  <h3 className="font-serif-editorial text-lg text-stone-900 leading-tight">
+                    Baixar Suas Fotos ({selectedPhotosForDownload.length})
+                  </h3>
+                  <p className="text-[10px] text-stone-400 uppercase tracking-widest font-bold mt-0.5">
+                    Formato JPG • Pronto para a Galeria
+                  </p>
+                </div>
+              </div>
+              {!isDownloading && (
+                <button
+                  type="button"
+                  onClick={() => setIsDownloadModalOpen(false)}
+                  className="text-stone-400 hover:text-stone-700 text-2xl font-light w-9 h-9 rounded-full flex items-center justify-center hover:bg-stone-100"
+                >
+                  &times;
+                </button>
+              )}
+            </div>
+
+            {/* Body */}
+            <div className="p-4 sm:p-5 overflow-y-auto space-y-4 text-xs text-stone-700 flex-1">
+              {/* Progresso */}
+              {isDownloading && (
+                <div className="p-3.5 bg-stone-50 border border-stone-200 rounded-xl space-y-2">
+                  <div className="flex items-center justify-between text-xs font-semibold text-stone-800">
+                    <span className="truncate pr-2">{downloadStatusText || 'Preparando fotos...'}</span>
+                    <span className="font-mono flex-shrink-0">{downloadProgress}%</span>
+                  </div>
+                  <div className="w-full h-2 bg-stone-200 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-stone-900 transition-all duration-300"
+                      style={{ width: `${downloadProgress}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Botão Síncrono Garantido no iPhone (caso o preparo tenha demorado alguns segundos) */}
+              {readyShareBatch && !isDownloading && (
+                <div className="p-3.5 bg-emerald-50 border border-emerald-300 rounded-xl space-y-2.5 text-center animate-fade-in">
+                  <p className="text-xs font-bold text-emerald-950">
+                    ✅ {readyShareBatch.files.length} foto{readyShareBatch.files.length === 1 ? '' : 's'} pronta{readyShareBatch.files.length === 1 ? '' : 's'} em JPG!
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleTriggerPreparedShare}
+                    className="w-full min-h-[48px] px-4 py-3 bg-emerald-700 hover:bg-emerald-800 active:scale-[0.99] text-white rounded-xl text-xs font-bold uppercase tracking-wider shadow-sm transition-all cursor-pointer"
+                  >
+                    📱 Toque aqui para Salvar na Galeria
+                  </button>
+                  <p className="text-[10.5px] text-emerald-800">
+                    No menu que abrir, toque em <strong>&ldquo;Salvar Imagens&rdquo;</strong> para ir direto ao Rolo da Câmera.
+                  </p>
+                </div>
+              )}
+
+              {/* Opção 1: Salvar Direto na Galeria do Celular (JPG em lotes de até 10) */}
+              {!isDownloading && selectedPhotosForDownload.length > 0 && (() => {
+                const BATCH_SIZE = 10;
+                const batches = [];
+                for (let i = 0; i < selectedPhotosForDownload.length; i += BATCH_SIZE) {
+                  batches.push({
+                    start: i + 1,
+                    end: Math.min(i + BATCH_SIZE, selectedPhotosForDownload.length),
+                    items: selectedPhotosForDownload.slice(i, i + BATCH_SIZE)
+                  });
+                }
+
+                return (
+                  <div className="p-3.5 bg-stone-50 border border-stone-200 rounded-xl space-y-2.5">
+                    <div className="space-y-0.5">
+                      <span className="text-[10px] font-bold uppercase tracking-widest text-stone-900 block">
+                        📱 Salvar Direto na Galeria (JPG — sem ZIP)
+                      </span>
+                      <p className="text-[11px] text-stone-500 leading-relaxed">
+                        {canShareFilesNatively
+                          ? 'Abre o menu do celular — basta tocar em "Salvar Imagens" para salvar direto no app Fotos.'
+                          : 'Baixa suas fotos em formato JPG diretamente para a pasta Downloads / Galeria.'}
+                      </p>
+                    </div>
+
+                    {batches.length === 1 ? (
+                      <button
+                        type="button"
+                        onClick={() => handleSaveBatchToGallery(batches[0].items, '')}
+                        className="w-full min-h-[48px] px-4 py-3 bg-stone-900 hover:bg-stone-800 active:scale-[0.99] text-white rounded-xl text-xs font-bold uppercase tracking-wider shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        <span>📱 Salvar {selectedPhotosForDownload.length} Foto{selectedPhotosForDownload.length === 1 ? '' : 's'} na Galeria (JPG)</span>
+                      </button>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {batches.map((b, idx) => {
+                          const allSaved = b.items.every((p) => savedPhotoIds.has(p.id));
+                          return (
+                            <button
+                              key={idx}
+                              type="button"
+                              onClick={() => handleSaveBatchToGallery(b.items, `(Parte ${idx + 1})`)}
+                              className={`min-h-[44px] px-3 py-2.5 rounded-xl text-[11px] font-bold uppercase tracking-wider border transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                                allSaved
+                                  ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                                  : 'bg-stone-900 hover:bg-stone-800 text-white border-stone-900 shadow-2xs'
+                              }`}
+                            >
+                              <span>{allSaved ? '✓' : '📱'}</span>
+                              <span>Fotos {b.start} a {b.end} ({b.items.length})</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* Opção 2: Baixar Foto por Foto em JPG */}
+              {!isDownloading && selectedPhotosForDownload.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold uppercase tracking-widest text-stone-500">
+                      🖼️ Ou baixe foto por foto (JPG)
+                    </span>
+                    <span className="text-[10px] text-stone-400">
+                      {savedPhotoIds.size}/{selectedPhotosForDownload.length} salvas
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {selectedPhotosForDownload.map((photo, idx) => {
+                      const isSaved = savedPhotoIds.has(photo.id);
+                      const isThisLoading = downloadingSingleId === photo.id;
+                      return (
+                        <div
+                          key={photo.id}
+                          className="border border-stone-200 rounded-xl overflow-hidden bg-white flex flex-col"
+                        >
+                          <div className="aspect-[4/3] bg-stone-100 relative overflow-hidden">
+                            <img
+                              src={photo.url_thumb || photo.url_storage}
+                              alt={photo.name}
+                              loading="lazy"
+                              className="w-full h-full object-cover"
+                            />
+                            {isSaved && (
+                              <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-bold uppercase shadow">
+                                ✓ Salva
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            disabled={Boolean(downloadingSingleId)}
+                            onClick={() => handleDownloadSingleJpg(photo, idx)}
+                            className={`w-full py-2 px-2 text-[10px] font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-1 cursor-pointer ${
+                              isThisLoading
+                                ? 'bg-stone-100 text-stone-500'
+                                : isSaved
+                                  ? 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                                  : 'bg-white text-stone-800 hover:bg-stone-100'
+                            }`}
+                          >
+                            <span>{isThisLoading ? '⏳ Salvando...' : isSaved ? '↻ Salvar JPG' : '⬇️ Salvar JPG'}</span>
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Opção 3: ZIP (Computador / Muitas fotos) */}
+              {!isDownloading && selectedPhotosForDownload.length > 1 && (
+                <div className="pt-2 border-t border-stone-150">
+                  <button
+                    type="button"
+                    onClick={handleDownloadZIP}
+                    className="w-full py-2.5 px-4 bg-white hover:bg-stone-50 border border-stone-300 text-stone-700 rounded-xl text-[11px] font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <span>📦 Baixar Todas em Arquivo ZIP (ideal para computador)</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div
+              className="px-5 py-3 border-t border-stone-150 bg-stone-50/70 text-[10px] text-stone-400 text-center flex-shrink-0"
+              style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
+            >
+              Todas as fotos são convertidas automaticamente para <strong>JPG de alta qualidade</strong>.
             </div>
           </div>
         </div>

@@ -2014,36 +2014,48 @@ export default function App() {
     return { deleted, total, errors };
   };
 
-  // Salvar lote de descritores faciais extraídos durante o upload (carregamento 100% sob demanda)
-  const handleSaveFaceDescriptorsBatch = async (eventId, newEntriesMap = {}) => {
-    if (!db || !eventId || !newEntriesMap || Object.keys(newEntriesMap).length === 0) return;
+  // Salvar lote de contagens de rostos indexados na AWS Rekognition durante o upload
+  const handleSaveFaceDescriptorsBatch = async (eventId, newCountsMap = {}) => {
+    if (!db || !eventId || !newCountsMap || Object.keys(newCountsMap).length === 0) return;
     try {
       const faceMod = await import('./lib/faceRecognition');
-      const existing = await faceMod.loadEventFaceIndex(db, eventId);
-      const merged = { ...existing, ...newEntriesMap };
-      await faceMod.saveEventFaceIndex(db, eventId, merged);
+      const existing = await faceMod.loadIndexedFaceMeta(db, eventId);
+      const merged = { ...existing, ...newCountsMap };
+      await faceMod.saveIndexedFaceMeta(db, eventId, merged);
     } catch (err) {
-      console.warn('[FACE] Erro ao salvar descritores faciais do upload:', err);
+      console.warn('[FACE AWS] Erro ao salvar resumo de indexação do upload:', err);
     }
   };
 
-  // Indexar rostos de uma galeria já existente (retomável, com checkpoints a cada 25 fotos)
+  // Indexar rostos de uma galeria já existente via AWS Rekognition (paralelo 4x, retomável, checkpoint a cada 24 fotos)
   const handleIndexEventFaces = async (eventId, { onProgress, shouldCancelRef, forceReindex = false } = {}) => {
     const targetEvent = eventos.find((e) => e.id === eventId);
     if (!targetEvent || !db) return { indexed: 0, total: 0, facesFound: 0, cancelled: false };
 
     const faceMod = await import('./lib/faceRecognition');
-    if (onProgress) onProgress({ processed: 0, total: 0, facesFound: 0, statusText: 'Carregando modelos de IA facial...' });
-    await faceMod.ensureFaceModelsLoaded((msg) => {
-      if (onProgress) onProgress({ processed: 0, total: 0, facesFound: 0, statusText: msg });
-    });
+    if (onProgress) onProgress({ processed: 0, total: 0, facesFound: 0, statusText: 'Verificando conexão com AWS Rekognition...' });
 
-    const existingMap = forceReindex ? {} : await faceMod.loadEventFaceIndex(db, eventId);
+    const status = await faceMod.checkRekognitionStatus();
+    if (!status?.configured) {
+      throw new Error(
+        'AWS Rekognition ainda não configurado na Vercel. Adicione as variáveis AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY e AWS_REGION (ex.: us-east-1) nas configurações do projeto na Vercel e faça Redeploy.'
+      );
+    }
+
+    if (forceReindex) {
+      if (onProgress) onProgress({ processed: 0, total: 0, facesFound: 0, statusText: 'Limpando índice anterior na AWS...' });
+      await faceMod.clearEventFaceIndex(db, eventId);
+    }
+
+    if (onProgress) onProgress({ processed: 0, total: 0, facesFound: 0, statusText: 'Preparando coleção na AWS Rekognition...' });
+    await faceMod.ensureEventCollection(eventId);
+
+    const existingMap = forceReindex ? {} : await faceMod.loadIndexedFaceMeta(db, eventId);
     const activePhotos = (targetEvent.fotos || []).filter((p) => p && p.url_storage && !p.storage_removido);
     const total = activePhotos.length;
 
     let processed = Object.keys(existingMap).filter((pid) => activePhotos.some((p) => p.id === pid)).length;
-    let facesFound = Object.values(existingMap).reduce((acc, arr) => acc + (Array.isArray(arr) ? arr.length : 0), 0);
+    let facesFound = Object.values(existingMap).reduce((acc, count) => acc + (Number(count) || 0), 0);
     const pendingPhotos = activePhotos.filter((p) => existingMap[p.id] === undefined);
 
     if (onProgress) {
@@ -2051,50 +2063,64 @@ export default function App() {
         processed,
         total,
         facesFound,
-        statusText: pendingPhotos.length === 0 ? 'Todas as fotos já estão indexadas!' : `Analisando ${pendingPhotos.length} fotos em alta precisão (1920px)...`
+        statusText: pendingPhotos.length === 0 ? 'Todas as fotos já estão indexadas na AWS!' : `Indexando ${pendingPhotos.length} fotos via AWS Rekognition...`
       });
     }
 
     const updatedMap = { ...existingMap };
     let unsavedCount = 0;
     let cancelled = false;
+    let nextIdx = 0;
+    let fatalError = null;
+    const CONCURRENCY = 4;
 
-    for (const photo of pendingPhotos) {
-      if (shouldCancelRef && shouldCancelRef.current) {
-        cancelled = true;
-        break;
+    const worker = async () => {
+      while (nextIdx < pendingPhotos.length) {
+        if (fatalError || (shouldCancelRef && shouldCancelRef.current)) {
+          if (shouldCancelRef && shouldCancelRef.current) cancelled = true;
+          break;
+        }
+        const photo = pendingPhotos[nextIdx++];
+        try {
+          const res = await faceMod.indexPhotoFaceAws(eventId, photo.id, photo.url_storage, { maxDim: 1600 });
+          updatedMap[photo.id] = res.facesCount;
+          facesFound += res.facesCount;
+        } catch (err) {
+          if (err?.code === 'AWS_NOT_CONFIGURED' || err?.status === 403 || err?.status === 401) {
+            fatalError = err;
+            break;
+          }
+          console.warn(`[FACE AWS] Falha ao indexar foto ${photo.name}:`, err);
+          updatedMap[photo.id] = 0;
+        }
+
+        processed += 1;
+        unsavedCount += 1;
+
+        if (onProgress) {
+          onProgress({
+            processed,
+            total,
+            facesFound,
+            statusText: `AWS Rekognition: ${processed} de ${total} fotos (${facesFound} rostos encontrados)...`
+          });
+        }
+
+        if (unsavedCount >= 24) {
+          unsavedCount = 0;
+          await faceMod.saveIndexedFaceMeta(db, eventId, updatedMap);
+        }
       }
+    };
 
-      try {
-        const descriptors = await faceMod.extractFaceDescriptors(photo.url_storage, { maxDim: 1920, minConfidence: 0.30, multiCrop: true });
-        updatedMap[photo.id] = descriptors;
-        facesFound += descriptors.length;
-      } catch (err) {
-        console.warn(`[FACE] Falha ao analisar foto ${photo.name}:`, err);
-        updatedMap[photo.id] = [];
-      }
+    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, Math.max(1, pendingPhotos.length)) }, () => worker()));
 
-      processed += 1;
-      unsavedCount += 1;
-
-      if (onProgress) {
-        onProgress({
-          processed,
-          total,
-          facesFound,
-          statusText: `Analisando foto ${processed} de ${total} (${facesFound} rostos encontrados)...`
-        });
-      }
-
-      // Salva checkpoint a cada 25 fotos para permitir pausar e retomar sem perder nada
-      if (unsavedCount >= 25) {
-        await faceMod.saveEventFaceIndex(db, eventId, updatedMap);
-        unsavedCount = 0;
-      }
+    if (Object.keys(updatedMap).length > 0) {
+      await faceMod.saveIndexedFaceMeta(db, eventId, updatedMap);
     }
 
-    if (unsavedCount > 0 || (pendingPhotos.length === 0 && Object.keys(updatedMap).length > 0)) {
-      await faceMod.saveEventFaceIndex(db, eventId, updatedMap);
+    if (fatalError) {
+      throw fatalError;
     }
 
     return { indexed: processed, total, facesFound, cancelled };
@@ -3105,10 +3131,9 @@ export default function App() {
               reconhecimentoFacialAtivo={Boolean(
                 matchedEvent.reconhecimento_facial_ativo || (matchedEvent.rostos_indexados_count || 0) > 0
               )}
-              onLoadFaceIndex={async () => {
-                if (!db) return {};
+              onSearchFacesByImage={async (faceImageDataUrl, threshold) => {
                 const faceMod = await import('./lib/faceRecognition');
-                return faceMod.loadEventFaceIndex(db, matchedEvent.id);
+                return faceMod.searchEventFacesAws(matchedEvent.id, faceImageDataUrl, threshold);
               }}
               isDemo={!matchedEvent.fotos || matchedEvent.fotos.length === 0}
               isAdmin={false}

@@ -319,7 +319,7 @@ export default function PhotoVirtualGrid({
   mercadoPagoToken = '',
   photographerWhatsapp = '',
   reconhecimentoFacialAtivo = false,
-  onLoadFaceIndex = null,
+  onSearchFacesByImage = null,
   isDemo = true,
   isAdmin = false
 }) {
@@ -475,62 +475,85 @@ export default function PhotoVirtualGrid({
   const [commentDraft, setCommentDraft] = useState('');
   const [commentSavedFlash, setCommentSavedFlash] = useState(false);
 
-  // Estados de Busca por Selfie (Reconhecimento Facial sob demanda)
+  // Estados de Busca por Selfie (AWS Rekognition com seletor de rosto quando houver 2+ pessoas)
   const [isFaceSearchModalOpen, setIsFaceSearchModalOpen] = useState(false);
   const [faceSearchLoading, setFaceSearchLoading] = useState(false);
   const [faceSearchStatus, setFaceSearchStatus] = useState('');
   const [faceSearchError, setFaceSearchError] = useState('');
-  const [faceSensitivity, setFaceSensitivity] = useState(0.58); // 0.50 preciso | 0.58 normal | 0.64 abrangente
+  const [faceSensitivity, setFaceSensitivity] = useState(80); // 90 preciso | 80 normal | 70 abrangente (AWS Rekognition %)
   const [faceMatchedIds, setFaceMatchedIds] = useState(null); // null = desativado | string[] = ativo
-  const [lastSelfieDescriptor, setLastSelfieDescriptor] = useState(null);
-  const cachedFaceIndexRef = useRef(null);
+  const [lastSelfieFaceDataUrl, setLastSelfieFaceDataUrl] = useState(null);
+  const [detectedSelfieFaces, setDetectedSelfieFaces] = useState([]); // Se houver 2+ rostos na foto enviada
 
-  const handleSelfieFileSelected = useCallback(async (file) => {
-    if (!file || !onLoadFaceIndex) return;
+  const runFaceSearchWithDataUrl = useCallback(async (faceDataUrl, thresholdToUse) => {
+    if (!faceDataUrl || !onSearchFacesByImage) return;
     setFaceSearchLoading(true);
     setFaceSearchError('');
-    setFaceSearchStatus('Iniciando reconhecimento facial...');
+    setFaceSearchStatus('Buscando todas as fotos compatíveis na galeria...');
     try {
-      const faceMod = await import('../lib/faceRecognition');
-      const descriptor = await faceMod.extractSelfieDescriptor(file, (msg) => setFaceSearchStatus(msg));
-      if (!descriptor) {
+      const res = await onSearchFacesByImage(faceDataUrl, thresholdToUse);
+      if (res?.noFaceDetected) {
         setFaceSearchError('Não conseguimos detectar um rosto nítido nessa foto. Tente uma selfie de frente e com boa iluminação.');
         return;
       }
-
-      setFaceSearchStatus('Buscando suas fotos na galeria...');
-      if (!cachedFaceIndexRef.current) {
-        cachedFaceIndexRef.current = await onLoadFaceIndex();
-      }
-      const matched = faceMod.findMatchingPhotoIds(descriptor, cachedFaceIndexRef.current, faceSensitivity);
-      setLastSelfieDescriptor(descriptor);
+      const matched = Array.isArray(res?.photoIds) ? res.photoIds : [];
+      setLastSelfieFaceDataUrl(faceDataUrl);
+      setDetectedSelfieFaces([]);
       setFaceMatchedIds(matched);
       setActiveScene('Todas');
       setActiveLightboxIndex(null);
 
       if (matched.length === 0) {
-        setFaceSearchError('Nenhuma foto encontrada com essa sensibilidade. Tente mudar para "Mais abrangente" ou enviar outra selfie de frente.');
+        setFaceSearchError('Nenhuma foto encontrada com essa sensibilidade. Tente mudar para "Abrangente" ou enviar outra foto.');
       } else {
         setIsFaceSearchModalOpen(false);
       }
     } catch (err) {
-      console.error('[FACE SEARCH] Erro na busca por selfie:', err);
-      setFaceSearchError('Não foi possível concluir a busca facial agora. Tente novamente.');
+      console.error('[FACE SEARCH AWS] Erro na busca por selfie:', err);
+      setFaceSearchError(err?.message || 'Não foi possível concluir a busca facial agora. Tente novamente.');
     } finally {
       setFaceSearchLoading(false);
       setFaceSearchStatus('');
     }
-  }, [onLoadFaceIndex, faceSensitivity]);
+  }, [onSearchFacesByImage]);
+
+  const handleSelfieFileSelected = useCallback(async (file) => {
+    if (!file || !onSearchFacesByImage) return;
+    setFaceSearchLoading(true);
+    setFaceSearchError('');
+    setDetectedSelfieFaces([]);
+    setFaceSearchStatus('Analisando a foto enviada...');
+    try {
+      const faceMod = await import('../lib/faceRecognition');
+      const prep = await faceMod.prepareSelfieFacesAws(file, (msg) => setFaceSearchStatus(msg));
+      if (!prep.faces || prep.faces.length === 0) {
+        setFaceSearchError('Não conseguimos detectar um rosto nítido nessa foto. Tente uma selfie de frente e com boa iluminação.');
+        return;
+      }
+
+      // Se a foto enviada tiver 2 ou mais rostos (ex.: pai/mãe + criança), deixa o cliente tocar em qual rosto quer procurar!
+      if (prep.faces.length > 1) {
+        setDetectedSelfieFaces(prep.faces);
+        return;
+      }
+
+      // 1 rosto encontrado: busca direto na AWS Rekognition
+      await runFaceSearchWithDataUrl(prep.faces[0].imageDataUrl, faceSensitivity);
+    } catch (err) {
+      console.error('[FACE SEARCH AWS] Erro ao preparar selfie:', err);
+      setFaceSearchError(err?.message || 'Não foi possível concluir a busca facial agora. Tente novamente.');
+    } finally {
+      setFaceSearchLoading(false);
+      setFaceSearchStatus('');
+    }
+  }, [onSearchFacesByImage, faceSensitivity, runFaceSearchWithDataUrl]);
 
   const handleChangeFaceSensitivity = useCallback(async (newThreshold) => {
     setFaceSensitivity(newThreshold);
-    if (lastSelfieDescriptor && cachedFaceIndexRef.current) {
-      const faceMod = await import('../lib/faceRecognition');
-      const matched = faceMod.findMatchingPhotoIds(lastSelfieDescriptor, cachedFaceIndexRef.current, newThreshold);
-      setFaceMatchedIds(matched);
-      if (matched.length > 0) setFaceSearchError('');
+    if (lastSelfieFaceDataUrl && onSearchFacesByImage) {
+      await runFaceSearchWithDataUrl(lastSelfieFaceDataUrl, newThreshold);
     }
-  }, [lastSelfieDescriptor]);
+  }, [lastSelfieFaceDataUrl, onSearchFacesByImage, runFaceSearchWithDataUrl]);
 
   // Estados para Proteção Antifurto e Antiprint (para clientes)
   const [isWindowBlurred, setIsWindowBlurred] = useState(false);
@@ -1121,7 +1144,7 @@ export default function PhotoVirtualGrid({
           </div>
 
           <div className="flex items-center flex-wrap gap-1.5 sm:gap-2 w-full sm:w-auto justify-between sm:justify-end flex-shrink-0">
-            {reconhecimentoFacialAtivo && onLoadFaceIndex && (
+            {reconhecimentoFacialAtivo && onSearchFacesByImage && (
               faceMatchedIds !== null ? (
                 <div className="flex items-center gap-1 bg-emerald-50 border border-emerald-300 text-emerald-900 rounded-full pl-2.5 pr-1 py-0.5 text-[10px] font-bold">
                   <button
@@ -1136,7 +1159,8 @@ export default function PhotoVirtualGrid({
                     type="button"
                     onClick={() => {
                       setFaceMatchedIds(null);
-                      setLastSelfieDescriptor(null);
+                      setLastSelfieFaceDataUrl(null);
+                      setDetectedSelfieFaces([]);
                       setFaceSearchError('');
                     }}
                     className="w-5 h-5 rounded-full bg-emerald-200/70 hover:bg-emerald-300 text-emerald-950 flex items-center justify-center text-[10px] font-extrabold"
@@ -1852,6 +1876,45 @@ export default function PhotoVirtualGrid({
                   <div className="w-8 h-8 border-2 border-stone-300 border-t-stone-900 rounded-full animate-spin mx-auto" />
                   <p className="text-xs font-semibold text-stone-700">{faceSearchStatus || 'Analisando...'}</p>
                 </div>
+              ) : detectedSelfieFaces.length > 1 ? (
+                <div className="p-3.5 bg-stone-50 border border-stone-200 rounded-xl space-y-3">
+                  <div className="text-center space-y-0.5">
+                    <p className="text-xs font-bold text-stone-900">
+                      Encontramos {detectedSelfieFaces.length} rostos nessa foto
+                    </p>
+                    <p className="text-[11px] text-stone-500">
+                      Toque no rosto que você deseja encontrar na galeria:
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-3 py-1">
+                    {detectedSelfieFaces.map((face, idx) => (
+                      <button
+                        key={face.id}
+                        type="button"
+                        onClick={() => runFaceSearchWithDataUrl(face.imageDataUrl, faceSensitivity)}
+                        className="group flex flex-col items-center gap-1.5 focus:outline-none cursor-pointer"
+                      >
+                        <div className="w-20 h-20 rounded-full overflow-hidden border-2 border-stone-300 group-hover:border-stone-900 group-active:scale-95 transition-all shadow-sm">
+                          <img
+                            src={face.imageDataUrl}
+                            alt={`Rosto ${idx + 1}`}
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-stone-600 group-hover:text-stone-900">
+                          Rosto {idx + 1}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDetectedSelfieFaces([])}
+                    className="w-full py-1.5 text-[10px] font-bold uppercase tracking-wider text-stone-500 hover:text-stone-800"
+                  >
+                    ← Escolher outra foto
+                  </button>
+                </div>
               ) : (
                 <div className="space-y-2.5">
                   <label className="w-full min-h-[48px] px-4 py-3 bg-stone-900 hover:bg-stone-800 active:bg-stone-950 text-white rounded-xl text-xs font-bold uppercase tracking-wider transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer">
@@ -1892,9 +1955,9 @@ export default function PhotoVirtualGrid({
                 </span>
                 <div className="grid grid-cols-3 gap-1.5">
                   {[
-                    { val: 0.50, label: 'Precisa' },
-                    { val: 0.58, label: 'Normal' },
-                    { val: 0.64, label: 'Abrangente' }
+                    { val: 90, label: 'Precisa' },
+                    { val: 80, label: 'Normal' },
+                    { val: 70, label: 'Abrangente' }
                   ].map((opt) => (
                     <button
                       key={opt.val}
@@ -1939,7 +2002,7 @@ export default function PhotoVirtualGrid({
               className="px-5 py-3 border-t border-stone-150 bg-stone-50/70 text-[10px] text-stone-400 text-center flex-shrink-0"
               style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
             >
-              🔒 Privacidade (LGPD): sua selfie é analisada apenas no seu aparelho e nunca é armazenada.
+              🔒 Privacidade (LGPD): sua selfie é usada apenas nesta busca instantânea e nunca é salva ou exibida para terceiros.
             </div>
           </div>
         </div>

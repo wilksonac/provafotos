@@ -6642,7 +6642,7 @@ function FaceIndexingModal({ data, onClose, onStart }) {
             <span className="text-xl">🤳</span>
             <div>
               <h3 className="font-serif-editorial text-lg leading-tight tracking-wide">
-                {data?.forceReindex ? 'Reindexar em Alta Precisão (1920px)' : 'Indexar Reconhecimento Facial'}
+                {data?.forceReindex ? 'Reindexar via AWS Rekognition' : 'Indexar Rostos (AWS Rekognition)'}
               </h3>
               <p className="text-[10px] text-emerald-200 font-mono tracking-wider truncate max-w-xs">
                 {data.galleryTitle} • {data.totalPhotos} fotos
@@ -6684,7 +6684,7 @@ function FaceIndexingModal({ data, onClose, onStart }) {
               <div className="bg-stone-50 border border-stone-200 rounded-lg p-3 text-xs text-stone-700 space-y-1">
                 <p className="font-semibold text-stone-900">Como funciona:</p>
                 <p className="text-[11px] leading-relaxed text-stone-600">
-                  A análise roda direto no seu computador (custo R$ 0,00) e salva o progresso a cada 25 fotos. Você pode <strong>pausar e retomar</strong> de onde parou a qualquer momento.
+                  As fotos são indexadas via <strong>AWS Rekognition</strong> (alta precisão para crianças, corpo inteiro e grupos) em paralelo, salvando o progresso a cada 24 fotos. Você pode <strong>pausar e retomar</strong> quando quiser.
                 </p>
               </div>
 

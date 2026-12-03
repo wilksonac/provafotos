@@ -314,14 +314,14 @@ const compressImage = (file, highQuality = false) => {
           });
       }
 
-      // Se reconhecimento facial estiver ligado para este item, analisa localmente antes/em paralelo ao upload (0 MB de banda extra)
+      // Se reconhecimento facial estiver ligado para este item, indexa na AWS Rekognition em paralelo ao upload
       let facePromise = Promise.resolve(null);
-      if (item.indexFaces && onSaveFaceDescriptors) {
+      if (item.indexFaces && onSaveFaceDescriptors && eventId) {
         facePromise = import('../lib/faceRecognition')
-          .then((faceMod) => faceMod.extractFaceDescriptors(item.file || fileToUpload, { maxDim: 1920, minConfidence: 0.30, multiCrop: true }))
+          .then((faceMod) => faceMod.indexPhotoFaceAws(eventId, item.id, item.file || fileToUpload, { maxDim: 1600 }))
           .catch((err) => {
-            console.warn(`[FACE] Falha isolada ao analisar ${item.name} (upload continua normal):`, err);
-            return [];
+            console.warn(`[FACE AWS] Falha isolada ao indexar ${item.name} (upload continua normal):`, err);
+            return null;
           });
       }
 
@@ -348,13 +348,13 @@ const compressImage = (file, highQuality = false) => {
         },
         async () => {
           try {
-            const [downloadURL, thumbDownloadURL, faceDescriptors] = await Promise.all([
+            const [downloadURL, thumbDownloadURL, faceResult] = await Promise.all([
               getDownloadURL(uploadTask.snapshot.ref),
               thumbUploadPromise,
               facePromise
             ]);
-            if (item.indexFaces && Array.isArray(faceDescriptors) && onSaveFaceDescriptors) {
-              facePendingMapRef.current[item.id] = faceDescriptors;
+            if (item.indexFaces && faceResult && typeof faceResult.facesCount === 'number' && onSaveFaceDescriptors) {
+              facePendingMapRef.current[item.id] = faceResult.facesCount;
               if (Object.keys(facePendingMapRef.current).length >= 15) {
                 flushFaceDescriptors();
               } else {

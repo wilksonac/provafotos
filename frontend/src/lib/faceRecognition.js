@@ -1,56 +1,16 @@
 /**
- * Módulo Isolado de Reconhecimento Facial (100% no Navegador - Custo R$ 0,00)
- * Usa @vladmandic/face-api carregado sob demanda (dynamic import) para ZERO impacto
- * no carregamento inicial do site.
+ * Módulo de Reconhecimento Facial com AWS Rekognition (via /api/rekognition)
  *
- * Os vetores faciais (128 números por rosto, sem armazenar selfies) são salvos em
- * documentos `faces_0`, `faces_1`, ... dentro da subcoleção já autorizada
- * `eventos/{eventId}/fotos_lotes`.
+ * - Alta precisão (95–99%), inclusive em crianças pequenas, corpo inteiro, cabeça inclinada e grupos.
+ * - Zero peso no bundle do navegador (não baixa modelos de IA no celular do cliente).
+ * - Converte WebP/PNG/JPEG para JPEG em memória (<canvas>) antes de enviar à AWS.
+ * - Guarda no Firestore apenas um resumo leve de quais photoIds já foram indexados (para retomar/pausar),
+ *   na subcoleção já autorizada `eventos/{eventId}/fotos_lotes/aws_faces_meta`.
  */
-import { collection, doc, getDocs, setDoc, updateDoc, deleteDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc } from 'firebase/firestore';
 
-const MODEL_BASE_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model';
-const MAX_FACE_CHUNK_BYTES = 650000; // ~650 KB por lote (limite do Firestore = 1.048.487 bytes)
-
-let faceApiInstance = null;
-let modelsLoadedPromise = null;
-
-async function getFaceApi() {
-  if (!faceApiInstance) {
-    faceApiInstance = await import('@vladmandic/face-api');
-  }
-  return faceApiInstance;
-}
-
-/**
- * Carrega os modelos de IA facial sob demanda (uma única vez por sessão).
- */
-export async function ensureFaceModelsLoaded(onStatus = null) {
-  if (modelsLoadedPromise) {
-    return modelsLoadedPromise;
-  }
-
-  modelsLoadedPromise = (async () => {
-    try {
-      if (onStatus) onStatus('Carregando motor de reconhecimento facial...');
-      const faceapi = await getFaceApi();
-
-      if (onStatus) onStatus('Baixando modelos de IA (~6 MB, apenas na 1ª vez)...');
-      await Promise.all([
-        faceapi.nets.ssdMobilenetv1.loadFromUri(MODEL_BASE_URL),
-        faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_BASE_URL),
-        faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_BASE_URL)
-      ]);
-      if (onStatus) onStatus('Modelos carregados!');
-      return faceapi;
-    } catch (err) {
-      modelsLoadedPromise = null;
-      throw err;
-    }
-  })();
-
-  return modelsLoadedPromise;
-}
+const API_ENDPOINT = '/api/rekognition';
+const AWS_META_DOC_ID = 'aws_faces_meta';
 
 function loadImageElement(src) {
   return new Promise((resolve, reject) => {
@@ -62,77 +22,17 @@ function loadImageElement(src) {
   });
 }
 
-function drawResizedCanvas(img, maxDim = 1920) {
-  const canvas = document.createElement('canvas');
-  let w = img.naturalWidth || img.width;
-  let h = img.naturalHeight || img.height;
-  if (w > h && w > maxDim) {
-    h = Math.round((h * maxDim) / w);
-    w = maxDim;
-  } else if (h >= w && h > maxDim) {
-    w = Math.round((w * maxDim) / h);
-    h = maxDim;
-  }
-  canvas.width = Math.max(1, w);
-  canvas.height = Math.max(1, h);
-  const ctx = canvas.getContext('2d');
-  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-  return canvas;
-}
-
-function drawCropCanvas(sourceCanvas, x, y, w, h) {
-  const crop = document.createElement('canvas');
-  crop.width = Math.max(1, Math.round(w));
-  crop.height = Math.max(1, Math.round(h));
-  const ctx = crop.getContext('2d');
-  ctx.drawImage(sourceCanvas, x, y, w, h, 0, 0, crop.width, crop.height);
-  return crop;
-}
-
-function drawFlippedCanvas(sourceCanvas) {
-  const flipped = document.createElement('canvas');
-  flipped.width = sourceCanvas.width;
-  flipped.height = sourceCanvas.height;
-  const ctx = flipped.getContext('2d');
-  ctx.translate(flipped.width, 0);
-  ctx.scale(-1, 1);
-  ctx.drawImage(sourceCanvas, 0, 0);
-  return flipped;
-}
-
 function releaseCanvas(canvas) {
   if (!canvas) return;
   canvas.width = 0;
   canvas.height = 0;
 }
 
-function computeBoxIoU(a, b) {
-  const x1 = Math.max(a.x, b.x);
-  const y1 = Math.max(a.y, b.y);
-  const x2 = Math.min(a.x + a.width, b.x + b.width);
-  const y2 = Math.min(a.y + a.height, b.y + b.height);
-  const interW = Math.max(0, x2 - x1);
-  const interH = Math.max(0, y2 - y1);
-  const interArea = interW * interH;
-  if (interArea <= 0) return 0;
-  const areaA = Math.max(1, a.width * a.height);
-  const areaB = Math.max(1, b.width * b.height);
-  return interArea / (areaA + areaB - interArea);
-}
-
-function roundDescriptor(float32Array) {
-  return Array.from(float32Array, (v) => Math.round(v * 1000) / 1000);
-}
-
 /**
- * Extrai todos os descritores faciais de um File/Blob ou URL de imagem em Alta Precisão (até 1920px).
- * Usa estratégia Multi-Recorte (quadro inteiro + zoom na região superior onde ficam os rostos em fotos
- * de corpo inteiro e grupos), deduplicando por IoU e priorizando o recorte mais nítido.
- * Retorna array de descritores (cada descritor = array de 128 números).
+ * Converte um File/Blob ou URL de imagem (incluindo WebP do Firebase Storage)
+ * para Data URL JPEG redimensionado, garantindo compatibilidade total com AWS Rekognition.
  */
-export async function extractFaceDescriptors(fileOrUrl, { maxDim = 1920, minConfidence = 0.30, multiCrop = true } = {}) {
-  const faceapi = await ensureFaceModelsLoaded();
-
+export async function imageToJpegDataUrl(fileOrUrl, maxDim = 1600, quality = 0.86) {
   let objectUrl = null;
   let imgSrc = null;
 
@@ -142,100 +42,32 @@ export async function extractFaceDescriptors(fileOrUrl, { maxDim = 1920, minConf
     objectUrl = URL.createObjectURL(fileOrUrl);
     imgSrc = objectUrl;
   } else {
-    return [];
+    throw new Error('Formato de imagem inválido.');
   }
 
-  let baseCanvas = null;
+  let canvas = null;
   try {
     const img = await loadImageElement(imgSrc);
-    baseCanvas = drawResizedCanvas(img, maxDim);
-    const w = baseCanvas.width;
-    const h = baseCanvas.height;
+    let w = img.naturalWidth || img.width;
+    let h = img.naturalHeight || img.height;
 
-    const options = new faceapi.SsdMobilenetv1Options({ minConfidence });
-    const allDetections = [];
-
-    // Passagem 1: quadro inteiro (ideal para retratos, meio corpo e rostos grandes)
-    const fullDetections = await faceapi
-      .detectAllFaces(baseCanvas, options)
-      .withFaceLandmarks()
-      .withFaceDescriptors();
-
-    fullDetections.forEach((d) => {
-      allDetections.push({
-        box: {
-          x: d.detection.box.x,
-          y: d.detection.box.y,
-          width: d.detection.box.width,
-          height: d.detection.box.height
-        },
-        score: d.detection.score,
-        isZoomed: false,
-        descriptor: roundDescriptor(d.descriptor)
-      });
-    });
-
-    // Passagem 2: recortes com zoom na região superior (excelente para fotos de corpo inteiro e grupos)
-    if (multiCrop && Math.max(w, h) >= 700) {
-      const regions = [];
-      if (w >= h) {
-        // Horizontal: dois quadrantes superiores com 16% de sobreposição central
-        const tileW = Math.round(w * 0.58);
-        const tileH = Math.round(h * 0.72);
-        const rightX = Math.max(0, w - tileW);
-        regions.push({ x: 0, y: 0, w: tileW, h: tileH });
-        regions.push({ x: rightX, y: 0, w: tileW, h: tileH });
-      } else {
-        // Vertical (clássica de corpo inteiro): metade superior com zoom
-        regions.push({ x: 0, y: 0, w, h: Math.round(h * 0.58) });
-      }
-
-      for (const reg of regions) {
-        let cropCanvas = null;
-        try {
-          cropCanvas = drawCropCanvas(baseCanvas, reg.x, reg.y, reg.w, reg.h);
-          const cropDetections = await faceapi
-            .detectAllFaces(cropCanvas, options)
-            .withFaceLandmarks()
-            .withFaceDescriptors();
-
-          cropDetections.forEach((d) => {
-            allDetections.push({
-              box: {
-                x: d.detection.box.x + reg.x,
-                y: d.detection.box.y + reg.y,
-                width: d.detection.box.width,
-                height: d.detection.box.height
-              },
-              score: d.detection.score,
-              isZoomed: true,
-              descriptor: roundDescriptor(d.descriptor)
-            });
-          });
-        } finally {
-          releaseCanvas(cropCanvas);
-        }
-      }
+    if (w > h && w > maxDim) {
+      h = Math.round((h * maxDim) / w);
+      w = maxDim;
+    } else if (h >= w && h > maxDim) {
+      w = Math.round((w * maxDim) / h);
+      h = maxDim;
     }
 
-    // Deduplica rostos encontrados em mais de um recorte (IoU >= 0.35), priorizando detecção com zoom/maior confiança
-    allDetections.sort((a, b) => {
-      const scoreA = a.score + (a.isZoomed ? 0.05 : 0);
-      const scoreB = b.score + (b.isZoomed ? 0.05 : 0);
-      return scoreB - scoreA;
-    });
+    canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, w);
+    canvas.height = Math.max(1, h);
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
-    const unique = [];
-    for (const det of allDetections) {
-      const isDuplicate = unique.some((kept) => computeBoxIoU(det.box, kept.box) >= 0.35);
-      if (!isDuplicate) {
-        unique.push(det);
-      }
-    }
-
-    return unique.map((u) => u.descriptor);
+    return canvas.toDataURL('image/jpeg', quality);
   } finally {
-    releaseCanvas(baseCanvas);
+    releaseCanvas(canvas);
     if (objectUrl) {
       URL.revokeObjectURL(objectUrl);
     }
@@ -243,242 +75,242 @@ export async function extractFaceDescriptors(fileOrUrl, { maxDim = 1920, minConf
 }
 
 /**
- * Extrai o descritor do rosto principal de uma selfie enviada pelo cliente (normal + espelhada).
- * Comparar com a versão espelhada melhora o acerto em fotos de corpo inteiro em ângulo.
- * Retorna array de descritores (1 ou 2 vetores) ou null se nenhum rosto for detectado.
+ * Recorta um rosto específico de um Data URL JPEG usando o BoundingBox normalizado (0..1)
+ * retornado pelo AWS Rekognition, com margem generosa (45%) para manter cabelo/queixo.
  */
-export async function extractSelfieDescriptor(file, onStatus = null) {
-  const faceapi = await ensureFaceModelsLoaded(onStatus);
-  if (onStatus) onStatus('Analisando seu rosto...');
-
-  const objectUrl = URL.createObjectURL(file);
+async function cropFaceFromDataUrl(imageDataUrl, box, padding = 0.45) {
   let canvas = null;
-  let flippedCanvas = null;
   try {
-    const img = await loadImageElement(objectUrl);
-    canvas = drawResizedCanvas(img, 1024);
-    const options = new faceapi.SsdMobilenetv1Options({ minConfidence: 0.30 });
+    const img = await loadImageElement(imageDataUrl);
+    const imgW = img.naturalWidth || img.width;
+    const imgH = img.naturalHeight || img.height;
 
-    const detections = await faceapi
-      .detectAllFaces(canvas, options)
-      .withFaceLandmarks()
-      .withFaceDescriptors();
+    const rawX = (box.Left || 0) * imgW;
+    const rawY = (box.Top || 0) * imgH;
+    const rawW = (box.Width || 0) * imgW;
+    const rawH = (box.Height || 0) * imgH;
 
-    if (!detections || detections.length === 0) {
-      return null;
+    const padX = rawW * padding;
+    const padY = rawH * padding;
+
+    const x = Math.max(0, Math.floor(rawX - padX));
+    const y = Math.max(0, Math.floor(rawY - padY));
+    const x2 = Math.min(imgW, Math.ceil(rawX + rawW + padX));
+    const y2 = Math.min(imgH, Math.ceil(rawY + rawH + padY));
+    const cropW = Math.max(1, x2 - x);
+    const cropH = Math.max(1, y2 - y);
+
+    canvas = document.createElement('canvas');
+    const maxCropDim = 512;
+    let outW = cropW;
+    let outH = cropH;
+    if (Math.max(outW, outH) > maxCropDim) {
+      const scale = maxCropDim / Math.max(outW, outH);
+      outW = Math.round(outW * scale);
+      outH = Math.round(outH * scale);
     }
+    canvas.width = Math.max(1, outW);
+    canvas.height = Math.max(1, outH);
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, x, y, cropW, cropH, 0, 0, canvas.width, canvas.height);
 
-    // Se houver mais de um rosto na selfie, pega o maior (mais próximo da câmera)
-    const largest = detections.reduce((best, curr) => {
-      const bestArea = best.detection.box.width * best.detection.box.height;
-      const currArea = curr.detection.box.width * curr.detection.box.height;
-      return currArea > bestArea ? curr : best;
-    });
-
-    const descriptors = [roundDescriptor(largest.descriptor)];
-
-    // Também extrai a versão espelhada horizontalmente para melhorar acerto em fotos viradas/em ângulo
-    try {
-      flippedCanvas = drawFlippedCanvas(canvas);
-      const flippedDetections = await faceapi
-        .detectAllFaces(flippedCanvas, options)
-        .withFaceLandmarks()
-        .withFaceDescriptors();
-      if (flippedDetections && flippedDetections.length > 0) {
-        const largestFlipped = flippedDetections.reduce((best, curr) => {
-          const bestArea = best.detection.box.width * best.detection.box.height;
-          const currArea = curr.detection.box.width * curr.detection.box.height;
-          return currArea > bestArea ? curr : best;
-        });
-        descriptors.push(roundDescriptor(largestFlipped.descriptor));
-      }
-    } catch {
-      // Se falhar no espelho, segue normalmente com o descritor principal
-    }
-
-    return descriptors;
+    return canvas.toDataURL('image/jpeg', 0.9);
   } finally {
     releaseCanvas(canvas);
-    releaseCanvas(flippedCanvas);
-    URL.revokeObjectURL(objectUrl);
   }
 }
 
-/**
- * Distância euclidiana entre dois vetores de 128 dimensões.
- */
-export function euclideanDistance(a, b) {
-  if (!a || !b || a.length !== b.length) return 999;
-  let sum = 0;
-  for (let i = 0; i < a.length; i++) {
-    const diff = a[i] - b[i];
-    sum += diff * diff;
-  }
-  return Math.sqrt(sum);
-}
-
-/**
- * Encontra todos os photoIds que contêm o rosto da selfie, ordenados por maior similaridade.
- * Aceita tanto um único descritor (number[]) quanto uma lista (ex: [normal, espelhado]).
- * threshold padrão = 0.58 (calibrado para fotos reais de corpo inteiro e eventos).
- */
-export function findMatchingPhotoIds(queryDescriptorOrList, faceMap = {}, threshold = 0.58) {
-  if (!queryDescriptorOrList || !faceMap) return [];
-  const queryList = Array.isArray(queryDescriptorOrList[0])
-    ? queryDescriptorOrList
-    : [queryDescriptorOrList];
-  if (queryList.length === 0) return [];
-
-  const matches = [];
-
-  Object.entries(faceMap).forEach(([photoId, descriptors]) => {
-    if (!Array.isArray(descriptors) || descriptors.length === 0) return;
-    let bestDist = Infinity;
-    for (const desc of descriptors) {
-      for (const qDesc of queryList) {
-        const dist = euclideanDistance(qDesc, desc);
-        if (dist < bestDist) bestDist = dist;
-      }
-    }
-    if (bestDist <= threshold) {
-      matches.push({ photoId, distance: bestDist });
-    }
+async function postRekognition(payload) {
+  const res = await fetch(API_ENDPOINT, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
   });
 
-  matches.sort((a, b) => a.distance - b.distance);
-  return matches.map((m) => m.photoId);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data?.message || `Erro AWS Rekognition (HTTP ${res.status})`);
+    err.code = data?.code || 'REKOGNITION_ERROR';
+    err.status = res.status;
+    throw err;
+  }
+  return data;
 }
 
 /**
- * Carrega o índice facial completo de uma galeria (documentos `faces_*` em `fotos_lotes`).
- * Retorna { [photoId]: number[][] }.
+ * Verifica se as credenciais AWS estão configuradas no servidor (Vercel).
  */
-export async function loadEventFaceIndex(db, eventId) {
-  if (!db || !eventId) return {};
-  const snap = await getDocs(collection(db, 'eventos', eventId, 'fotos_lotes'));
-  const faceMap = {};
+export async function checkRekognitionStatus() {
+  return postRekognition({ action: 'status' });
+}
 
-  snap.forEach((docSnap) => {
-    if (!docSnap.id.startsWith('faces_')) return;
-    const data = docSnap.data() || {};
+/**
+ * Garante que a Collection da galeria exista na AWS Rekognition.
+ */
+export async function ensureEventCollection(eventId) {
+  return postRekognition({ action: 'ensureCollection', eventId });
+}
 
-    if (typeof data.payload === 'string' && data.payload.length > 0) {
-      try {
-        const parsed = JSON.parse(data.payload);
-        if (Array.isArray(parsed)) {
-          parsed.forEach((entry) => {
-            const photoId = entry?.p || entry?.photoId;
-            const descriptors = entry?.d || entry?.descriptors;
-            if (photoId) {
-              faceMap[photoId] = Array.isArray(descriptors) ? descriptors : [];
-            }
-          });
-        }
-      } catch (e) {
-        console.warn('Erro ao ler payload facial do lote', docSnap.id, e);
-      }
-      return;
-    }
+/**
+ * Indexa todos os rostos de uma foto (File ou URL) na Collection AWS da galeria.
+ */
+export async function indexPhotoFaceAws(eventId, photoId, fileOrUrl, { maxDim = 1600 } = {}) {
+  const imageBase64 = await imageToJpegDataUrl(fileOrUrl, maxDim, 0.86);
+  const res = await postRekognition({
+    action: 'indexFace',
+    eventId,
+    photoId,
+    imageBase64
+  });
+  return {
+    photoId,
+    facesCount: Number(res?.facesCount || 0)
+  };
+}
 
-    const entries = Array.isArray(data.entries) ? data.entries : [];
-    entries.forEach((entry) => {
-      if (entry && entry.photoId) {
-        faceMap[entry.photoId] = Array.isArray(entry.descriptors) ? entry.descriptors : [];
-      }
+/**
+ * Prepara a foto enviada pelo cliente e detecta quantos rostos existem nela.
+ * - Se houver 0 rostos: retorna { faces: [], fullImageDataUrl }.
+ * - Se houver 1 rosto: retorna { faces: [{ imageDataUrl: fullImageDataUrl }], fullImageDataUrl }.
+ * - Se houver 2+ rostos (ex.: mãe + criança): recorta cada rosto para o cliente escolher em qual clicar!
+ */
+export async function prepareSelfieFacesAws(file, onStatus = null) {
+  if (onStatus) onStatus('Preparando sua foto...');
+  const fullImageDataUrl = await imageToJpegDataUrl(file, 1024, 0.88);
+
+  if (onStatus) onStatus('Detectando rostos na foto...');
+  const detectRes = await postRekognition({
+    action: 'detectFaces',
+    imageBase64: fullImageDataUrl
+  });
+
+  const detected = Array.isArray(detectRes?.faces) ? detectRes.faces : [];
+  if (detected.length === 0) {
+    return { fullImageDataUrl, faces: [] };
+  }
+
+  if (detected.length === 1) {
+    return {
+      fullImageDataUrl,
+      faces: [{ id: 'face_0', imageDataUrl: fullImageDataUrl, box: detected[0].box }]
+    };
+  }
+
+  // 2 ou mais rostos encontrados: gera miniatura recortada de cada rosto para o usuário escolher
+  if (onStatus) onStatus(`Encontramos ${detected.length} rostos — preparando seleção...`);
+  const sorted = [...detected].sort((a, b) => (a.box.Left || 0) - (b.box.Left || 0));
+  const faces = [];
+  for (let i = 0; i < sorted.length; i++) {
+    const cropped = await cropFaceFromDataUrl(fullImageDataUrl, sorted[i].box, 0.45);
+    faces.push({
+      id: `face_${i}`,
+      imageDataUrl: cropped,
+      box: sorted[i].box
     });
-  });
+  }
 
-  return faceMap;
+  return { fullImageDataUrl, faces };
 }
 
 /**
- * Salva o índice facial em lotes (`faces_0`, `faces_1`, ...) dentro de `eventos/{eventId}/fotos_lotes`
- * e atualiza `rostos_indexados_count` e `reconhecimento_facial_ativo` no evento.
- * Serializa como JSON string (`payload`) porque o Firestore não suporta arrays aninhados (number[][])
- * e também reduz drasticamente o tamanho de cada documento.
+ * Busca fotos da galeria na AWS Rekognition usando o Data URL JPEG do rosto escolhido.
+ * threshold: 90 (Precisa) | 80 (Normal - recomendado) | 70 (Abrangente)
+ * Retorna { photoIds: string[], matches: { photoId, similarity }[], noFaceDetected: boolean }.
  */
-export async function saveEventFaceIndex(db, eventId, faceMap = {}) {
-  if (!db || !eventId) return 0;
-
-  const entries = Object.entries(faceMap).map(([photoId, descriptors]) => ({
-    p: photoId,
-    d: Array.isArray(descriptors) ? descriptors : []
-  }));
-
-  // Agrupa dinamicamente por tamanho em bytes (~650 KB) para nunca estourar o limite de 1 MB do Firestore
-  const chunks = [];
-  let currentSlice = [];
-  let currentSize = 2; // "[]"
-
-  for (const entry of entries) {
-    const serialized = JSON.stringify(entry);
-    const entryBytes = serialized.length + 1; // + vírgula
-    if (currentSlice.length > 0 && currentSize + entryBytes > MAX_FACE_CHUNK_BYTES) {
-      chunks.push(currentSlice);
-      currentSlice = [entry];
-      currentSize = 2 + entryBytes;
-    } else {
-      currentSlice.push(entry);
-      currentSize += entryBytes;
-    }
-  }
-  if (currentSlice.length > 0) {
-    chunks.push(currentSlice);
-  }
-
-  const totalChunks = chunks.length;
-  const writePromises = chunks.map((slice, i) =>
-    setDoc(doc(db, 'eventos', eventId, 'fotos_lotes', `faces_${i}`), {
-      type: 'faces',
-      order: i,
-      count: slice.length,
-      payload: JSON.stringify(slice)
-    })
-  );
-  await Promise.all(writePromises);
-
-  // Remove eventuais lotes `faces_*` antigos que sobraram
-  const existingSnap = await getDocs(collection(db, 'eventos', eventId, 'fotos_lotes'));
-  const deletePromises = [];
-  existingSnap.forEach((docSnap) => {
-    if (!docSnap.id.startsWith('faces_')) return;
-    const order = parseInt(docSnap.id.replace('faces_', ''), 10);
-    if (!isNaN(order) && order >= totalChunks) {
-      deletePromises.push(deleteDoc(docSnap.ref));
-    }
-  });
-  if (deletePromises.length > 0) {
-    await Promise.all(deletePromises);
-  }
-
-  const photosWithFacesCount = entries.filter((e) => e.d.length > 0).length;
-  await updateDoc(doc(db, 'eventos', eventId), {
-    rostos_indexados_count: entries.length,
-    rostos_encontrados_fotos: photosWithFacesCount,
-    reconhecimento_facial_ativo: entries.length > 0
+export async function searchEventFacesAws(eventId, faceImageDataUrl, threshold = 80) {
+  const res = await postRekognition({
+    action: 'searchFaces',
+    eventId,
+    imageBase64: faceImageDataUrl,
+    threshold
   });
 
-  return entries.length;
+  const matches = Array.isArray(res?.matches) ? res.matches : [];
+  return {
+    noFaceDetected: Boolean(res?.noFaceDetected),
+    matches,
+    photoIds: matches.map((m) => m.photoId)
+  };
 }
 
 /**
- * Remove todo o índice facial de uma galeria (privacidade / LGPD).
+ * Carrega o mapa leve `{ [photoId]: facesCount }` de fotos já indexadas na AWS para permitir pausar/retomar.
+ */
+export async function loadIndexedFaceMeta(db, eventId) {
+  if (!db || !eventId) return {};
+  try {
+    const snap = await getDoc(doc(db, 'eventos', eventId, 'fotos_lotes', AWS_META_DOC_ID));
+    if (!snap.exists()) return {};
+    const data = snap.data() || {};
+    if (typeof data.payload === 'string' && data.payload.length > 0) {
+      return JSON.parse(data.payload) || {};
+    }
+    return data.counts || {};
+  } catch (err) {
+    console.warn('[FACE AWS] Falha ao ler meta de indexação:', err);
+    return {};
+  }
+}
+
+/**
+ * Salva o mapa leve `{ [photoId]: facesCount }` no Firestore e atualiza os contadores no evento.
+ */
+export async function saveIndexedFaceMeta(db, eventId, countsMap = {}) {
+  if (!db || !eventId) return 0;
+  const entries = Object.entries(countsMap);
+  const indexedCount = entries.length;
+  const photosWithFacesCount = entries.filter(([, count]) => Number(count) > 0).length;
+  const totalFacesCount = entries.reduce((acc, [, count]) => acc + (Number(count) || 0), 0);
+
+  await setDoc(doc(db, 'eventos', eventId, 'fotos_lotes', AWS_META_DOC_ID), {
+    type: 'aws_faces_meta',
+    provider: 'aws',
+    count: indexedCount,
+    totalFaces: totalFacesCount,
+    payload: JSON.stringify(countsMap)
+  });
+
+  await updateDoc(doc(db, 'eventos', eventId), {
+    rostos_indexados_count: indexedCount,
+    rostos_encontrados_fotos: photosWithFacesCount,
+    reconhecimento_facial_ativo: indexedCount > 0,
+    reconhecimento_facial_provider: 'aws'
+  });
+
+  return indexedCount;
+}
+
+/**
+ * Remove completamente a Collection da AWS Rekognition e os metadados no Firestore (LGPD).
  */
 export async function clearEventFaceIndex(db, eventId) {
-  if (!db || !eventId) return;
-  const snap = await getDocs(collection(db, 'eventos', eventId, 'fotos_lotes'));
-  const promises = [];
-  snap.forEach((docSnap) => {
-    if (docSnap.id.startsWith('faces_')) {
-      promises.push(deleteDoc(docSnap.ref));
-    }
-  });
-  if (promises.length > 0) {
-    await Promise.all(promises);
+  if (!eventId) return;
+
+  // 1. Apaga a Collection na AWS Rekognition (ignora se não existir ou se AWS não estiver configurada)
+  try {
+    await postRekognition({ action: 'deleteCollection', eventId });
+  } catch (err) {
+    console.warn('[FACE AWS] Aviso ao remover Collection AWS:', err?.message || err);
   }
-  await updateDoc(doc(db, 'eventos', eventId), {
-    rostos_indexados_count: 0,
-    rostos_encontrados_fotos: 0,
-    reconhecimento_facial_ativo: false
-  });
+
+  // 2. Remove todos os docs `faces_*` antigos e `aws_faces_meta` no Firestore
+  if (db) {
+    const snap = await getDocs(collection(db, 'eventos', eventId, 'fotos_lotes'));
+    const promises = [];
+    snap.forEach((docSnap) => {
+      if (docSnap.id.startsWith('faces_') || docSnap.id === AWS_META_DOC_ID) {
+        promises.push(deleteDoc(docSnap.ref));
+      }
+    });
+    if (promises.length > 0) {
+      await Promise.all(promises);
+    }
+
+    await updateDoc(doc(db, 'eventos', eventId), {
+      rostos_indexados_count: 0,
+      rostos_encontrados_fotos: 0,
+      reconhecimento_facial_ativo: false,
+      reconhecimento_facial_provider: null
+    });
+  }
 }

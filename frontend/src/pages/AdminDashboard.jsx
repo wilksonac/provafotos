@@ -216,6 +216,7 @@ export default function AdminDashboard({
   const [reopenModalData, setReopenModalData] = useState(null);
   const [purgeStorageModalData, setPurgeStorageModalData] = useState(null);
   const [faceIndexModalData, setFaceIndexModalData] = useState(null);
+  const [followUpModalData, setFollowUpModalData] = useState(null);
   const [migratingEventId, setMigratingEventId] = useState(null);
   const [isMergingDuplicates, setIsMergingDuplicates] = useState(false);
   const [adminToast, setAdminToast] = useState(null);
@@ -929,7 +930,7 @@ export default function AdminDashboard({
 
   // Bloquear rolagem do fundo quando qualquer modal estiver aberto
   useEffect(() => {
-    const isAnyModalOpen = isShareModalOpen || photosModalEventId || selectedPhotosModal || previewPhotoModal || showAddCategoryModal || showGalleryCategoryModal || !!reopenModalData || !!purgeStorageModalData || !!faceIndexModalData;
+    const isAnyModalOpen = isShareModalOpen || photosModalEventId || selectedPhotosModal || previewPhotoModal || showAddCategoryModal || showGalleryCategoryModal || !!reopenModalData || !!purgeStorageModalData || !!faceIndexModalData || !!followUpModalData;
     if (isAnyModalOpen) {
       const originalOverflow = document.body.style.overflow;
       document.body.style.overflow = 'hidden';
@@ -937,7 +938,7 @@ export default function AdminDashboard({
         document.body.style.overflow = originalOverflow;
       };
     }
-  }, [isShareModalOpen, photosModalEventId, selectedPhotosModal, previewPhotoModal, showAddCategoryModal, showGalleryCategoryModal, reopenModalData, purgeStorageModalData, faceIndexModalData]);
+  }, [isShareModalOpen, photosModalEventId, selectedPhotosModal, previewPhotoModal, showAddCategoryModal, showGalleryCategoryModal, reopenModalData, purgeStorageModalData, faceIndexModalData, followUpModalData]);
 
   return (
     <div className="w-full max-w-5xl mx-auto p-3 sm:p-6 bg-white border border-stone-200 rounded-xl shadow-sm text-stone-900 font-sans max-w-full">
@@ -1995,11 +1996,19 @@ export default function AdminDashboard({
                                         ? Math.max(0, selectedCountCli - limitCli)
                                         : 0;
                                       const isPaidCli = Boolean(activeSel?.pagamento_extras_confirmado || directSel?.pagamento_extras_confirmado);
-                                      return { status, extrasCountCli, isPaidCli };
+                                      return { status, selectedCountCli, extrasCountCli, isPaidCli };
                                     };
 
                                     const countFinalizados = associatedClients.filter((c) => getClientMeta(c).status === 'finalizada').length;
                                     const countAbertos = associatedClients.filter((c) => getClientMeta(c).status !== 'finalizada').length;
+                                    const countSemFotos = associatedClients.filter((c) => {
+                                      const m = getClientMeta(c);
+                                      return m.status !== 'finalizada' && m.selectedCountCli === 0;
+                                    }).length;
+                                    const countNaoConcluidos = associatedClients.filter((c) => {
+                                      const m = getClientMeta(c);
+                                      return m.status !== 'finalizada' && m.selectedCountCli > 0;
+                                    }).length;
                                     const countPagos = associatedClients.filter((c) => getClientMeta(c).isPaidCli).length;
                                     const countPendentePgto = associatedClients.filter((c) => {
                                       const m = getClientMeta(c);
@@ -2017,43 +2026,87 @@ export default function AdminDashboard({
                                       const m = getClientMeta(c);
                                       if (activeClientFilter === 'finalizada') return m.status === 'finalizada';
                                       if (activeClientFilter === 'aberto') return m.status !== 'finalizada';
+                                      if (activeClientFilter === 'sem_fotos') return m.status !== 'finalizada' && m.selectedCountCli === 0;
+                                      if (activeClientFilter === 'nao_concluido') return m.status !== 'finalizada' && m.selectedCountCli > 0;
                                       if (activeClientFilter === 'pago') return m.isPaidCli;
                                       if (activeClientFilter === 'pendente_pgto') return m.extrasCountCli > 0 && !m.isPaidCli;
                                       return true;
                                     });
 
                                     const filterChips = associatedClients.length > 0 ? (
-                                      <div className="flex items-center gap-1.5 flex-wrap mb-2.5">
-                                        {[
-                                          { id: 'all', label: `Todos (${associatedClients.length})`, activeCls: 'bg-stone-900 text-white border-stone-900' },
-                                          { id: 'finalizada', label: `Finalizados (${countFinalizados})`, activeCls: 'bg-emerald-700 text-white border-emerald-700' },
-                                          { id: 'aberto', label: `Em Aberto (${countAbertos})`, activeCls: 'bg-amber-600 text-white border-amber-600' },
-                                          { id: 'pago', label: `✓ Pagos (${countPagos})`, activeCls: 'bg-teal-700 text-white border-teal-700' },
-                                          ...(countPendentePgto > 0
-                                            ? [{ id: 'pendente_pgto', label: `⏳ Pgto Pendente (${countPendentePgto})`, activeCls: 'bg-orange-700 text-white border-orange-700' }]
-                                            : [])
-                                        ].map((chip) => {
-                                          const isActive = activeClientFilter === chip.id;
-                                          return (
-                                            <button
-                                              key={chip.id}
-                                              type="button"
-                                              onClick={() =>
-                                                setGalleryClientFilter((prev) => ({
-                                                  ...prev,
-                                                  [evento.id]: chip.id
-                                                }))
-                                              }
-                                              className={`px-2 py-0.5 rounded-md text-[8.5px] font-bold uppercase tracking-wider border transition-colors cursor-pointer ${
-                                                isActive
-                                                  ? chip.activeCls
-                                                  : 'bg-white text-stone-600 border-stone-200 hover:border-stone-400 hover:text-stone-900'
-                                              }`}
-                                            >
-                                              {chip.label}
-                                            </button>
-                                          );
-                                        })}
+                                      <div className="flex items-center justify-between gap-2 flex-wrap mb-2.5">
+                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                          {[
+                                            { id: 'all', label: `Todos (${associatedClients.length})`, activeCls: 'bg-stone-900 text-white border-stone-900' },
+                                            { id: 'finalizada', label: `Finalizados (${countFinalizados})`, activeCls: 'bg-emerald-700 text-white border-emerald-700' },
+                                            { id: 'aberto', label: `Em Aberto (${countAbertos})`, activeCls: 'bg-amber-600 text-white border-amber-600' },
+                                            ...(countSemFotos > 0
+                                              ? [{ id: 'sem_fotos', label: `Sem Fotos (${countSemFotos})`, activeCls: 'bg-rose-700 text-white border-rose-700' }]
+                                              : []),
+                                            ...(countNaoConcluidos > 0
+                                              ? [{ id: 'nao_concluido', label: `Não Concluíram (${countNaoConcluidos})`, activeCls: 'bg-amber-700 text-white border-amber-700' }]
+                                              : []),
+                                            { id: 'pago', label: `✓ Pagos (${countPagos})`, activeCls: 'bg-teal-700 text-white border-teal-700' },
+                                            ...(countPendentePgto > 0
+                                              ? [{ id: 'pendente_pgto', label: `⏳ Pgto Pendente (${countPendentePgto})`, activeCls: 'bg-orange-700 text-white border-orange-700' }]
+                                              : [])
+                                          ].map((chip) => {
+                                            const isActive = activeClientFilter === chip.id;
+                                            return (
+                                              <button
+                                                key={chip.id}
+                                                type="button"
+                                                onClick={() =>
+                                                  setGalleryClientFilter((prev) => ({
+                                                    ...prev,
+                                                    [evento.id]: chip.id
+                                                  }))
+                                                }
+                                                className={`px-2 py-0.5 rounded-md text-[8.5px] font-bold uppercase tracking-wider border transition-colors cursor-pointer ${
+                                                  isActive
+                                                    ? chip.activeCls
+                                                    : 'bg-white text-stone-600 border-stone-200 hover:border-stone-400 hover:text-stone-900'
+                                                }`}
+                                              >
+                                                {chip.label}
+                                              </button>
+                                            );
+                                          })}
+                                        </div>
+
+                                        {(countSemFotos > 0 || countNaoConcluidos > 0) && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              const semFotosList = associatedClients
+                                                .filter((c) => {
+                                                  const m = getClientMeta(c);
+                                                  return m.status !== 'finalizada' && m.selectedCountCli === 0;
+                                                })
+                                                .map((c) => ({ ...c, selectedCount: 0, link: getShareLink(evento.token, c.id) }));
+                                              const naoConcluidosList = associatedClients
+                                                .filter((c) => {
+                                                  const m = getClientMeta(c);
+                                                  return m.status !== 'finalizada' && m.selectedCountCli > 0;
+                                                })
+                                                .map((c) => ({ ...c, selectedCount: getClientMeta(c).selectedCountCli, link: getShareLink(evento.token, c.id) }));
+
+                                              setFollowUpModalData({
+                                                eventId: evento.id,
+                                                galleryTitle: evento.titulo,
+                                                hasFaceRecognition: Boolean(evento.reconhecimento_facial_ativo || (evento.rostos_indexados_count || 0) > 0),
+                                                prazo: evento.data || '',
+                                                initialTab: countSemFotos > 0 ? 'sem_fotos' : 'nao_concluido',
+                                                semFotos: semFotosList,
+                                                naoConcluidos: naoConcluidosList
+                                              });
+                                            }}
+                                            className="px-2.5 py-1 rounded-md text-[9px] font-bold uppercase tracking-wider bg-emerald-700 hover:bg-emerald-800 text-white shadow-2xs transition-colors flex items-center gap-1 cursor-pointer"
+                                            title="Enviar mensagem de ajuda/feedback no WhatsApp para clientes que não selecionaram fotos ou não concluíram"
+                                          >
+                                            <span>📣 Follow-up ({countSemFotos + countNaoConcluidos})</span>
+                                          </button>
+                                        )}
                                       </div>
                                     ) : null;
 
@@ -2427,21 +2480,21 @@ export default function AdminDashboard({
                                                           onClick={() => {
                                                             const firstName = (c.nome || 'Cliente').split(' ')[0];
                                                             const link = getShareLink(evento.token, c.id);
-                                                            const prazoStr = evento.data
-                                                              ? `\n📅 Prazo da galeria: *${evento.data.split('-').reverse().join('/')}*`
+                                                            const hasFace = Boolean(evento.reconhecimento_facial_ativo || (evento.rostos_indexados_count || 0) > 0);
+                                                            const faceTip = hasFace
+                                                              ? `\n\n💡 *Dica rápida:* dentro da galeria, clique em *"🤳 Encontrar minhas fotos"* e envie uma selfie (ou foto do rosto) que o sistema separa todas as suas fotos automaticamente em segundos!`
                                                               : '';
-                                                            const statusHint = selecionadasCount > 0
-                                                              ? `Vi que você já escolheu *${selecionadasCount} foto${selecionadasCount > 1 ? 's' : ''}* e falta apenas concluir a seleção.`
-                                                              : `Sua galeria já está disponível aguardando a sua escolha de fotos.`;
-                                                            const reminderMsg = `Olá, ${firstName}! Tudo bem? 😊\n\nPassando rapidinho para lembrar da seleção da galeria *${evento.titulo}*. ${statusHint}${prazoStr}\n\n🔗 Acesse diretamente por aqui:\n${link}\n\nQualquer dúvida estou à disposição!`;
+                                                            const reminderMsg = selecionadasCount > 0
+                                                              ? `Olá, ${firstName}! Tudo bem? 😊\n\nVi que você já selecionou *${selecionadasCount} foto${selecionadasCount > 1 ? 's' : ''}* na galeria *${evento.titulo}*, mas ainda não concluiu a finalização.\n\nTeve alguma dúvida ou posso ajudar em algo? Suas fotos escolhidas já estão salvas lá!\n\n🔗 Acesse diretamente por aqui:\n${link}\n\nQualquer coisa, é só me chamar aqui!`
+                                                              : `Olá, ${firstName}! Tudo bem? 😊\n\nVi que você acessou a galeria *${evento.titulo}*, mas ainda não selecionou nenhuma foto.\n\nTeve alguma dificuldade? Posso ajudar em algo?${faceTip}\n\n🔗 Acesse diretamente por aqui:\n${link}\n\nQualquer coisa, estou à disposição!`;
                                                             const cleanPhone = c.telefone.replace(/\D/g, '');
                                                             const formattedPhone = cleanPhone.length === 10 || cleanPhone.length === 11 ? '55' + cleanPhone : cleanPhone;
                                                             window.open(`https://api.whatsapp.com/send?phone=${formattedPhone}&text=${encodeURIComponent(reminderMsg)}`, '_blank');
                                                           }}
                                                           className="px-2 py-1 bg-amber-50 hover:bg-amber-100 border border-amber-250 text-amber-800 rounded text-[8.5px] font-bold uppercase tracking-wider transition-colors flex items-center gap-1"
-                                                          title={`Enviar lembrete amigável no WhatsApp para ${c.nome} finalizar a seleção`}
+                                                          title={selecionadasCount > 0 ? `Enviar mensagem no WhatsApp para ajudar ${c.nome} a concluir a seleção` : `Enviar mensagem de feedback no WhatsApp perguntando se ${c.nome} teve dificuldade`}
                                                         >
-                                                          <span>⏰ Lembrete</span>
+                                                          <span>{selecionadasCount > 0 ? '⏰ Concluir' : '💬 Feedback / Ajuda'}</span>
                                                         </button>
                                                       )}
                                                     </>
@@ -6568,6 +6621,15 @@ export default function AdminDashboard({
         document.body
       )}
 
+      {/* Modal de Follow-up / Feedback WhatsApp */}
+      {followUpModalData && typeof document !== 'undefined' && createPortal(
+        <FollowUpModal
+          data={followUpModalData}
+          onClose={() => setFollowUpModalData(null)}
+        />,
+        document.body
+      )}
+
       {/* Toast de Feedback Elegante do Painel Admin */}
       {adminToast && typeof document !== 'undefined' && createPortal(
         <div className="fixed bottom-5 right-5 z-[130] animate-fade-in">
@@ -6587,6 +6649,258 @@ export default function AdminDashboard({
         document.body
       )}
 
+    </div>
+  );
+}
+
+function FollowUpModal({ data, onClose }) {
+  const STORAGE_KEY = 'provafotos_followup_sent_v1';
+
+  const getDefaultTemplate = (tab) => {
+    if (tab === 'sem_fotos') {
+      const faceTip = data?.hasFaceRecognition
+        ? `\n\n💡 *Dica rápida:* dentro da galeria, clique em *"🤳 Encontrar minhas fotos"* e envie uma selfie (ou foto do rosto) que o sistema encontra todas as suas fotos automaticamente em segundos!`
+        : '';
+      return `Olá, {nome}! Tudo bem? 😊\n\nVi que você acessou a galeria *{galeria}*, mas ainda não selecionou nenhuma foto.\n\nTeve alguma dificuldade? Posso ajudar em algo?${faceTip}\n\n🔗 Acesse diretamente por aqui:\n{link}\n\nQualquer coisa, estou à disposição!`;
+    }
+    return `Olá, {nome}! Tudo bem? 😊\n\nVi que você já selecionou *{qtd_fotos}* na galeria *{galeria}*, mas ainda não clicou em finalizar.\n\nFicou com alguma dúvida ou posso ajudar em algo para concluir? Suas escolhas já estão salvas lá!\n\n🔗 Acesse diretamente por aqui:\n{link}\n\nQualquer coisa, é só me chamar aqui!`;
+  };
+
+  const [activeTab, setActiveTab] = useState(data?.initialTab || 'sem_fotos');
+  const [templates, setTemplates] = useState(() => ({
+    sem_fotos: getDefaultTemplate('sem_fotos'),
+    nao_concluido: getDefaultTemplate('nao_concluido')
+  }));
+  const [sentMap, setSentMap] = useState(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  if (!data) return null;
+
+  const list = activeTab === 'sem_fotos' ? (data.semFotos || []) : (data.naoConcluidos || []);
+  const currentTemplate = templates[activeTab] || '';
+
+  const compileMessage = (client) => {
+    const firstName = (client.nome || 'Cliente').trim().split(' ')[0];
+    const qtdLabel = `${client.selectedCount} foto${client.selectedCount === 1 ? '' : 's'}`;
+    return currentTemplate
+      .replace(/\{nome\}/g, firstName)
+      .replace(/\{galeria\}/g, data.galleryTitle || '')
+      .replace(/\{qtd_fotos\}/g, qtdLabel)
+      .replace(/\{link\}/g, client.link || '');
+  };
+
+  const markAsSent = (clientId) => {
+    const key = `${data.eventId}_${activeTab}_${clientId}`;
+    setSentMap((prev) => {
+      const next = { ...prev, [key]: new Date().toISOString() };
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignora erro de quota
+      }
+      return next;
+    });
+  };
+
+  const clearSentMarksForTab = () => {
+    const prefix = `${data.eventId}_${activeTab}_`;
+    setSentMap((prev) => {
+      const next = {};
+      Object.entries(prev).forEach(([k, v]) => {
+        if (!k.startsWith(prefix)) next[k] = v;
+      });
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignora erro de quota
+      }
+      return next;
+    });
+  };
+
+  const sentCountInTab = list.filter((c) => Boolean(sentMap[`${data.eventId}_${activeTab}_${c.id}`])).length;
+
+  return (
+    <div
+      className="fixed inset-0 bg-black/75 z-[115] flex items-center justify-center p-3 sm:p-4 animate-fade-in backdrop-blur-xs"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white rounded-xl max-w-2xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl border border-stone-200 animate-reveal"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="bg-emerald-950 text-white p-4 flex items-center justify-between flex-shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="text-xl">📣</span>
+            <div className="min-w-0">
+              <h3 className="font-serif-editorial text-lg leading-tight tracking-wide truncate">
+                Follow-up / Feedback no WhatsApp
+              </h3>
+              <p className="text-[10px] text-emerald-200 font-mono tracking-wider truncate">
+                {data.galleryTitle}
+              </p>
+            </div>
+          </div>
+          <button type="button" onClick={onClose} className="text-emerald-200 hover:text-white text-2xl leading-none px-1">
+            &times;
+          </button>
+        </div>
+
+        {/* Abas dos 2 cenários */}
+        <div className="px-4 pt-3 pb-2 bg-stone-50 border-b border-stone-200 flex items-center gap-2 flex-wrap flex-shrink-0">
+          <button
+            type="button"
+            onClick={() => setActiveTab('sem_fotos')}
+            className={`px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider border transition-colors cursor-pointer ${
+              activeTab === 'sem_fotos'
+                ? 'bg-rose-700 text-white border-rose-700 shadow-2xs'
+                : 'bg-white text-stone-600 border-stone-250 hover:border-stone-400'
+            }`}
+          >
+            Sem Fotos ({(data.semFotos || []).length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('nao_concluido')}
+            className={`px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider border transition-colors cursor-pointer ${
+              activeTab === 'nao_concluido'
+                ? 'bg-amber-700 text-white border-amber-700 shadow-2xs'
+                : 'bg-white text-stone-600 border-stone-250 hover:border-stone-400'
+            }`}
+          >
+            Selecionaram e Não Concluíram ({(data.naoConcluidos || []).length})
+          </button>
+
+          {sentCountInTab > 0 && (
+            <button
+              type="button"
+              onClick={clearSentMarksForTab}
+              className="ml-auto text-[9.5px] font-bold uppercase tracking-wider text-stone-400 hover:text-stone-700 underline cursor-pointer"
+              title="Desmarcar os selos de enviado desta aba"
+            >
+              Limpar marcações ({sentCountInTab})
+            </button>
+          )}
+        </div>
+
+        <div className="p-4 overflow-y-auto space-y-4 flex-1">
+          {/* Mensagem Editável */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-[10px] font-bold uppercase tracking-widest text-stone-600">
+                Mensagem personalizada (pode editar livremente)
+              </label>
+              <button
+                type="button"
+                onClick={() => setTemplates((prev) => ({ ...prev, [activeTab]: getDefaultTemplate(activeTab) }))}
+                className="text-[9.5px] font-bold uppercase tracking-wider text-stone-500 hover:text-stone-900 underline cursor-pointer"
+              >
+                ↺ Restaurar padrão
+              </button>
+            </div>
+            <textarea
+              rows={5}
+              value={currentTemplate}
+              onChange={(e) => setTemplates((prev) => ({ ...prev, [activeTab]: e.target.value }))}
+              className="w-full p-2.5 text-xs bg-stone-50 border border-stone-250 rounded-lg focus:outline-none focus:border-emerald-600 focus:bg-white leading-relaxed text-stone-800"
+            />
+            <p className="text-[10px] text-stone-400">
+              Variáveis automáticas: <code className="bg-stone-100 px-1 rounded text-stone-600">{'{nome}'}</code>{' '}
+              <code className="bg-stone-100 px-1 rounded text-stone-600">{'{galeria}'}</code>{' '}
+              <code className="bg-stone-100 px-1 rounded text-stone-600">{'{qtd_fotos}'}</code>{' '}
+              <code className="bg-stone-100 px-1 rounded text-stone-600">{'{link}'}</code>
+            </p>
+          </div>
+
+          {/* Lista de Clientes do Cenário */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-widest text-stone-500">
+              <span>Clientes neste grupo ({list.length})</span>
+              <span>{sentCountInTab} de {list.length} enviados</span>
+            </div>
+
+            {list.length === 0 ? (
+              <div className="p-6 text-center bg-stone-50 border border-dashed border-stone-250 rounded-xl text-xs text-stone-500">
+                Nenhum cliente pendente neste grupo. 🎉
+              </div>
+            ) : (
+              <div className="divide-y divide-stone-150 border border-stone-200 rounded-xl overflow-hidden bg-white">
+                {list.map((c) => {
+                  const isSent = Boolean(sentMap[`${data.eventId}_${activeTab}_${c.id}`]);
+                  const cleanPhone = (c.telefone || '').replace(/\D/g, '');
+                  const hasPhone = cleanPhone.length >= 10;
+                  return (
+                    <div
+                      key={c.id}
+                      className={`px-3 py-2.5 flex items-center justify-between gap-2 transition-colors ${
+                        isSent ? 'bg-emerald-50/40' : 'bg-white'
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-semibold text-xs text-stone-900 truncate max-w-[200px]">
+                            {c.nome}
+                          </span>
+                          {c.selectedCount > 0 && (
+                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800">
+                              {c.selectedCount} foto{c.selectedCount === 1 ? '' : 's'}
+                            </span>
+                          )}
+                          {isSent && (
+                            <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">
+                              ✓ Enviado
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[10.5px] text-stone-500 truncate">
+                          {c.telefone || 'Sem WhatsApp cadastrado'} {c.email ? `• ${c.email}` : ''}
+                        </p>
+                      </div>
+
+                      {hasPhone ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const msg = compileMessage(c);
+                            const formattedPhone = cleanPhone.length === 10 || cleanPhone.length === 11 ? '55' + cleanPhone : cleanPhone;
+                            window.open(`https://api.whatsapp.com/send?phone=${formattedPhone}&text=${encodeURIComponent(msg)}`, '_blank');
+                            markAsSent(c.id);
+                          }}
+                          className={`px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-colors flex items-center gap-1 flex-shrink-0 cursor-pointer ${
+                            isSent
+                              ? 'bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-50'
+                              : 'bg-emerald-700 hover:bg-emerald-800 text-white shadow-2xs'
+                          }`}
+                        >
+                          <span>{isSent ? '↻ Reenviar' : '💬 Enviar WhatsApp'}</span>
+                        </button>
+                      ) : (
+                        <span className="text-[9.5px] text-stone-400 italic flex-shrink-0">Sem telefone</span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="p-3.5 bg-stone-50 border-t border-stone-200 flex items-center justify-end flex-shrink-0">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-5 py-2 bg-stone-900 hover:bg-stone-800 text-white rounded text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
+          >
+            Fechar
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

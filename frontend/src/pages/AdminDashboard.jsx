@@ -3,6 +3,54 @@ import { createPortal } from 'react-dom';
 const PaymentReport = lazy(() => import('../components/PaymentReport'));
 const ActivityHistory = lazy(() => import('../components/ActivityHistory'));
 
+const WA_MODE_STORAGE_KEY = 'provafotos_wa_mode_v1';
+const WA_NAMED_TAB = 'provafotos_whatsapp_web';
+
+function getSavedWhatsAppMode() {
+  try {
+    return localStorage.getItem(WA_MODE_STORAGE_KEY) || 'web';
+  } catch {
+    return 'web';
+  }
+}
+
+/**
+ * Abre o WhatsApp de forma inteligente sem empilhar abas no Windows/Edge:
+ * - No celular: usa api.whatsapp.com (abre o app nativo).
+ * - No computador em modo 'web' (padrão): usa web.whatsapp.com em uma aba fixa reutilizável ('provafotos_whatsapp_web').
+ * - No computador em modo 'app': usa whatsapp:// (abre direto no App Desktop do Windows sem abrir aba no navegador).
+ */
+function openWhatsAppSmart({ phone = '', text = '', mode = null } = {}) {
+  const cleanPhone = String(phone || '').replace(/\D/g, '');
+  const formattedPhone = cleanPhone.length === 10 || cleanPhone.length === 11 ? `55${cleanPhone}` : cleanPhone;
+  const queryParts = [];
+  if (formattedPhone) queryParts.push(`phone=${formattedPhone}`);
+  if (text) queryParts.push(`text=${encodeURIComponent(text)}`);
+  const queryStr = queryParts.join('&');
+
+  const isMobile = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+  if (isMobile) {
+    window.open(`https://api.whatsapp.com/send?${queryStr}`, '_blank');
+    return;
+  }
+
+  const effectiveMode = mode || getSavedWhatsAppMode();
+  if (effectiveMode === 'app') {
+    const link = document.createElement('a');
+    link.href = `whatsapp://send?${queryStr}`;
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    return;
+  }
+
+  const win = window.open(`https://web.whatsapp.com/send?${queryStr}`, WA_NAMED_TAB);
+  if (win && typeof win.focus === 'function') {
+    try { win.focus(); } catch { /* ignore */ }
+  }
+}
+
 const getEventStatus = (evento) => {
   if (evento.status === 'finalizada') return 'finalizada';
   
@@ -1920,17 +1968,16 @@ export default function AdminDashboard({
                                       >
                                         <span>{copySuccess === evento.token ? '✓ Copiado!' : '📋 Copiar Link'}</span>
                                       </button>
-                                      <a
-                                        href={`https://api.whatsapp.com/send?text=${encodeURIComponent(
-                                          `Olá! Acesse a galeria "${evento.titulo}" para visualizar e escolher suas fotos: ${getShareLink(evento.token)}`
-                                        )}`}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-xs font-bold uppercase tracking-wider transition-all flex items-center justify-center gap-1 flex-shrink-0 shadow-2xs"
-                                        title="Compartilhar link geral no WhatsApp"
+                                      <button
+                                        type="button"
+                                        onClick={() => openWhatsAppSmart({
+                                          text: `Olá! Acesse a galeria "${evento.titulo}" para visualizar e escolher suas fotos: ${getShareLink(evento.token)}`
+                                        })}
+                                        className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-xs font-bold uppercase tracking-wider transition-all flex items-center justify-center gap-1 flex-shrink-0 shadow-2xs cursor-pointer"
+                                        title="Compartilhar link geral no WhatsApp (reutiliza a mesma aba no navegador)"
                                       >
                                         <span>💬 WhatsApp</span>
-                                      </a>
+                                      </button>
                                     </div>
                                   </div>
 
@@ -2463,10 +2510,7 @@ export default function AdminDashboard({
                                                             customMessage: ''
                                                           };
                                                           const msg = getCompiledMessage(evento, c, initialForm, templateMensagem || null);
-                                                          const cleanPhone = c.telefone.replace(/\D/g, '');
-                                                          const formattedPhone = cleanPhone.length === 10 || cleanPhone.length === 11 ? '55' + cleanPhone : cleanPhone;
-                                                          const waUrl = `https://api.whatsapp.com/send?phone=${formattedPhone}&text=${encodeURIComponent(msg)}`;
-                                                          window.open(waUrl, '_blank');
+                                                          openWhatsAppSmart({ phone: c.telefone, text: msg });
                                                         }}
                                                         className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 border border-emerald-250 text-emerald-800 rounded text-[8.5px] font-bold uppercase tracking-wider transition-colors flex items-center gap-1"
                                                         title={`Enviar WhatsApp com link e credenciais para ${c.nome}`}
@@ -2487,9 +2531,7 @@ export default function AdminDashboard({
                                                             const reminderMsg = selecionadasCount > 0
                                                               ? `Olá, ${firstName}! Tudo bem? 😊\n\nVi que você já selecionou *${selecionadasCount} foto${selecionadasCount > 1 ? 's' : ''}* na galeria *${evento.titulo}*, mas ainda não concluiu a finalização.\n\nTeve alguma dúvida ou posso ajudar em algo? Suas fotos escolhidas já estão salvas lá!\n\n🔗 Acesse diretamente por aqui:\n${link}\n\nQualquer coisa, é só me chamar aqui!`
                                                               : `Olá, ${firstName}! Tudo bem? 😊\n\nVi que você acessou a galeria *${evento.titulo}*, mas ainda não selecionou nenhuma foto.\n\nTeve alguma dificuldade? Posso ajudar em algo?${faceTip}\n\n🔗 Acesse diretamente por aqui:\n${link}\n\nQualquer coisa, estou à disposição!`;
-                                                            const cleanPhone = c.telefone.replace(/\D/g, '');
-                                                            const formattedPhone = cleanPhone.length === 10 || cleanPhone.length === 11 ? '55' + cleanPhone : cleanPhone;
-                                                            window.open(`https://api.whatsapp.com/send?phone=${formattedPhone}&text=${encodeURIComponent(reminderMsg)}`, '_blank');
+                                                            openWhatsAppSmart({ phone: c.telefone, text: reminderMsg });
                                                           }}
                                                           className="px-2 py-1 bg-amber-50 hover:bg-amber-100 border border-amber-250 text-amber-800 rounded text-[8.5px] font-bold uppercase tracking-wider transition-colors flex items-center gap-1"
                                                           title={selecionadasCount > 0 ? `Enviar mensagem no WhatsApp para ajudar ${c.nome} a concluir a seleção` : `Enviar mensagem de feedback no WhatsApp perguntando se ${c.nome} teve dificuldade`}
@@ -5766,33 +5808,26 @@ export default function AdminDashboard({
                   {(() => {
                     const client = sharingClient;
                     if (!client || !client.telefone) {
-                      const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(shareForm.customMessage)}`;
                       return (
-                        <a
-                          href={waUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
+                        <button
+                          type="button"
+                          onClick={() => openWhatsAppSmart({ text: shareForm.customMessage })}
                           className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-xs font-bold uppercase tracking-widest shadow transition-colors flex items-center justify-center gap-1.5 text-center cursor-pointer"
                           title="Enviar mensagem via WhatsApp (escolha o contato ou grupo)"
                         >
                           <span>💬 WhatsApp Geral</span>
-                        </a>
+                        </button>
                       );
                     }
                     
-                    const cleanPhone = client.telefone.replace(/\D/g, '');
-                    const formattedPhone = cleanPhone.length === 10 || cleanPhone.length === 11 ? '55' + cleanPhone : cleanPhone;
-                    const waUrl = `https://api.whatsapp.com/send?phone=${formattedPhone}&text=${encodeURIComponent(shareForm.customMessage)}`;
-                    
                     return (
-                      <a
-                        href={waUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                      <button
+                        type="button"
+                        onClick={() => openWhatsAppSmart({ phone: client.telefone, text: shareForm.customMessage })}
                         className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-xs font-bold uppercase tracking-widest shadow transition-colors flex items-center justify-center gap-1.5 text-center cursor-pointer"
                       >
                         <span>💬 Enviar WhatsApp</span>
-                      </a>
+                      </button>
                     );
                   })()}
                 </div>
@@ -6667,6 +6702,15 @@ function FollowUpModal({ data, onClose }) {
   };
 
   const [activeTab, setActiveTab] = useState(data?.initialTab || 'sem_fotos');
+  const [waMode, setWaMode] = useState(() => getSavedWhatsAppMode());
+  const handleToggleWaMode = (nextMode) => {
+    setWaMode(nextMode);
+    try {
+      localStorage.setItem(WA_MODE_STORAGE_KEY, nextMode);
+    } catch {
+      // ignore
+    }
+  };
   const [templates, setTemplates] = useState(() => ({
     sem_fotos: getDefaultTemplate('sem_fotos'),
     nao_concluido: getDefaultTemplate('nao_concluido')
@@ -6868,8 +6912,7 @@ function FollowUpModal({ data, onClose }) {
                           type="button"
                           onClick={() => {
                             const msg = compileMessage(c);
-                            const formattedPhone = cleanPhone.length === 10 || cleanPhone.length === 11 ? '55' + cleanPhone : cleanPhone;
-                            window.open(`https://api.whatsapp.com/send?phone=${formattedPhone}&text=${encodeURIComponent(msg)}`, '_blank');
+                            openWhatsAppSmart({ phone: c.telefone, text: msg, mode: waMode });
                             markAsSent(c.id);
                           }}
                           className={`px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-colors flex items-center gap-1 flex-shrink-0 cursor-pointer ${
@@ -6891,7 +6934,34 @@ function FollowUpModal({ data, onClose }) {
           </div>
         </div>
 
-        <div className="p-3.5 bg-stone-50 border-t border-stone-200 flex items-center justify-end flex-shrink-0">
+        <div className="p-3.5 bg-stone-50 border-t border-stone-200 flex items-center justify-between gap-2 flex-wrap flex-shrink-0">
+          <div className="flex items-center gap-1.5 text-[10px]">
+            <span className="font-bold uppercase tracking-wider text-stone-500">Abrir em:</span>
+            <button
+              type="button"
+              onClick={() => handleToggleWaMode('web')}
+              className={`px-2 py-1 rounded font-bold border transition-colors cursor-pointer ${
+                waMode === 'web'
+                  ? 'bg-stone-900 text-white border-stone-900'
+                  : 'bg-white text-stone-600 border-stone-250 hover:border-stone-400'
+              }`}
+              title="Abre no WhatsApp Web reutilizando sempre a mesma aba do Edge/Chrome"
+            >
+              🌐 Web (aba única)
+            </button>
+            <button
+              type="button"
+              onClick={() => handleToggleWaMode('app')}
+              className={`px-2 py-1 rounded font-bold border transition-colors cursor-pointer ${
+                waMode === 'app'
+                  ? 'bg-stone-900 text-white border-stone-900'
+                  : 'bg-white text-stone-600 border-stone-250 hover:border-stone-400'
+              }`}
+              title="Abre direto no App WhatsApp Desktop do Windows sem abrir aba no navegador"
+            >
+              💻 App Windows
+            </button>
+          </div>
           <button
             type="button"
             onClick={onClose}

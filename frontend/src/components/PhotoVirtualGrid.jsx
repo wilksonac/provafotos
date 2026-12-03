@@ -779,7 +779,10 @@ export default function PhotoVirtualGrid({
   }, [photos, activeScene, faceMatchedIds]);
 
   const containerRef = useRef(null);
-  const [dimensions, setDimensions] = useState({ width: 800, height: 600 });
+  const [dimensions, setDimensions] = useState(() => ({
+    width: typeof window !== 'undefined' ? window.innerWidth : 375,
+    height: typeof window !== 'undefined' ? window.innerHeight : 667
+  }));
   const isMobile = dimensions.width < 640;
 
   useEffect(() => {
@@ -787,8 +790,9 @@ export default function PhotoVirtualGrid({
 
     const handleResize = () => {
       if (containerRef.current) {
+        const measuredWidth = containerRef.current.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 375);
         setDimensions({
-          width: containerRef.current.clientWidth || 800,
+          width: Math.min(measuredWidth, typeof window !== 'undefined' ? window.innerWidth : measuredWidth),
           height: window.innerHeight
         });
       }
@@ -796,9 +800,13 @@ export default function PhotoVirtualGrid({
 
     const observer = new ResizeObserver(() => handleResize());
     observer.observe(containerRef.current);
+    window.addEventListener('resize', handleResize);
     handleResize();
 
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', handleResize);
+    };
   }, []);
 
   const gridLayout = useMemo(() => {
@@ -1026,7 +1034,7 @@ export default function PhotoVirtualGrid({
 
   return (
     <div 
-      className="w-full h-full flex flex-col bg-[#FAF9F6] text-stone-900 font-sans relative select-none"
+      className="w-full max-w-full h-full flex flex-col bg-[#FAF9F6] text-stone-900 font-sans relative select-none overflow-x-hidden"
       style={{ WebkitTouchCallout: 'none', WebkitUserSelect: 'none', userSelect: 'none' }}
       onContextMenu={(e) => {
         if (!isAdmin) {
@@ -1112,7 +1120,7 @@ export default function PhotoVirtualGrid({
             })}
           </div>
 
-          <div className="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-end flex-shrink-0">
+          <div className="flex items-center flex-wrap gap-1.5 sm:gap-2 w-full sm:w-auto justify-between sm:justify-end flex-shrink-0">
             {reconhecimentoFacialAtivo && onLoadFaceIndex && (
               faceMatchedIds !== null ? (
                 <div className="flex items-center gap-1 bg-emerald-50 border border-emerald-300 text-emerald-900 rounded-full pl-2.5 pr-1 py-0.5 text-[10px] font-bold">

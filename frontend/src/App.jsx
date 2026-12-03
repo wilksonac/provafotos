@@ -3148,8 +3148,8 @@ export default function App() {
         </div>
 
         {/* Abas Superiores de Controle */}
-        <div className="flex items-center w-full sm:w-auto flex-shrink-0 justify-center">
-          <div className="flex bg-stone-100 p-0.5 rounded border border-stone-200/50 w-full sm:w-auto justify-between sm:justify-start flex-nowrap gap-0.5">
+        <div className="flex items-center w-full sm:w-auto max-w-full flex-shrink-0 justify-center overflow-x-auto scrollbar-none">
+          <div className="flex bg-stone-100 p-0.5 rounded border border-stone-200/50 w-full sm:w-auto justify-between sm:justify-start flex-nowrap gap-0.5 min-w-0">
             <button
               onClick={() => {
                 setActiveTab('client');
@@ -3159,7 +3159,7 @@ export default function App() {
                 setSelectedWeddingId(null);
                 setSelectedBlogPostId(null);
               }}
-              className={`flex-grow sm:flex-grow-0 text-center px-1.5 sm:px-2.5 py-1.5 sm:py-1 rounded text-[7.5px] sm:text-[9px] font-bold uppercase tracking-widest transition-all ${
+              className={`flex-grow sm:flex-grow-0 text-center px-1 sm:px-2.5 py-1.5 sm:py-1 rounded text-[7.5px] sm:text-[9px] font-bold uppercase tracking-normal sm:tracking-widest whitespace-nowrap transition-all ${
                 activeTab === 'client'
                   ? 'bg-stone-900 text-white shadow-xs'
                   : 'text-stone-400 hover:text-stone-700'
@@ -3176,7 +3176,7 @@ export default function App() {
                 setSelectedWeddingId(null);
                 setSelectedBlogPostId(null);
               }}
-              className={`flex-grow sm:flex-grow-0 text-center px-1.5 sm:px-2.5 py-1.5 sm:py-1 rounded text-[7.5px] sm:text-[9px] font-bold uppercase tracking-widest transition-all ${
+              className={`flex-grow sm:flex-grow-0 text-center px-1 sm:px-2.5 py-1.5 sm:py-1 rounded text-[7.5px] sm:text-[9px] font-bold uppercase tracking-normal sm:tracking-widest whitespace-nowrap transition-all ${
                 activeTab === 'real-weddings'
                   ? 'bg-stone-900 text-white shadow-xs'
                   : 'text-stone-400 hover:text-stone-700'
@@ -3193,7 +3193,7 @@ export default function App() {
                 setSelectedWeddingId(null);
                 setSelectedBlogPostId(null);
               }}
-              className={`flex-grow sm:flex-grow-0 text-center px-1.5 sm:px-2.5 py-1.5 sm:py-1 rounded text-[7.5px] sm:text-[9px] font-bold uppercase tracking-widest transition-all ${
+              className={`flex-grow sm:flex-grow-0 text-center px-1 sm:px-2.5 py-1.5 sm:py-1 rounded text-[7.5px] sm:text-[9px] font-bold uppercase tracking-normal sm:tracking-widest whitespace-nowrap transition-all ${
                 activeTab === 'blog'
                   ? 'bg-stone-900 text-white shadow-xs'
                   : 'text-stone-400 hover:text-stone-700'
@@ -3210,7 +3210,7 @@ export default function App() {
                 setSelectedWeddingId(null);
                 setSelectedBlogPostId(null);
               }}
-              className={`flex-grow sm:flex-grow-0 text-center px-1.5 sm:px-2.5 py-1.5 sm:py-1 rounded text-[7.5px] sm:text-[9px] font-bold uppercase tracking-widest transition-all ${
+              className={`flex-grow sm:flex-grow-0 text-center px-1 sm:px-2.5 py-1.5 sm:py-1 rounded text-[7.5px] sm:text-[9px] font-bold uppercase tracking-normal sm:tracking-widest whitespace-nowrap transition-all ${
                 activeTab === 'fornecedores'
                   ? 'bg-stone-900 text-white shadow-xs'
                   : 'text-stone-400 hover:text-stone-700'
@@ -3222,7 +3222,7 @@ export default function App() {
               onClick={() => {
                 setShowClientLogin(true);
               }}
-              className={`flex-grow sm:flex-grow-0 text-center px-1.5 sm:px-2.5 py-1.5 sm:py-1 rounded text-[7.5px] sm:text-[9px] font-bold uppercase tracking-widest transition-all ${
+              className={`flex-grow sm:flex-grow-0 text-center px-1 sm:px-2.5 py-1.5 sm:py-1 rounded text-[7.5px] sm:text-[9px] font-bold uppercase tracking-normal sm:tracking-widest whitespace-nowrap transition-all ${
                 activeTab === 'magic-client' || showClientLogin
                   ? 'bg-stone-900 text-white shadow-xs'
                   : 'text-stone-400 hover:text-stone-700'
@@ -3237,7 +3237,7 @@ export default function App() {
                 setSelectedWeddingId(null);
                 setSelectedBlogPostId(null);
               }}
-              className={`flex-grow sm:flex-grow-0 text-center px-1.5 sm:px-2.5 py-1.5 sm:py-1 rounded text-[7.5px] sm:text-[9px] font-bold uppercase tracking-widest transition-all ${
+              className={`flex-grow sm:flex-grow-0 text-center px-1 sm:px-2.5 py-1.5 sm:py-1 rounded text-[7.5px] sm:text-[9px] font-bold uppercase tracking-normal sm:tracking-widest whitespace-nowrap transition-all ${
                 activeTab === 'admin' || activeTab === 'uploader'
                   ? 'bg-stone-900 text-white shadow-xs'
                   : 'text-stone-400 hover:text-stone-700'

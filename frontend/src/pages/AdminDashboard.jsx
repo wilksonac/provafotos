@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, lazy, Suspense } from 'react';
 import { createPortal } from 'react-dom';
 const PaymentReport = lazy(() => import('../components/PaymentReport'));
 const ActivityHistory = lazy(() => import('../components/ActivityHistory'));
+const TurmaManagerModal = lazy(() => import('../components/TurmaManagerModal'));
 
 const WA_MODE_STORAGE_KEY = 'provafotos_wa_mode_v1';
 const WA_NAMED_TAB = 'provafotos_whatsapp_web';
@@ -117,6 +118,11 @@ export default function AdminDashboard({
   onMigrateEventToChunks,
   onIndexEventFaces,
   onClearEventFaces,
+  onImportGalleriesIntoTurma,
+  onUploadClientReferenceFace,
+  onUpdateTurmaClientData,
+  onUpdateTurmaGeneralPhotos,
+  onSaveTurmaDistribution,
   onReopenEvento,
   onToggleClientLockedPhotos,
   onAddPortfolioPhoto,
@@ -316,6 +322,8 @@ export default function AdminDashboard({
   const [acessoRestrito, setAcessoRestrito] = useState(false);
   const [permitirAutoCadastro, setPermitirAutoCadastro] = useState(true);
   const [travarFotosFinalizadas, setTravarFotosFinalizadas] = useState(true);
+  const [modoTurma, setModoTurma] = useState(false);
+  const [turmaModalEventId, setTurmaModalEventId] = useState(null);
 
   const [categoriasFotos, setCategoriasFotos] = useState(['Destaques', 'Preparativos', 'Cerimônia', 'Recepção']);
   const [reopenModalData, setReopenModalData] = useState(null);
@@ -339,6 +347,7 @@ export default function AdminDashboard({
   const [photosModalEventId, setPhotosModalEventId] = useState(null);
   const [photosModalFilter, setPhotosModalFilter] = useState('all'); // 'all' | 'selected'
   const [selectedPhotosModal, setSelectedPhotosModal] = useState(null); // { eventId, clientId: string | null }
+  const [selectedPhotosCategoryFilter, setSelectedPhotosCategoryFilter] = useState('all');
   const [previewPhotoModal, setPreviewPhotoModal] = useState(null); // photo object for enlarged preview
   const [expandedEventIds, setExpandedEventIds] = useState(new Set());
   const [expandedClientKeys, setExpandedClientKeys] = useState(new Set());
@@ -821,6 +830,7 @@ export default function AdminDashboard({
         acesso_restrito: acessoRestrito,
         permitir_auto_cadastro: permitirAutoCadastro,
         travar_fotos_finalizadas: travarFotosFinalizadas,
+        modo_turma: modoTurma,
         categorias_fotos: categoriasFotos
       };
       onUpdateEvento(editingEventId, updatedFields);
@@ -846,6 +856,8 @@ export default function AdminDashboard({
         acesso_restrito: acessoRestrito,
         permitir_auto_cadastro: permitirAutoCadastro,
         travar_fotos_finalizadas: travarFotosFinalizadas,
+        modo_turma: modoTurma,
+        ...(modoTurma ? { fotos_gerais_turma: [] } : {}),
         clientes_permitidos: targetClientId ? [targetClientId] : [],
         categorias_fotos: categoriasFotos
       };
@@ -868,6 +880,7 @@ export default function AdminDashboard({
     setAcessoRestrito(false);
     setPermitirAutoCadastro(true);
     setTravarFotosFinalizadas(true);
+    setModoTurma(false);
     setCategoriasFotos(['Destaques', 'Preparativos', 'Cerimônia', 'Recepção']);
     setActiveSubTab('overview');
   };
@@ -899,6 +912,7 @@ export default function AdminDashboard({
     setAcessoRestrito(!!evento.acesso_restrito);
     setPermitirAutoCadastro(evento.permitir_auto_cadastro !== undefined ? !!evento.permitir_auto_cadastro : true);
     setTravarFotosFinalizadas(evento.travar_fotos_finalizadas !== undefined ? !!evento.travar_fotos_finalizadas : true);
+    setModoTurma(!!evento.modo_turma);
     setCategoriasFotos(evento.categorias_fotos || ['Destaques', 'Preparativos', 'Cerimônia', 'Recepção']);
 
     setEditingEventId(evento.id);
@@ -1863,6 +1877,15 @@ export default function AdminDashboard({
                                     </span>
                                   )}
 
+                                  {evento.modo_turma && (
+                                    <span
+                                      className="text-[8px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded border bg-indigo-50 border-indigo-200 text-indigo-800"
+                                      title="Modo Turma / Formatura: cada pai vê apenas as fotos do próprio filho + fotos gerais da turma"
+                                    >
+                                      🎓 Turma (Privado)
+                                    </span>
+                                  )}
+
                                   {(evento.reconhecimento_facial_ativo || (evento.rostos_indexados_count || 0) > 0) && (
                                     <span
                                       className="text-[8px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded border bg-emerald-50 border-emerald-200 text-emerald-800"
@@ -1910,6 +1933,18 @@ export default function AdminDashboard({
                               className="flex items-center gap-2 flex-wrap sm:flex-nowrap self-end md:self-auto w-full md:w-auto justify-end pt-2 md:pt-0 border-t md:border-t-0 border-stone-100"
                               onClick={(e) => e.stopPropagation()}
                             >
+                              {/* Botão Gerenciar Turma (Modo Formatura) */}
+                              {evento.modo_turma && (
+                                <button
+                                  type="button"
+                                  onClick={() => setTurmaModalEventId(evento.id)}
+                                  className="px-2.5 py-1.5 bg-indigo-700 hover:bg-indigo-800 text-white rounded text-[9.5px] font-bold uppercase tracking-wider transition-colors flex items-center gap-1 shadow-xs cursor-pointer"
+                                  title="Gerenciar alunos, fotos de referência, importar galerias existentes e distribuir fotos por reconhecimento facial"
+                                >
+                                  <span>🎓 Gerenciar Turma</span>
+                                </button>
+                              )}
+
                               {/* Botão Ver Fotos Selecionadas */}
                               {totalSelectedCount > 0 ? (
                                 <button
@@ -2373,6 +2408,14 @@ export default function AdminDashboard({
                                                     <span className="text-[9.5px] font-semibold text-stone-500">
                                                       &bull; {selecionadasCount}{!evento.selecao_livre && clientLimit !== null ? `/${clientLimit}` : ''} foto{selecionadasCount === 1 ? '' : 's'}
                                                     </span>
+                                                    {evento.modo_turma && (
+                                                      <span
+                                                        className="text-[7.5px] font-extrabold uppercase px-1.5 py-0.2 rounded border bg-indigo-50 border-indigo-200 text-indigo-700"
+                                                        title="Fotos liberadas exclusivamente para este aluno na galeria da turma"
+                                                      >
+                                                        📸 {(activeSel?.fotos_visiveis || []).length} liberadas
+                                                      </span>
+                                                    )}
                                                     {clientExtrasCount > 0 && (
                                                       <span className={`text-[7.5px] font-extrabold uppercase px-1.5 py-0.2 rounded border ${
                                                         clientExtrasPaid
@@ -3945,6 +3988,22 @@ export default function AdminDashboard({
                 </label>
                 <span className="text-[10px] text-stone-400 pl-10 leading-tight">
                   Ao reabrir a seleção de um cliente finalizado, bloqueia a desmarcação das fotos já escolhidas anteriormente (permitindo apenas adicionar novas).
+                </span>
+              </div>
+
+              <div className="flex flex-col gap-0.5 pt-1 border-t border-stone-200/70">
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={modoTurma}
+                    onChange={(e) => setModoTurma(e.target.checked)}
+                    className="sr-only peer"
+                  />
+                  <div className="w-8 h-4 bg-stone-200 border border-stone-300 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[3px] after:left-[3px] after:bg-stone-400 after:rounded-full after:h-2.5 after:w-2.5 after:transition-all peer-checked:bg-indigo-700 peer-checked:after:bg-white"></div>
+                  <span className="ml-2 text-xs font-bold text-indigo-900 uppercase tracking-widest">🎓 Modo Turma / Formatura (Visão Privada por Aluno)</span>
+                </label>
+                <span className="text-[10px] text-stone-500 pl-10 leading-tight">
+                  Ideal para formaturas e escolas: cada pai vê apenas as fotos do seu filho (+ fotos marcadas como gerais da turma), com carômetro facial, importação segura de galerias antigas e distribuição automática em lote.
                 </span>
               </div>
             </div>
@@ -6253,7 +6312,23 @@ export default function AdminDashboard({
         const filterClientId = selectedPhotosModal.clientId;
         const filterClient = filterClientId ? clientes.find(c => c.id === filterClientId) : null;
 
-        const selectedPhotos = getSelectedPhotosForEvent(modalEvent, filterClientId);
+        const allSelectedForScope = getSelectedPhotosForEvent(modalEvent, filterClientId);
+
+        // Agrupa categorias/eventos presentes nas fotos selecionadas (ex.: Ensaio, Colação, Baile)
+        const categoryCountsMap = new Map();
+        allSelectedForScope.forEach((p) => {
+          const catLabel = (p.cena || '').trim() || 'Sem Categoria';
+          categoryCountsMap.set(catLabel, (categoryCountsMap.get(catLabel) || 0) + 1);
+        });
+        const availableCategories = Array.from(categoryCountsMap.entries());
+        const effectiveCatFilter =
+          selectedPhotosCategoryFilter !== 'all' && categoryCountsMap.has(selectedPhotosCategoryFilter)
+            ? selectedPhotosCategoryFilter
+            : 'all';
+
+        const selectedPhotos = effectiveCatFilter === 'all'
+          ? allSelectedForScope
+          : allSelectedForScope.filter((p) => ((p.cena || '').trim() || 'Sem Categoria') === effectiveCatFilter);
 
         // Clientes que têm seleções nesta galeria (para as abas de filtro)
         const clientsWithSelections = (modalEvent.clientes_permitidos || [])
@@ -6458,6 +6533,40 @@ export default function AdminDashboard({
                 </div>
               )}
 
+              {/* Filtro por Pasta / Evento (ex.: Ensaio, Colação, Baile) */}
+              {availableCategories.length > 0 && (availableCategories.length > 1 || availableCategories[0][0] !== 'Sem Categoria') && (
+                <div className="px-6 py-2 bg-indigo-50/50 border-b border-indigo-100 flex items-center gap-1.5 overflow-x-auto">
+                  <span className="text-[9px] font-bold uppercase tracking-wider text-indigo-800 whitespace-nowrap mr-1">
+                    📁 Evento / Pasta:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPhotosCategoryFilter('all')}
+                    className={`px-2.5 py-1 rounded text-[9px] font-bold uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer ${
+                      effectiveCatFilter === 'all'
+                        ? 'bg-indigo-700 text-white shadow-2xs'
+                        : 'bg-white text-indigo-800 hover:bg-indigo-100 border border-indigo-200'
+                    }`}
+                  >
+                    Todos ({allSelectedForScope.length})
+                  </button>
+                  {availableCategories.map(([catName, catCount]) => (
+                    <button
+                      key={catName}
+                      type="button"
+                      onClick={() => setSelectedPhotosCategoryFilter(catName)}
+                      className={`px-2.5 py-1 rounded text-[9px] font-bold uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer ${
+                        effectiveCatFilter === catName
+                          ? 'bg-indigo-700 text-white shadow-2xs'
+                          : 'bg-white text-indigo-800 hover:bg-indigo-100 border border-indigo-200'
+                      }`}
+                    >
+                      {catName} ({catCount})
+                    </button>
+                  ))}
+                </div>
+              )}
+
               {/* Photos Grid */}
               <div className="flex-grow p-6 overflow-y-auto min-h-[300px]">
                 {selectedPhotos.length === 0 ? (
@@ -6517,8 +6626,8 @@ export default function AdminDashboard({
                               </div>
                             )}
                             {photo.cena && (
-                              <span className="text-[7.5px] font-bold uppercase tracking-wider text-stone-500 bg-stone-100 px-1 py-0.2 rounded">
-                                {photo.cena}
+                              <span className="text-[7.5px] font-extrabold uppercase tracking-wider text-indigo-800 bg-indigo-50 border border-indigo-200 px-1.5 py-0.2 rounded">
+                                📁 {photo.cena}
                               </span>
                             )}
                           </div>
@@ -6765,6 +6874,30 @@ export default function AdminDashboard({
       )}
 
       {/* Modal de Reabertura com Opção de Travar Fotos */}
+      {turmaModalEventId && (() => {
+        const targetTurmaEvento = eventos.find((e) => e.id === turmaModalEventId);
+        if (!targetTurmaEvento) return null;
+        return (
+          <Suspense fallback={null}>
+            <TurmaManagerModal
+              evento={targetTurmaEvento}
+              allEventos={eventos}
+              clientes={clientes}
+              onClose={() => setTurmaModalEventId(null)}
+              onImportGalleriesIntoTurma={onImportGalleriesIntoTurma}
+              onUploadClientReferenceFace={onUploadClientReferenceFace}
+              onUpdateTurmaClientData={onUpdateTurmaClientData}
+              onUpdateTurmaGeneralPhotos={onUpdateTurmaGeneralPhotos}
+              onSaveTurmaDistribution={onSaveTurmaDistribution}
+              onUpdateClientSelectionLimit={onUpdateClientSelectionLimit}
+              onAssociateClientToEvent={onAssociateClientToEvent}
+              onIndexEventFaces={onIndexEventFaces}
+              showToast={showAdminToast}
+            />
+          </Suspense>
+        );
+      })()}
+
       {reopenModalData && typeof document !== 'undefined' && createPortal(
         <ReopenSelectionModal
           data={reopenModalData}

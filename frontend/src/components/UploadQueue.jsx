@@ -429,45 +429,52 @@ const compressImage = (file, highQuality = false) => {
 
     setIsCheckingDuplicates(true);
     try {
-      const existingNames = new Set(
-        (existingPhotos || []).map((p) => normalizePhotoName(p?.name)).filter(Boolean)
-      );
       const existingHashes = new Set(
         (existingPhotos || []).map((p) => p?.hash).filter(Boolean)
+      );
+      // Para fotos antigas que ainda não possuem hash salvo, só considera duplicada por nome dentro da mesma categoria
+      const existingLegacyNameByCategory = new Set(
+        (existingPhotos || [])
+          .filter((p) => !p?.hash && normalizePhotoName(p?.name))
+          .map((p) => `${(p?.cena || '').trim().toLowerCase()}::${normalizePhotoName(p?.name)}`)
       );
 
       const currentActiveQueue = (queueRef.current || []).filter(
         (item) => item.status !== 'failed' && item.status !== 'duplicate'
       );
-      const queuedNames = new Set(
-        currentActiveQueue.map((item) => normalizePhotoName(item.name)).filter(Boolean)
-      );
       const queuedHashes = new Set(
         currentActiveQueue.map((item) => item.hash).filter(Boolean)
       );
+      const queuedLegacyNameByCategory = new Set(
+        currentActiveQueue
+          .filter((item) => !item.hash && normalizePhotoName(item.name))
+          .map((item) => `${(item.categoria || '').trim().toLowerCase()}::${normalizePhotoName(item.name)}`)
+      );
 
-      const batchNames = new Set();
       const batchHashes = new Set();
+      const batchLegacyNameByCategory = new Set();
       const newItems = [];
+      const normalizedBatchCat = (batchCategory || '').trim().toLowerCase();
 
       for (const file of files) {
         const normalizedName = normalizePhotoName(file.name);
         const fileHash = await computeFileHash(file);
+        const catNameKey = normalizedName ? `${normalizedBatchCat}::${normalizedName}` : '';
 
         let duplicateReason = null;
         if (fileHash && existingHashes.has(fileHash)) {
           duplicateReason = 'Arquivo idêntico já existe na galeria';
-        } else if (normalizedName && existingNames.has(normalizedName)) {
-          duplicateReason = 'Já existe na galeria (mesmo nome)';
         } else if (fileHash && (queuedHashes.has(fileHash) || batchHashes.has(fileHash))) {
           duplicateReason = 'Arquivo idêntico já está na fila';
-        } else if (normalizedName && (queuedNames.has(normalizedName) || batchNames.has(normalizedName))) {
+        } else if (catNameKey && existingLegacyNameByCategory.has(catNameKey)) {
+          duplicateReason = 'Já existe nesta categoria (mesmo nome)';
+        } else if (!fileHash && catNameKey && (queuedLegacyNameByCategory.has(catNameKey) || batchLegacyNameByCategory.has(catNameKey))) {
           duplicateReason = 'Já está na fila de upload';
         }
 
         if (!duplicateReason) {
-          if (normalizedName) batchNames.add(normalizedName);
           if (fileHash) batchHashes.add(fileHash);
+          else if (catNameKey) batchLegacyNameByCategory.add(catNameKey);
         }
 
         newItems.push({

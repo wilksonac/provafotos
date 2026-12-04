@@ -930,6 +930,10 @@ export default function App() {
           .filter(Boolean)
           .sort()
           .pop() || null;
+        const mergedVisiveis = Array.from(
+          new Set(selectionsToMerge.flatMap((s) => s.fotos_visiveis || []))
+        );
+        const firstRefFace = selectionsToMerge.map((s) => s.foto_referencia_url).find(Boolean) || null;
         const firstPixTx = selectionsToMerge.map((s) => s.transacao_pix).find(Boolean) || null;
         const firstDateFin = selectionsToMerge.map((s) => s.data_finalizacao).find(Boolean) || null;
         const customLimit = selectionsToMerge
@@ -944,6 +948,8 @@ export default function App() {
           fotos_travadas: mergedTravadas,
           ...(mergedTalvez.length > 0 ? { fotos_talvez: mergedTalvez } : {}),
           ...(Object.keys(mergedComments).length > 0 ? { comentarios_fotos: mergedComments } : {}),
+          ...(mergedVisiveis.length > 0 ? { fotos_visiveis: mergedVisiveis } : {}),
+          ...(firstRefFace ? { foto_referencia_url: firstRefFace } : {}),
           status: anyFinalized ? 'finalizada' : (mergedFotos.length > 0 ? 'em_progresso' : 'em_progresso'),
           data_finalizacao: firstDateFin,
           ...(anyPaid ? { pagamento_extras_confirmado: true } : {}),
@@ -1080,9 +1086,20 @@ export default function App() {
 
     if (!uploadedFileData.forceDuplicate) {
       const normalizedNewName = (uploadedFileData.name || '').trim().toLowerCase();
+      const normalizedNewCat = (uploadedFileData.cena || '').trim().toLowerCase();
       const isAlreadyInGallery = (targetEvent.fotos || []).some((p) => {
-        if (uploadedFileData.hash && p.hash && p.hash === uploadedFileData.hash) return true;
-        if (normalizedNewName && (p.name || '').trim().toLowerCase() === normalizedNewName) return true;
+        // Se ambas têm hash SHA-256, decide exclusivamente pelo conteúdo real do arquivo (permite fotos diferentes de outros dias com mesmo nome!)
+        if (uploadedFileData.hash && p.hash) {
+          return p.hash === uploadedFileData.hash;
+        }
+        // Fallback apenas para fotos antigas sem hash: só bloqueia se for mesmo nome NA MESMA categoria
+        if (
+          normalizedNewName &&
+          (p.name || '').trim().toLowerCase() === normalizedNewName &&
+          (p.cena || '').trim().toLowerCase() === normalizedNewCat
+        ) {
+          return true;
+        }
         return false;
       });
       if (isAlreadyInGallery) {
@@ -1947,6 +1964,321 @@ export default function App() {
         [`selecoes_clientes.${clientId}.ultimo_download_em`]: nowIso
       }).catch((err) => console.warn("[FIREBASE] Aviso ao registrar download do cliente:", err));
     }
+  };
+
+  // ================= MODO TURMA / FORMATURA (FASE 2) =================
+
+  // Sobe a foto de referência recortada do rosto do aluno para o Firebase Storage (JPEG leve) e salva a URL no aluno
+  const handleUploadClientReferenceFace = async (eventId, clientId, imageDataUrl) => {
+    if (!eventId || !clientId || !imageDataUrl) return null;
+    let finalUrl = imageDataUrl;
+
+    if (storage && typeof imageDataUrl === 'string' && imageDataUrl.startsWith('data:')) {
+      const resp = await fetch(imageDataUrl);
+      const blob = await resp.blob();
+      const refPath = `referencias_turma/${eventId}/${clientId}_${Date.now()}.jpg`;
+      const storageRef = ref(storage, refPath);
+      await new Promise((resolve, reject) => {
+        const uploadTask = uploadBytesResumable(storageRef, blob, { contentType: 'image/jpeg' });
+        uploadTask.on('state_changed', null, reject, resolve);
+      });
+      finalUrl = await getDownloadURL(storageRef);
+    }
+
+    await handleUpdateTurmaClientData(eventId, clientId, { foto_referencia_url: finalUrl });
+    return finalUrl;
+  };
+
+  // Atualiza dados de turma de um aluno específico (foto_referencia_url, fotos_visiveis, etc.)
+  const handleUpdateTurmaClientData = async (eventId, clientId, patch = {}) => {
+    if (!eventId || !clientId) return;
+    setEventos((prev) =>
+      prev.map((evt) => {
+        if (evt.id !== eventId) return evt;
+        const sc = { ...(evt.selecoes_clientes || {}) };
+        sc[clientId] = { ...(sc[clientId] || {}), ...patch };
+        return { ...evt, selecoes_clientes: sc };
+      })
+    );
+    if (magicEvent && magicEvent.id === eventId) {
+      setMagicEvent((prev) => {
+        if (!prev) return null;
+        const sc = { ...(prev.selecoes_clientes || {}) };
+        sc[clientId] = { ...(sc[clientId] || {}), ...patch };
+        return { ...prev, selecoes_clientes: sc };
+      });
+    }
+    if (db) {
+      const updatePayload = {};
+      Object.entries(patch).forEach(([k, v]) => {
+        updatePayload[`selecoes_clientes.${clientId}.${k}`] = v;
+      });
+      await updateDoc(doc(db, 'eventos', eventId), updatePayload);
+    }
+  };
+
+  // Atualiza a lista de fotos gerais da turma (visíveis para todos os alunos da turma)
+  const handleUpdateTurmaGeneralPhotos = async (eventId, generalPhotoIds = []) => {
+    if (!eventId) return;
+    const uniqueIds = Array.from(new Set(generalPhotoIds));
+    setEventos((prev) =>
+      prev.map((evt) => (evt.id === eventId ? { ...evt, fotos_gerais_turma: uniqueIds } : evt))
+    );
+    if (magicEvent && magicEvent.id === eventId) {
+      setMagicEvent((prev) => (prev ? { ...prev, fotos_gerais_turma: uniqueIds } : null));
+    }
+    if (db) {
+      await updateDoc(doc(db, 'eventos', eventId), { fotos_gerais_turma: uniqueIds });
+    }
+  };
+
+  // Salva em lote a distribuição de fotos por aluno (usado após reconhecimento facial em lote ou conferência manual)
+  const handleSaveTurmaDistribution = async (eventId, clientPhotoIdsMap = {}, generalPhotoIds = null) => {
+    if (!eventId) return;
+    const updatePayload = {};
+    Object.entries(clientPhotoIdsMap).forEach(([cid, ids]) => {
+      updatePayload[`selecoes_clientes.${cid}.fotos_visiveis`] = Array.from(new Set(ids || []));
+    });
+    if (Array.isArray(generalPhotoIds)) {
+      updatePayload.fotos_gerais_turma = Array.from(new Set(generalPhotoIds));
+    }
+
+    setEventos((prev) =>
+      prev.map((evt) => {
+        if (evt.id !== eventId) return evt;
+        const sc = { ...(evt.selecoes_clientes || {}) };
+        Object.entries(clientPhotoIdsMap).forEach(([cid, ids]) => {
+          sc[cid] = { ...(sc[cid] || {}), fotos_visiveis: Array.from(new Set(ids || [])) };
+        });
+        return {
+          ...evt,
+          selecoes_clientes: sc,
+          ...(Array.isArray(generalPhotoIds) ? { fotos_gerais_turma: Array.from(new Set(generalPhotoIds)) } : {})
+        };
+      })
+    );
+
+    if (db && Object.keys(updatePayload).length > 0) {
+      await updateDoc(doc(db, 'eventos', eventId), updatePayload);
+    }
+  };
+
+  // Importa/Agrega galerias individuais existentes para dentro da Galeria da Turma SEM apagar nem modificar as galerias originais (backup intacto)
+  const handleImportGalleriesIntoTurma = async (targetEventId, sourceEventIds = [], targetCategory = '') => {
+    const targetEvent = eventos.find((e) => e.id === targetEventId);
+    if (!targetEvent || !Array.isArray(sourceEventIds) || sourceEventIds.length === 0) {
+      return { importedGalleries: 0, importedPhotos: 0, importedClients: 0, preservedSelections: 0 };
+    }
+
+    // 1. Carrega todas as fotos atuais da galeria da turma (suportando fotos_em_lotes)
+    let existingTargetPhotos = [];
+    if (db && targetEvent.fotos_em_lotes) {
+      existingTargetPhotos = await loadEventChunkedPhotos(db, targetEventId);
+    } else {
+      existingTargetPhotos = (targetEvent.fotos || []).map((p, idx) => normalizePhotoItem(p, idx));
+    }
+
+    const photoMapById = new Map();
+    const photoMapByUrl = new Map();
+    existingTargetPhotos.forEach((p) => {
+      photoMapById.set(p.id, p);
+      if (p.url_storage) photoMapByUrl.set(p.url_storage, p);
+    });
+
+    const mergedPhotos = [...existingTargetPhotos];
+    const nextPermitted = new Set(targetEvent.clientes_permitidos || []);
+    if (targetEvent.id_cliente) nextPermitted.add(targetEvent.id_cliente);
+
+    const nextSelections = {};
+    Object.entries(targetEvent.selecoes_clientes || {}).forEach(([cid, sel]) => {
+      nextSelections[cid] = { ...sel };
+    });
+
+    const nextCategories = new Set(targetEvent.categorias_fotos || []);
+    const cleanCat = String(targetCategory || '').trim();
+    if (cleanCat) nextCategories.add(cleanCat);
+
+    let importedGalleries = 0;
+    let importedPhotos = 0;
+    let importedClients = 0;
+    let preservedSelections = 0;
+
+    for (const srcId of sourceEventIds) {
+      if (!srcId || srcId === targetEventId) continue;
+      const srcEvt = eventos.find((e) => e.id === srcId);
+      if (!srcEvt) continue;
+
+      // Leitura SOMENTE (nunca altera nem apaga srcEvt!)
+      let srcPhotos = [];
+      if (db && srcEvt.fotos_em_lotes) {
+        srcPhotos = await loadEventChunkedPhotos(db, srcId);
+      } else {
+        srcPhotos = (srcEvt.fotos || []).map((p, idx) => normalizePhotoItem(p, idx));
+      }
+
+      const importedPhotoIdsForSource = [];
+      const idRemap = new Map(); // Mapeia oldId -> finalId caso haja colisão de ID ou deduplicação por URL
+
+      srcPhotos.forEach((p, idx) => {
+        const norm = normalizePhotoItem(p, idx);
+        const existingById = photoMapById.get(norm.id);
+        const existingByUrl = norm.url_storage ? photoMapByUrl.get(norm.url_storage) : null;
+
+        // Só considera o mesmo ID como duplicata se for realmente a mesma foto (mesma URL)
+        const samePhotoById = existingById && (!norm.url_storage || existingById.url_storage === norm.url_storage);
+        const already = samePhotoById ? existingById : existingByUrl;
+
+        if (already) {
+          idRemap.set(norm.id, already.id);
+          importedPhotoIdsForSource.push(already.id);
+        } else {
+          // Se o ID já existia com OUTRA URL (ex.: photo_0 em duas galerias diferentes), gera ID único e remapeia seleções
+          const finalId = existingById ? `${srcId}_${norm.id}` : norm.id;
+          idRemap.set(norm.id, finalId);
+
+          const importedPhotoObj = {
+            id: finalId,
+            url_storage: norm.url_storage,
+            url_thumb: norm.url_thumb || '',
+            name: norm.name,
+            size: norm.size || 150 * 1024,
+            ...(norm.hash ? { hash: norm.hash } : {}),
+            selecionada: false,
+            destaque: !!norm.destaque,
+            cena: cleanCat || norm.cena || ''
+          };
+          if (importedPhotoObj.cena) nextCategories.add(importedPhotoObj.cena);
+          mergedPhotos.push(importedPhotoObj);
+          photoMapById.set(importedPhotoObj.id, importedPhotoObj);
+          if (importedPhotoObj.url_storage) photoMapByUrl.set(importedPhotoObj.url_storage, importedPhotoObj);
+          importedPhotoIdsForSource.push(importedPhotoObj.id);
+          importedPhotos += 1;
+        }
+      });
+
+      const remapId = (pid) => idRemap.get(pid) || pid;
+
+      // Identifica todos os clientes vinculados à galeria de origem
+      const srcClientIds = new Set(srcEvt.clientes_permitidos || []);
+      if (srcEvt.id_cliente) srcClientIds.add(srcEvt.id_cliente);
+      if (srcEvt.selecoes_clientes) {
+        Object.keys(srcEvt.selecoes_clientes).forEach((cid) => srcClientIds.add(cid));
+      }
+
+      srcClientIds.forEach((cid) => {
+        if (!cid) return;
+        const wasAlreadyInTurma = nextPermitted.has(cid);
+        nextPermitted.add(cid);
+        if (!wasAlreadyInTurma) importedClients += 1;
+
+        const srcSel = (srcEvt.selecoes_clientes && srcEvt.selecoes_clientes[cid]) || {};
+        const prevSel = nextSelections[cid] || {};
+
+        const remappedSrcSelected = (srcSel.fotos_selecionadas || []).map(remapId);
+        const remappedSrcLocked = (srcSel.fotos_travadas || []).map(remapId);
+        const remappedSrcMaybe = (srcSel.fotos_talvez || []).map(remapId);
+        const remappedSrcComments = {};
+        Object.entries(srcSel.comentarios_fotos || {}).forEach(([pid, comment]) => {
+          remappedSrcComments[remapId(pid)] = comment;
+        });
+
+        const mergedSelected = Array.from(
+          new Set([...(prevSel.fotos_selecionadas || []), ...remappedSrcSelected])
+        );
+        const mergedLocked = Array.from(
+          new Set([...(prevSel.fotos_travadas || []), ...remappedSrcLocked])
+        );
+        const mergedMaybe = Array.from(
+          new Set([...(prevSel.fotos_talvez || []), ...remappedSrcMaybe])
+        );
+        const mergedComments = {
+          ...remappedSrcComments,
+          ...(prevSel.comentarios_fotos || {})
+        };
+        const mergedVisible = Array.from(
+          new Set([...(prevSel.fotos_visiveis || []), ...importedPhotoIdsForSource, ...mergedSelected])
+        );
+
+        const effectiveLimit =
+          prevSel.limite_fotos !== undefined && prevSel.limite_fotos !== null
+            ? prevSel.limite_fotos
+            : (srcSel.limite_fotos !== undefined && srcSel.limite_fotos !== null
+                ? srcSel.limite_fotos
+                : (srcEvt.limite_fotos !== undefined && srcEvt.limite_fotos !== null ? srcEvt.limite_fotos : undefined));
+
+        const effectiveExtras =
+          prevSel.permitir_extras !== undefined && prevSel.permitir_extras !== null
+            ? prevSel.permitir_extras
+            : (srcSel.permitir_extras !== undefined && srcSel.permitir_extras !== null
+                ? srcSel.permitir_extras
+                : (srcEvt.permitir_extras !== undefined ? srcEvt.permitir_extras : undefined));
+
+        const isFinalized = prevSel.status === 'finalizada' || srcSel.status === 'finalizada';
+        const hasPaid = Boolean(prevSel.pagamento_extras_confirmado || srcSel.pagamento_extras_confirmado);
+        const hasDownloaded = Boolean(prevSel.download_realizado || srcSel.download_realizado);
+
+        preservedSelections += (srcSel.fotos_selecionadas || []).length;
+
+        nextSelections[cid] = {
+          ...prevSel,
+          fotos_selecionadas: mergedSelected,
+          fotos_travadas: mergedLocked,
+          ...(mergedMaybe.length > 0 ? { fotos_talvez: mergedMaybe } : {}),
+          ...(Object.keys(mergedComments).length > 0 ? { comentarios_fotos: mergedComments } : {}),
+          fotos_visiveis: mergedVisible,
+          status: isFinalized ? 'finalizada' : (mergedSelected.length > 0 ? 'em_progresso' : (prevSel.status || srcSel.status || 'em_progresso')),
+          ...(prevSel.data_finalizacao || srcSel.data_finalizacao ? { data_finalizacao: prevSel.data_finalizacao || srcSel.data_finalizacao } : {}),
+          ...(effectiveLimit !== undefined ? { limite_fotos: effectiveLimit } : {}),
+          ...(effectiveExtras !== undefined ? { permitir_extras: effectiveExtras } : {}),
+          ...(hasPaid ? { pagamento_extras_confirmado: true } : {}),
+          ...(prevSel.transacao_pix || srcSel.transacao_pix ? { transacao_pix: prevSel.transacao_pix || srcSel.transacao_pix } : {}),
+          ...(hasDownloaded ? {
+            download_realizado: true,
+            download_vezes: Math.max(Number(prevSel.download_vezes || 0), Number(srcSel.download_vezes || 0), 1),
+            download_fotos_count: Math.max(Number(prevSel.download_fotos_count || 0), Number(srcSel.download_fotos_count || 0)),
+            ...(prevSel.ultimo_download_em || srcSel.ultimo_download_em ? { ultimo_download_em: prevSel.ultimo_download_em || srcSel.ultimo_download_em } : {})
+          } : {})
+        };
+      });
+
+      importedGalleries += 1;
+    }
+
+    const finalPermittedArr = Array.from(nextPermitted);
+    const finalCategoriesArr = Array.from(nextCategories);
+
+    if (db) {
+      const totalChunks = await saveEventChunkedPhotos(db, targetEventId, mergedPhotos);
+      await updateDoc(doc(db, 'eventos', targetEventId), {
+        fotos: [],
+        fotos_em_lotes: true,
+        fotos_count: mergedPhotos.length,
+        fotos_lotes_count: totalChunks,
+        modo_turma: true,
+        clientes_permitidos: finalPermittedArr,
+        selecoes_clientes: nextSelections,
+        categorias_fotos: finalCategoriesArr
+      });
+    }
+
+    setEventos((prev) =>
+      prev.map((evt) =>
+        evt.id === targetEventId
+          ? {
+              ...evt,
+              fotos: mergedPhotos,
+              fotos_em_lotes: true,
+              fotos_count: mergedPhotos.length,
+              modo_turma: true,
+              clientes_permitidos: finalPermittedArr,
+              selecoes_clientes: nextSelections,
+              categorias_fotos: finalCategoriesArr
+            }
+          : evt
+      )
+    );
+
+    return { importedGalleries, importedPhotos, importedClients, preservedSelections };
   };
 
   // Reconciliação automática de pagamentos PIX aprovados direto na API do Mercado Pago
@@ -3186,31 +3518,46 @@ export default function App() {
     const photoCommentsMap = (directClientSel?.comentarios_fotos || activeSelection?.comentarios_fotos || {});
 
     // Mesclar a propriedade selecionada para cada foto a partir das escolhas deste cliente específico
-    const photosWithClientSelection = (matchedEvent.fotos || []).map((p, idx) => {
-      let photoObj = typeof p === 'string' ? {
-        id: p,
-        url_storage: p,
-        url_thumb: '',
-        name: `Foto ${idx + 1}`,
-        destaque: false,
-        cena: ''
-      } : {
-        id: p.id || p.url_storage || `photo_${idx}`,
-        url_storage: p.url_storage || p.url || '',
-        url_thumb: p.url_thumb || '',
-        name: p.name || `Foto ${idx + 1}`,
-        destaque: !!p.destaque,
-        cena: p.cena || ''
-      };
-      const isSelected = selectedPhotoIds.includes(photoObj.id);
-      return {
-        ...photoObj,
-        selecionada: isSelected,
-        travada: isSelected && lockedPhotoIds.includes(photoObj.id),
-        talvez: maybePhotoIds.includes(photoObj.id),
-        comentario: photoCommentsMap[photoObj.id] || ''
-      };
-    });
+    const isPrivateTurmaMode = Boolean(matchedEvent.modo_turma);
+    const clientVisibleIds = directClientSel?.fotos_visiveis || activeSelection?.fotos_visiveis || [];
+    const generalTurmaIds = matchedEvent.fotos_gerais_turma || [];
+    const allowedTurmaSet = isPrivateTurmaMode
+      ? new Set([...clientVisibleIds, ...generalTurmaIds, ...selectedPhotoIds])
+      : null;
+
+    const photosWithClientSelection = (matchedEvent.fotos || [])
+      .map((p, idx) => {
+        let photoObj = typeof p === 'string' ? {
+          id: p,
+          url_storage: p,
+          url_thumb: '',
+          name: `Foto ${idx + 1}`,
+          destaque: false,
+          cena: ''
+        } : {
+          id: p.id || p.url_storage || `photo_${idx}`,
+          url_storage: p.url_storage || p.url || '',
+          url_thumb: p.url_thumb || '',
+          name: p.name || `Foto ${idx + 1}`,
+          destaque: !!p.destaque,
+          cena: p.cena || ''
+        };
+        const isSelected = selectedPhotoIds.includes(photoObj.id);
+        return {
+          ...photoObj,
+          selecionada: isSelected,
+          travada: isSelected && lockedPhotoIds.includes(photoObj.id),
+          talvez: maybePhotoIds.includes(photoObj.id),
+          comentario: photoCommentsMap[photoObj.id] || ''
+        };
+      })
+      .filter((photoObj) => !allowedTurmaSet || allowedTurmaSet.has(photoObj.id));
+
+    const visibleCategoriasFotos = isPrivateTurmaMode && Array.isArray(matchedEvent.categorias_fotos)
+      ? matchedEvent.categorias_fotos.filter((cat) =>
+          photosWithClientSelection.some((p) => p.cena === cat)
+        )
+      : matchedEvent.categorias_fotos;
 
     const isFinalized = activeSelection && activeSelection.status === 'finalizada';
     const effectiveLimit = (activeSelection && activeSelection.limite_fotos !== undefined && activeSelection.limite_fotos !== null)
@@ -3254,6 +3601,26 @@ export default function App() {
           </button>
         </div>
         <div className="flex-grow flex flex-col min-h-0 relative">
+          {isPrivateTurmaMode && photosWithClientSelection.length === 0 ? (
+            <div className="flex-grow flex flex-col items-center justify-center p-8 text-center">
+              {matchedEvent.fotos_em_lotes && (matchedEvent.fotos_count || 0) > 0 && (!matchedEvent.fotos || matchedEvent.fotos.length === 0) ? (
+                <div className="flex flex-col items-center gap-3 text-stone-500">
+                  <div className="w-7 h-7 border-2 border-stone-300 border-t-stone-800 rounded-full animate-spin" />
+                  <span className="text-xs uppercase tracking-widest font-semibold">Carregando fotos...</span>
+                </div>
+              ) : (
+                <div className="max-w-md bg-white border border-stone-200 rounded-2xl p-6 shadow-sm space-y-2">
+                  <div className="text-2xl">🎓</div>
+                  <h3 className="text-base font-bold text-stone-900">
+                    Fotos em organização
+                  </h3>
+                  <p className="text-xs text-stone-500 leading-relaxed">
+                    As fotos de <strong>{currentClient.nome}</strong> na galeria <strong>{matchedEvent.titulo}</strong> ainda estão sendo separadas pelo fotógrafo. Assim que forem liberadas, elas aparecerão automaticamente aqui!
+                  </p>
+                </div>
+              )}
+            </div>
+          ) : (
           <Suspense
             fallback={
               <div className="flex-grow flex flex-col items-center justify-center py-20 text-stone-500 gap-3">
@@ -3266,7 +3633,7 @@ export default function App() {
               key={`${matchedEvent.id}_${currentClient.id}`}
               eventId={matchedEvent.id}
               initialPhotos={photosWithClientSelection}
-              categoriasFotos={matchedEvent.categorias_fotos}
+              categoriasFotos={visibleCategoriasFotos}
               limiteFotos={effectiveLimit}
               statusEvento={isFinalized ? 'finalizada' : matchedEvent.status}
               permitirExtras={effectivePermitirExtras}
@@ -3299,17 +3666,19 @@ export default function App() {
               eventoObj={matchedEvent}
               mercadoPagoToken={contato?.mercado_pago_token || ''}
               photographerWhatsapp={contato?.whatsapp || contato?.telefone || ''}
-              reconhecimentoFacialAtivo={Boolean(
-                matchedEvent.reconhecimento_facial_ativo || (matchedEvent.rostos_indexados_count || 0) > 0
-              )}
+              reconhecimentoFacialAtivo={
+                !isPrivateTurmaMode &&
+                Boolean(matchedEvent.reconhecimento_facial_ativo || (matchedEvent.rostos_indexados_count || 0) > 0)
+              }
               onSearchFacesByImage={async (faceImageDataUrl, threshold) => {
                 const faceMod = await import('./lib/faceRecognition');
                 return faceMod.searchEventFacesAws(matchedEvent.id, faceImageDataUrl, threshold);
               }}
-              isDemo={!matchedEvent.fotos || matchedEvent.fotos.length === 0}
+              isDemo={!isPrivateTurmaMode && (!matchedEvent.fotos || matchedEvent.fotos.length === 0)}
               isAdmin={false}
             />
           </Suspense>
+          )}
         </div>
       </div>
     );
@@ -4112,6 +4481,11 @@ export default function App() {
                 onMigrateEventToChunks={handleMigrateEventToChunks}
                 onIndexEventFaces={handleIndexEventFaces}
                 onClearEventFaces={handleClearEventFaces}
+                onImportGalleriesIntoTurma={handleImportGalleriesIntoTurma}
+                onUploadClientReferenceFace={handleUploadClientReferenceFace}
+                onUpdateTurmaClientData={handleUpdateTurmaClientData}
+                onUpdateTurmaGeneralPhotos={handleUpdateTurmaGeneralPhotos}
+                onSaveTurmaDistribution={handleSaveTurmaDistribution}
                 onReopenEvento={handleReopenEvento}
                 onToggleClientLockedPhotos={handleToggleClientLockedPhotos}
                 onAddPortfolioPhoto={handleAddPortfolioPhoto}

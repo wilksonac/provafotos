@@ -16,6 +16,7 @@ export default function TurmaManagerModal({
   onUpdateTurmaClientData,
   onUpdateTurmaGeneralPhotos,
   onSaveTurmaDistribution,
+  onBulkUpdatePhotosCategory,
   onUpdateClientSelectionLimit,
   onAssociateClientToEvent,
   onIndexEventFaces,
@@ -57,9 +58,11 @@ export default function TurmaManagerModal({
   // Estado da Aba 4 (Conferência & Fotos Gerais)
   const [confFilter, setConfFilter] = useState('unassigned'); // 'unassigned' | 'general' | 'all'
   const [confCategory, setConfCategory] = useState('all');
+  const [confStudentFilter, setConfStudentFilter] = useState('all');
   const [confPage, setConfPage] = useState(1);
   const [selectedConfPhotoIds, setSelectedConfPhotoIds] = useState(new Set());
   const [assignTargetClientId, setAssignTargetClientId] = useState('');
+  const [bulkTargetCategory, setBulkTargetCategory] = useState('');
   const [isSavingConf, setIsSavingConf] = useState(false);
 
   const notify = (msg, type = 'success') => {
@@ -352,15 +355,24 @@ export default function TurmaManagerModal({
 
   // Ações da Aba 4 (Conferência)
   const confFilteredPhotos = useMemo(() => {
-    const base =
+    let base =
       confFilter === 'unassigned'
         ? unassignedPhotos
         : confFilter === 'general'
           ? generalPhotos
           : allPhotos;
-    if (confCategory === 'all') return base;
-    return base.filter((p) => (p.cena || '') === confCategory);
-  }, [confFilter, confCategory, unassignedPhotos, generalPhotos, allPhotos]);
+    if (confStudentFilter !== 'all') {
+      const targetCli = turmaClients.find((c) => c.id === confStudentFilter);
+      const cliPhotoSet = new Set(targetCli?.visibleIds || []);
+      base = base.filter((p) => cliPhotoSet.has(p.id));
+    }
+    if (confCategory === '__none__') {
+      base = base.filter((p) => !(p.cena || '').trim());
+    } else if (confCategory !== 'all') {
+      base = base.filter((p) => (p.cena || '') === confCategory);
+    }
+    return base;
+  }, [confFilter, confCategory, confStudentFilter, unassignedPhotos, generalPhotos, allPhotos, turmaClients]);
 
   const CONF_PAGE_SIZE = 60;
   const confTotalPages = Math.max(1, Math.ceil(confFilteredPhotos.length / CONF_PAGE_SIZE));
@@ -416,6 +428,22 @@ export default function TurmaManagerModal({
       notify(`${countAdded} foto(s) atribuída(s) a ${targetCli.nome}!`, 'success');
     } catch (err) {
       notify(`Erro ao atribuir fotos: ${err?.message || 'tente novamente'}`, 'error');
+    } finally {
+      setIsSavingConf(false);
+    }
+  };
+
+  const handleBulkMoveCategory = async () => {
+    const cleanCat = bulkTargetCategory.trim();
+    if (!cleanCat || selectedConfPhotoIds.size === 0 || isSavingConf || !onBulkUpdatePhotosCategory) return;
+    setIsSavingConf(true);
+    try {
+      const ids = Array.from(selectedConfPhotoIds);
+      await onBulkUpdatePhotosCategory(evento.id, ids, cleanCat);
+      setSelectedConfPhotoIds(new Set());
+      notify(`${ids.length} foto(s) movida(s) para a categoria "${cleanCat}" (seleções dos pais preservadas)!`, 'success');
+    } catch (err) {
+      notify(`Erro ao mover categoria em lote: ${err?.message || 'tente novamente'}`, 'error');
     } finally {
       setIsSavingConf(false);
     }
@@ -1052,23 +1080,49 @@ export default function TurmaManagerModal({
                   ))}
                 </div>
 
-                {categoriesList.length > 0 && (
+                <div className="flex items-center gap-2 flex-wrap">
+                  {turmaClients.length > 0 && (
+                    <select
+                      value={confStudentFilter}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setConfStudentFilter(val);
+                        if (val !== 'all' && confFilter === 'unassigned') {
+                          setConfFilter('all');
+                        }
+                        setConfPage(1);
+                        setSelectedConfPhotoIds(new Set());
+                      }}
+                      className="px-2.5 py-1.5 bg-white border border-stone-200 rounded-lg text-xs text-stone-700 max-w-[190px]"
+                      title="Filtrar fotos por aluno para organizar categorias mais rápido"
+                    >
+                      <option value="all">Todos os alunos</option>
+                      {turmaClients.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          👤 {c.nome} ({c.visibleIds.length})
+                        </option>
+                      ))}
+                    </select>
+                  )}
+
                   <select
                     value={confCategory}
                     onChange={(e) => {
                       setConfCategory(e.target.value);
                       setConfPage(1);
+                      setSelectedConfPhotoIds(new Set());
                     }}
                     className="px-2.5 py-1.5 bg-white border border-stone-200 rounded-lg text-xs text-stone-700"
                   >
                     <option value="all">Todas as categorias</option>
+                    <option value="__none__">Sem categoria</option>
                     {categoriesList.map((cat) => (
                       <option key={cat} value={cat}>
-                        {cat}
+                        📁 {cat}
                       </option>
                     ))}
                   </select>
-                )}
+                </div>
               </div>
 
               {/* Barra de Ações em Lote */}
@@ -1109,7 +1163,7 @@ export default function TurmaManagerModal({
                     <select
                       value={assignTargetClientId}
                       onChange={(e) => setAssignTargetClientId(e.target.value)}
-                      className="px-2 py-1.5 bg-white border border-indigo-200 rounded-lg text-[11px] max-w-[180px]"
+                      className="px-2 py-1.5 bg-white border border-indigo-200 rounded-lg text-[11px] max-w-[170px]"
                     >
                       <option value="">Atribuir ao aluno...</option>
                       {turmaClients.map((c) => (
@@ -1127,6 +1181,33 @@ export default function TurmaManagerModal({
                       Atribuir
                     </button>
                   </div>
+
+                  {onBulkUpdatePhotosCategory && (
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="text"
+                        list="turma-bulk-categories"
+                        value={bulkTargetCategory}
+                        onChange={(e) => setBulkTargetCategory(e.target.value)}
+                        placeholder="Mover p/ categoria..."
+                        className="px-2 py-1.5 bg-white border border-emerald-300 rounded-lg text-[11px] w-[145px] focus:outline-none focus:border-emerald-700"
+                      />
+                      <datalist id="turma-bulk-categories">
+                        {categoriesList.map((cat) => (
+                          <option key={cat} value={cat} />
+                        ))}
+                      </datalist>
+                      <button
+                        type="button"
+                        disabled={!bulkTargetCategory.trim() || selectedConfPhotoIds.size === 0 || isSavingConf}
+                        onClick={handleBulkMoveCategory}
+                        className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-40 text-white rounded-lg text-[10px] font-bold uppercase tracking-wider cursor-pointer"
+                        title="Move as fotos selecionadas para esta categoria mantendo todas as seleções dos pais intactas"
+                      >
+                        📁 Mover Cat.
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -1170,6 +1251,14 @@ export default function TurmaManagerModal({
                           {isGeneral && (
                             <span className="absolute top-1 right-1 px-1.5 py-0.5 rounded bg-sky-600 text-white text-[8px] font-extrabold uppercase">
                               Geral
+                            </span>
+                          )}
+                          {p.cena && (
+                            <span
+                              className={`absolute ${isGeneral ? 'top-6' : 'top-1'} right-1 px-1.5 py-0.5 rounded bg-emerald-700/90 text-white text-[7.5px] font-bold uppercase max-w-[75%] truncate`}
+                              title={`Categoria: ${p.cena}`}
+                            >
+                              📁 {p.cena}
                             </span>
                           )}
                           {owners.length > 0 && (

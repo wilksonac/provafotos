@@ -3126,6 +3126,53 @@ export default function App() {
     }
   };
 
+  // Atualiza a categoria (cena) de várias fotos em lote preservando 100% os IDs e seleções dos pais
+  const handleBulkUpdatePhotosCategory = async (eventId, photoIds = [], newCategory = '') => {
+    const targetEvent = eventos.find((e) => e.id === eventId);
+    if (!targetEvent || !Array.isArray(photoIds) || photoIds.length === 0) return;
+
+    const idSet = new Set(photoIds);
+    const cleanCat = String(newCategory || '').trim();
+    const updatedPhotos = (targetEvent.fotos || []).map((p) => {
+      if (idSet.has(p.id)) {
+        return { ...p, cena: cleanCat };
+      }
+      return p;
+    });
+
+    const nextCategories = Array.from(
+      new Set([
+        ...(targetEvent.categorias_fotos || []),
+        ...(cleanCat ? [cleanCat] : [])
+      ])
+    );
+
+    if (db) {
+      if (targetEvent.fotos_em_lotes) {
+        await saveEventChunkedPhotos(db, eventId, updatedPhotos);
+        await updateDoc(doc(db, 'eventos', eventId), { categorias_fotos: nextCategories });
+      } else {
+        await updateDoc(doc(db, 'eventos', eventId), {
+          fotos: updatedPhotos,
+          categorias_fotos: nextCategories
+        });
+      }
+    }
+
+    setEventos((prev) =>
+      prev.map((evt) =>
+        evt.id === eventId
+          ? { ...evt, fotos: updatedPhotos, categorias_fotos: nextCategories }
+          : evt
+      )
+    );
+    if (magicEvent && magicEvent.id === eventId) {
+      setMagicEvent((prev) =>
+        prev ? { ...prev, fotos: updatedPhotos, categorias_fotos: nextCategories } : null
+      );
+    }
+  };
+
   // Redirecionamento da ação "Fazer Upload" no Dashboard
   const triggerEventUpload = (eventId) => {
     setActiveEventId(eventId);
@@ -4494,6 +4541,7 @@ export default function App() {
                 onSetEventCover={handleSetEventCover}
                 onDeleteEventPhoto={handleDeleteEventPhoto}
                 onUpdatePhotoCategory={handleUpdatePhotoCategory}
+                onBulkUpdatePhotosCategory={handleBulkUpdatePhotosCategory}
                 onSetPortfolioCover={handleSetPortfolioCover}
                 onAddRealWedding={handleAddRealWedding}
                 onDeleteRealWedding={handleDeleteRealWedding}

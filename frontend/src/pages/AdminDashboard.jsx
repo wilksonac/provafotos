@@ -131,6 +131,7 @@ export default function AdminDashboard({
   onSetEventCover,
   onDeleteEventPhoto,
   onUpdatePhotoCategory,
+  onBulkUpdatePhotosCategory,
   onSetPortfolioCover,
   onAddRealWedding,
   onDeleteRealWedding,
@@ -6889,6 +6890,7 @@ export default function AdminDashboard({
               onUpdateTurmaClientData={onUpdateTurmaClientData}
               onUpdateTurmaGeneralPhotos={onUpdateTurmaGeneralPhotos}
               onSaveTurmaDistribution={onSaveTurmaDistribution}
+              onBulkUpdatePhotosCategory={onBulkUpdatePhotosCategory}
               onUpdateClientSelectionLimit={onUpdateClientSelectionLimit}
               onAssociateClientToEvent={onAssociateClientToEvent}
               onIndexEventFaces={onIndexEventFaces}

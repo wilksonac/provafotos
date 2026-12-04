@@ -1,4 +1,4 @@
-import React, { useState, useEffect, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, lazy, Suspense } from 'react';
 import { createPortal } from 'react-dom';
 const PaymentReport = lazy(() => import('../components/PaymentReport'));
 const ActivityHistory = lazy(() => import('../components/ActivityHistory'));
@@ -176,6 +176,62 @@ export default function AdminDashboard({
     const ts = typeof log.timestamp === 'number' ? log.timestamp : (log.createdAt ? Date.parse(log.createdAt) || 0 : 0);
     return ts > lastSeenLogTs && log.actorType === 'client';
   }).length;
+
+  // Mapa retroativo de downloads já registrados no histórico (activityLogs) por evento + cliente
+  const downloadLogsMap = useMemo(() => {
+    const map = new Map();
+    const upsert = (key, log) => {
+      if (!key) return;
+      const prev = map.get(key) || { vezes: 0, totalFotos: 0, lastAt: null, lastTs: 0 };
+      const ts = typeof log.timestamp === 'number'
+        ? log.timestamp
+        : (log.createdAt ? Date.parse(log.createdAt) || 0 : 0);
+      const count = Math.max(0, Number(log.meta?.count) || 0);
+      map.set(key, {
+        vezes: prev.vezes + 1,
+        totalFotos: prev.totalFotos + count,
+        lastAt: ts >= prev.lastTs ? (log.createdAt || (ts ? new Date(ts).toISOString() : prev.lastAt)) : prev.lastAt,
+        lastTs: Math.max(prev.lastTs, ts)
+      });
+    };
+    (activityLogs || []).forEach((log) => {
+      if (!log || log.type !== 'gallery_download' || !log.eventId) return;
+      if (log.clientId) {
+        upsert(`id:${log.eventId}_${log.clientId}`, log);
+      }
+      const em = String(log.clientEmail || '').trim().toLowerCase();
+      if (em) {
+        upsert(`email:${log.eventId}_${em}`, log);
+      }
+    });
+    return map;
+  }, [activityLogs]);
+
+  const getClientDownloadInfo = (evento, client, activeSel = null) => {
+    if (!evento || !client) {
+      return { hasDownloaded: false, vezes: 0, fotosCount: 0, lastAt: null };
+    }
+    const directSel = evento.selecoes_clientes ? evento.selecoes_clientes[client.id] : null;
+    const sel = activeSel || directSel;
+    const byId = downloadLogsMap.get(`id:${evento.id}_${client.id}`);
+    const em = String(client.email || '').trim().toLowerCase();
+    const byEmail = em ? downloadLogsMap.get(`email:${evento.id}_${em}`) : null;
+    const hist = byId || byEmail || null;
+
+    const fromSel = Boolean(sel?.download_realizado || directSel?.download_realizado);
+    const hasDownloaded = fromSel || Boolean(hist);
+    const vezes = Math.max(
+      Number(sel?.download_vezes || directSel?.download_vezes || 0),
+      hist?.vezes || 0,
+      hasDownloaded ? 1 : 0
+    );
+    const fotosCount = Math.max(
+      Number(sel?.download_fotos_count || directSel?.download_fotos_count || 0),
+      hist?.totalFotos || 0
+    );
+    const lastAt = sel?.ultimo_download_em || directSel?.ultimo_download_em || hist?.lastAt || null;
+    return { hasDownloaded, vezes, fotosCount, lastAt };
+  };
   
   // Calcular métricas do Firebase (Cotas Gratuitas)
   const totalStorageBytes = eventos.reduce((sum, evt) => {
@@ -2044,7 +2100,17 @@ export default function AdminDashboard({
                                         ? Math.max(0, selectedCountCli - limitCli)
                                         : 0;
                                       const isPaidCli = Boolean(activeSel?.pagamento_extras_confirmado || directSel?.pagamento_extras_confirmado);
-                                      return { status, selectedCountCli, extrasCountCli, isPaidCli };
+                                      const downloadInfo = getClientDownloadInfo(evento, c, activeSel);
+                                      return {
+                                        status,
+                                        selectedCountCli,
+                                        extrasCountCli,
+                                        isPaidCli,
+                                        hasDownloaded: downloadInfo.hasDownloaded,
+                                        downloadVezes: downloadInfo.vezes,
+                                        downloadFotosCount: downloadInfo.fotosCount,
+                                        downloadLastAt: downloadInfo.lastAt
+                                      };
                                     };
 
                                     const countFinalizados = associatedClients.filter((c) => getClientMeta(c).status === 'finalizada').length;
@@ -2062,6 +2128,11 @@ export default function AdminDashboard({
                                       const m = getClientMeta(c);
                                       return m.extrasCountCli > 0 && !m.isPaidCli;
                                     }).length;
+                                    const countBaixaram = associatedClients.filter((c) => getClientMeta(c).hasDownloaded).length;
+                                    const countNaoBaixaram = associatedClients.filter((c) => {
+                                      const m = getClientMeta(c);
+                                      return Boolean(evento.permitir_download) && m.status === 'finalizada' && !m.hasDownloaded;
+                                    }).length;
 
                                     const filteredAssociatedClients = associatedClients.filter((c) => {
                                       const matchesText = !clientQuery ||
@@ -2078,6 +2149,8 @@ export default function AdminDashboard({
                                       if (activeClientFilter === 'nao_concluido') return m.status !== 'finalizada' && m.selectedCountCli > 0;
                                       if (activeClientFilter === 'pago') return m.isPaidCli;
                                       if (activeClientFilter === 'pendente_pgto') return m.extrasCountCli > 0 && !m.isPaidCli;
+                                      if (activeClientFilter === 'baixou') return m.hasDownloaded;
+                                      if (activeClientFilter === 'nao_baixou') return Boolean(evento.permitir_download) && m.status === 'finalizada' && !m.hasDownloaded;
                                       return true;
                                     });
 
@@ -2097,6 +2170,12 @@ export default function AdminDashboard({
                                             { id: 'pago', label: `✓ Pagos (${countPagos})`, activeCls: 'bg-teal-700 text-white border-teal-700' },
                                             ...(countPendentePgto > 0
                                               ? [{ id: 'pendente_pgto', label: `⏳ Pgto Pendente (${countPendentePgto})`, activeCls: 'bg-orange-700 text-white border-orange-700' }]
+                                              : []),
+                                            ...(evento.permitir_download || countBaixaram > 0
+                                              ? [{ id: 'baixou', label: `⬇ Baixaram (${countBaixaram})`, activeCls: 'bg-sky-700 text-white border-sky-700' }]
+                                              : []),
+                                            ...(countNaoBaixaram > 0
+                                              ? [{ id: 'nao_baixou', label: `⏳ Sem Download (${countNaoBaixaram})`, activeCls: 'bg-slate-700 text-white border-slate-700' }]
                                               : [])
                                           ].map((chip) => {
                                             const isActive = activeClientFilter === chip.id;
@@ -2233,6 +2312,7 @@ export default function AdminDashboard({
                                           (evento.selecoes_clientes && evento.selecoes_clientes[c.id]?.pagamento_extras_confirmado)
                                         );
                                         const pixTx = activeSel?.transacao_pix || (evento.selecoes_clientes && evento.selecoes_clientes[c.id]?.transacao_pix);
+                                        const clientDownloadInfo = getClientDownloadInfo(evento, c, activeSel);
 
                                         const targetPhotos = (evento.fotos || []).map((f, idx) => {
                                           if (typeof f === 'string') {
@@ -2302,6 +2382,21 @@ export default function AdminDashboard({
                                                         +{clientExtrasCount} {clientExtrasPaid ? '✓ Pago' : 'Pendente'}
                                                       </span>
                                                     )}
+                                                    {clientDownloadInfo.hasDownloaded ? (
+                                                      <span
+                                                        className="text-[7.5px] font-extrabold uppercase px-1.5 py-0.2 rounded border bg-sky-50 border-sky-200 text-sky-700"
+                                                        title={`Download realizado${clientDownloadInfo.lastAt ? ` em ${new Date(clientDownloadInfo.lastAt).toLocaleString('pt-BR')}` : ''}${clientDownloadInfo.vezes > 1 ? ` (${clientDownloadInfo.vezes}x)` : ''}`}
+                                                      >
+                                                        ⬇ Baixou{clientDownloadInfo.vezes > 1 ? ` (${clientDownloadInfo.vezes}x)` : ''}
+                                                      </span>
+                                                    ) : (evento.permitir_download && statusSel === 'finalizada') ? (
+                                                      <span
+                                                        className="text-[7.5px] font-bold uppercase px-1.5 py-0.2 rounded border bg-stone-50 border-stone-200 text-stone-500"
+                                                        title="Cliente ainda não realizou o download das fotos no site"
+                                                      >
+                                                        Sem Download
+                                                      </span>
+                                                    ) : null}
                                                   </div>
                                                 </div>
                                               </div>
@@ -2437,6 +2532,42 @@ export default function AdminDashboard({
                                                     </button>
                                                   )}
                                                 </div>
+
+                                                {/* Status de Download das Fotos */}
+                                                {(clientDownloadInfo.hasDownloaded || (evento.permitir_download && statusSel === 'finalizada')) && (
+                                                  <div className={`flex items-center justify-between text-[9px] px-2.5 py-1.5 rounded-lg border gap-2 flex-wrap ${
+                                                    clientDownloadInfo.hasDownloaded
+                                                      ? 'bg-sky-50/70 border-sky-200/80 text-sky-900'
+                                                      : 'bg-stone-50/70 border-stone-200/80 text-stone-600'
+                                                  }`}>
+                                                    {clientDownloadInfo.hasDownloaded ? (
+                                                      <>
+                                                        <span className="font-bold flex items-center gap-1.5">
+                                                          <span>⬇ Download realizado no site</span>
+                                                          {clientDownloadInfo.vezes > 1 && (
+                                                            <span className="px-1.5 py-0.2 rounded bg-sky-100 text-sky-800 text-[8px] font-extrabold">
+                                                              {clientDownloadInfo.vezes}x
+                                                            </span>
+                                                          )}
+                                                          {clientDownloadInfo.fotosCount > 0 && (
+                                                            <span className="font-normal text-sky-700">
+                                                              ({clientDownloadInfo.fotosCount} {clientDownloadInfo.fotosCount === 1 ? 'foto baixada' : 'fotos baixadas'})
+                                                            </span>
+                                                          )}
+                                                        </span>
+                                                        {clientDownloadInfo.lastAt && (
+                                                          <span className="text-[8.5px] text-sky-700/90 font-medium">
+                                                            Último: {new Date(clientDownloadInfo.lastAt).toLocaleString('pt-BR')}
+                                                          </span>
+                                                        )}
+                                                      </>
+                                                    ) : (
+                                                      <span className="font-medium text-stone-500">
+                                                        ⏳ Cliente ainda não baixou as fotos pelo site.
+                                                      </span>
+                                                    )}
+                                                  </div>
+                                                )}
 
                                                 {/* Bloco de Pagamento de Fotos Extras do Cliente */}
                                                 {clientExtrasCount > 0 && (
@@ -3306,12 +3437,23 @@ export default function AdminDashboard({
                                 {linkedGalleries.length === 0 ? (
                                   <span className="text-stone-400 italic text-xs">Nenhuma galeria</span>
                                 ) : (
-                                  <div className="flex flex-col gap-0.5">
-                                    {linkedGalleries.map((gal) => (
-                                      <span key={gal.id} className="text-xs text-stone-700 font-medium">
-                                        &bull; {gal.titulo}
-                                      </span>
-                                    ))}
+                                  <div className="flex flex-col gap-1">
+                                    {linkedGalleries.map((gal) => {
+                                      const dlInfo = getClientDownloadInfo(gal, cliente);
+                                      return (
+                                        <span key={gal.id} className="text-xs text-stone-700 font-medium flex items-center gap-1.5 flex-wrap">
+                                          <span>&bull; {gal.titulo}</span>
+                                          {dlInfo.hasDownloaded && (
+                                            <span
+                                              className="text-[8px] font-extrabold uppercase px-1.5 py-0.2 rounded border bg-sky-50 border-sky-200 text-sky-700"
+                                              title={`Download realizado${dlInfo.lastAt ? ` em ${new Date(dlInfo.lastAt).toLocaleString('pt-BR')}` : ''}`}
+                                            >
+                                              ⬇ Baixou{dlInfo.vezes > 1 ? ` (${dlInfo.vezes}x)` : ''}
+                                            </span>
+                                          )}
+                                        </span>
+                                      );
+                                    })}
                                   </div>
                                 )}
                               </td>

@@ -922,6 +922,14 @@ export default function App() {
         );
         const anyFinalized = selectionsToMerge.some((s) => s.status === 'finalizada');
         const anyPaid = selectionsToMerge.some((s) => !!s.pagamento_extras_confirmado);
+        const anyDownloaded = selectionsToMerge.some((s) => !!s.download_realizado);
+        const totalDownloadVezes = selectionsToMerge.reduce((sum, s) => sum + (Number(s.download_vezes) || (s.download_realizado ? 1 : 0)), 0);
+        const totalDownloadFotos = selectionsToMerge.reduce((sum, s) => sum + (Number(s.download_fotos_count) || 0), 0);
+        const latestDownloadAt = selectionsToMerge
+          .map((s) => s.ultimo_download_em)
+          .filter(Boolean)
+          .sort()
+          .pop() || null;
         const firstPixTx = selectionsToMerge.map((s) => s.transacao_pix).find(Boolean) || null;
         const firstDateFin = selectionsToMerge.map((s) => s.data_finalizacao).find(Boolean) || null;
         const customLimit = selectionsToMerge
@@ -939,6 +947,12 @@ export default function App() {
           status: anyFinalized ? 'finalizada' : (mergedFotos.length > 0 ? 'em_progresso' : 'em_progresso'),
           data_finalizacao: firstDateFin,
           ...(anyPaid ? { pagamento_extras_confirmado: true } : {}),
+          ...(anyDownloaded ? {
+            download_realizado: true,
+            download_vezes: totalDownloadVezes || 1,
+            download_fotos_count: totalDownloadFotos,
+            ...(latestDownloadAt ? { ultimo_download_em: latestDownloadAt } : {})
+          } : {}),
           ...(firstPixTx ? { transacao_pix: firstPixTx } : {}),
           ...(customLimit !== undefined ? { limite_fotos: customLimit } : {}),
           ...(customExtras !== undefined ? { permitir_extras: customExtras } : {})
@@ -1878,6 +1892,60 @@ export default function App() {
       updateDoc(doc(db, "eventos", eventId), {
         [`selecoes_clientes.${clientId}.pix_pendente`]: pendingPayload
       }).catch((err) => console.warn("[FIREBASE] Aviso ao salvar PIX pendente:", err));
+    }
+  };
+
+  // Registra no Firestore e no estado local que o cliente realizou download das fotos no site
+  const handleDownloadPhotos = (eventId, clientId, count = 1, clientObj = null, eventObj = null) => {
+    const safeCount = Math.max(1, Number(count) || 1);
+    const nowIso = new Date().toISOString();
+    const targetEvent = eventObj || eventos.find((e) => e.id === eventId) || (magicEvent?.id === eventId ? magicEvent : null);
+    const targetClient = clientObj || clientes.find((c) => c.id === clientId) || (magicClient?.id === clientId ? magicClient : null);
+
+    recordActivity({
+      type: ACTIVITY_TYPES.GALLERY_DOWNLOAD,
+      actorType: 'client',
+      clientId: clientId || null,
+      clientName: targetClient?.nome || 'Cliente',
+      clientEmail: targetClient?.email || null,
+      eventId,
+      eventTitle: targetEvent?.titulo || '',
+      message: `${targetClient?.nome || 'Cliente'} baixou ${safeCount} ${safeCount === 1 ? 'foto' : 'fotos'} da galeria ${targetEvent?.titulo || ''}`,
+      meta: { count: safeCount }
+    });
+
+    if (!eventId || !clientId) return;
+
+    const prevSel = targetEvent?.selecoes_clientes?.[clientId] || {};
+    const nextVezes = (Number(prevSel.download_vezes) || (prevSel.download_realizado ? 1 : 0)) + 1;
+    const nextFotosCount = (Number(prevSel.download_fotos_count) || 0) + safeCount;
+
+    const applyDownloadUpdate = (evt) => {
+      if (!evt || evt.id !== eventId) return evt;
+      const sc = { ...(evt.selecoes_clientes || {}) };
+      const cur = sc[clientId] || {};
+      sc[clientId] = {
+        ...cur,
+        download_realizado: true,
+        download_vezes: (Number(cur.download_vezes) || (cur.download_realizado ? 1 : 0)) + 1,
+        download_fotos_count: (Number(cur.download_fotos_count) || 0) + safeCount,
+        ultimo_download_em: nowIso
+      };
+      return { ...evt, selecoes_clientes: sc };
+    };
+
+    setEventos((prev) => prev.map(applyDownloadUpdate));
+    if (magicEvent && magicEvent.id === eventId) {
+      setMagicEvent((prev) => applyDownloadUpdate(prev));
+    }
+
+    if (db) {
+      updateDoc(doc(db, "eventos", eventId), {
+        [`selecoes_clientes.${clientId}.download_realizado`]: true,
+        [`selecoes_clientes.${clientId}.download_vezes`]: nextVezes,
+        [`selecoes_clientes.${clientId}.download_fotos_count`]: nextFotosCount,
+        [`selecoes_clientes.${clientId}.ultimo_download_em`]: nowIso
+      }).catch((err) => console.warn("[FIREBASE] Aviso ao registrar download do cliente:", err));
     }
   };
 
@@ -3225,17 +3293,7 @@ export default function App() {
               onPaymentSuccess={(paymentData) => handlePaymentSuccess(matchedEvent.id, currentClient.id, paymentData)}
               onPixCreated={(pixRes) => handlePixCreated(matchedEvent.id, currentClient.id, pixRes)}
               onDownloadPhotos={(count) => {
-                recordActivity({
-                  type: ACTIVITY_TYPES.GALLERY_DOWNLOAD,
-                  actorType: 'client',
-                  clientId: currentClient.id,
-                  clientName: currentClient.nome,
-                  clientEmail: currentClient.email,
-                  eventId: matchedEvent.id,
-                  eventTitle: matchedEvent.titulo,
-                  message: `${currentClient.nome} baixou ${count} ${count === 1 ? 'foto' : 'fotos'} da galeria ${matchedEvent.titulo}`,
-                  meta: { count }
-                });
+                handleDownloadPhotos(matchedEvent.id, currentClient.id, count, currentClient, matchedEvent);
               }}
               clienteObj={currentClient}
               eventoObj={matchedEvent}

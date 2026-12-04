@@ -14,6 +14,52 @@ const formatBytes = (bytes, decimals = 2) => {
 
 const normalizePhotoName = (name = '') => String(name).trim().toLowerCase();
 
+const normalizeFolderText = (str = '') =>
+  String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const GROUP_FOLDER_KEYWORDS = new Set([
+  'grupo',
+  'grupos',
+  'foto grupo',
+  'fotos grupo',
+  'fotos em grupo',
+  'gerais',
+  'geral',
+  'fotos gerais',
+  'turma',
+  'fotos turma',
+  'todos',
+  'coletivas',
+  'coletiva'
+]);
+
+const isGroupFolderName = (folderName = '') => {
+  const norm = normalizeFolderText(folderName);
+  if (!norm) return false;
+  if (GROUP_FOLDER_KEYWORDS.has(norm)) return true;
+  if (norm.startsWith('grupo ') || norm.startsWith('fotos grupo') || norm.startsWith('fotos gerais')) {
+    return true;
+  }
+  return false;
+};
+
+const isImageFile = (file) => {
+  if (!file) return false;
+  if (file.type && file.type.startsWith('image/')) return true;
+  return /\.(jpe?g|png|webp|gif|bmp|avif|heic|heif)$/i.test(file.name || '');
+};
+
+const findMatchingClient = (folderName, clients = []) => {
+  const normFolder = normalizeFolderText(folderName);
+  if (!normFolder) return null;
+  return (clients || []).find((c) => normalizeFolderText(c?.nome) === normFolder) || null;
+};
+
 const computeFileHash = async (file) => {
   try {
     if (!file || typeof crypto === 'undefined' || !crypto.subtle) return null;
@@ -31,6 +77,11 @@ export default function UploadQueue({
   eventId = 'mock_event_123',
   categories = [],
   existingPhotos = [],
+  isTurmaMode = false,
+  turmaClients = [],
+  linkedClientIds = [],
+  onCreateClient = null,
+  onAssignTurmaPhotosBatch = null,
   onUploadSuccess,
   onSaveFaceDescriptors,
   onFinished
@@ -56,8 +107,78 @@ export default function UploadQueue({
   const [batchDestaque, setBatchDestaque] = useState(false);
   const [batchHighQuality, setBatchHighQuality] = useState(false);
   const [batchFaceIndex, setBatchFaceIndex] = useState(false);
+  const [batchTarget, setBatchTarget] = useState(''); // '' | '__GENERAL__' | clientId
+  const [folderPlan, setFolderPlan] = useState(null); // { rootName, folders: [...] }
+  const [isConfirmingFolder, setIsConfirmingFolder] = useState(false);
+  const [folderImportSummary, setFolderImportSummary] = useState(null);
+
+  const folderInputRef = useRef(null);
   const facePendingMapRef = useRef({});
   const faceFlushTimerRef = useRef(null);
+  const turmaPendingRef = useRef({ clientPhotoIdsMap: {}, generalPhotoIds: [] });
+  const turmaFlushTimerRef = useRef(null);
+
+  const linkedClientIdsSet = useMemo(() => new Set(linkedClientIds || []), [linkedClientIds]);
+
+  const sortedTurmaClients = useMemo(() => {
+    return [...(turmaClients || [])].sort((a, b) =>
+      (a?.nome || '').localeCompare(b?.nome || '', 'pt-BR')
+    );
+  }, [turmaClients]);
+
+  const clientNameById = useMemo(() => {
+    const map = new Map();
+    (turmaClients || []).forEach((c) => {
+      if (c?.id) map.set(c.id, c.nome || 'Aluno');
+    });
+    return map;
+  }, [turmaClients]);
+
+  const flushTurmaAssignments = useCallback(() => {
+    if (!onAssignTurmaPhotosBatch) return;
+    const pending = turmaPendingRef.current;
+    const hasClients = pending.clientPhotoIdsMap && Object.keys(pending.clientPhotoIdsMap).length > 0;
+    const hasGeneral = pending.generalPhotoIds && pending.generalPhotoIds.length > 0;
+    if (!hasClients && !hasGeneral) return;
+
+    const payload = {
+      clientPhotoIdsMap: { ...pending.clientPhotoIdsMap },
+      generalPhotoIds: [...pending.generalPhotoIds]
+    };
+    turmaPendingRef.current = { clientPhotoIdsMap: {}, generalPhotoIds: [] };
+    Promise.resolve(onAssignTurmaPhotosBatch(payload)).catch((err) => {
+      console.error('[TURMA UPLOAD] Erro ao salvar distribuição em lote:', err);
+    });
+  }, [onAssignTurmaPhotosBatch]);
+
+  const recordTurmaAssignment = useCallback((photoId, targetClientIds = [], isGeneral = false) => {
+    if (!onAssignTurmaPhotosBatch || !photoId) return;
+    const cleanIds = Array.isArray(targetClientIds) ? targetClientIds.filter(Boolean) : [];
+    if (cleanIds.length === 0 && !isGeneral) return;
+
+    const pending = turmaPendingRef.current;
+    cleanIds.forEach((cid) => {
+      if (!pending.clientPhotoIdsMap[cid]) pending.clientPhotoIdsMap[cid] = [];
+      if (!pending.clientPhotoIdsMap[cid].includes(photoId)) {
+        pending.clientPhotoIdsMap[cid].push(photoId);
+      }
+    });
+    if (isGeneral && !pending.generalPhotoIds.includes(photoId)) {
+      pending.generalPhotoIds.push(photoId);
+    }
+
+    const totalPending =
+      pending.generalPhotoIds.length +
+      Object.values(pending.clientPhotoIdsMap).reduce((acc, arr) => acc + arr.length, 0);
+
+    if (totalPending >= 12) {
+      if (turmaFlushTimerRef.current) clearTimeout(turmaFlushTimerRef.current);
+      flushTurmaAssignments();
+    } else {
+      if (turmaFlushTimerRef.current) clearTimeout(turmaFlushTimerRef.current);
+      turmaFlushTimerRef.current = setTimeout(() => flushTurmaAssignments(), 2000);
+    }
+  }, [onAssignTurmaPhotosBatch, flushTurmaAssignments]);
 
   const flushFaceDescriptors = useCallback(() => {
     if (!onSaveFaceDescriptors) return;
@@ -67,6 +188,15 @@ export default function UploadQueue({
     facePendingMapRef.current = {};
     onSaveFaceDescriptors(batchToSave);
   }, [onSaveFaceDescriptors]);
+
+  useEffect(() => {
+    return () => {
+      if (faceFlushTimerRef.current) clearTimeout(faceFlushTimerRef.current);
+      if (turmaFlushTimerRef.current) clearTimeout(turmaFlushTimerRef.current);
+      flushFaceDescriptors();
+      flushTurmaAssignments();
+    };
+  }, [flushFaceDescriptors, flushTurmaAssignments]);
 
   useEffect(() => {
     if (combinedCategories && combinedCategories.length > 0 && !batchCategory) {
@@ -158,6 +288,9 @@ export default function UploadQueue({
             destaque: !!item.destaque
           });
         }
+        if ((item.targetClientIds && item.targetClientIds.length > 0) || item.isGeneral) {
+          recordTurmaAssignment(item.id, item.targetClientIds, !!item.isGeneral);
+        }
       } else {
         updateFileState(item.id, {
           progress,
@@ -172,7 +305,7 @@ export default function UploadQueue({
         updateFileState(item.id, { status: 'failed', error: 'Upload cancelado pelo fotógrafo' });
       }
     };
-  }, [updateFileState, onUploadSuccess]);
+  }, [updateFileState, onUploadSuccess, recordTurmaAssignment]);
 
 const renderResizedBlob = (img, maxDim, webpQuality, jpegQuality, fallbackName) => {
   return new Promise((resolve) => {
@@ -383,6 +516,9 @@ const compressImage = (file, highQuality = false) => {
                 destaque: !!item.destaque
               });
             }
+            if ((item.targetClientIds && item.targetClientIds.length > 0) || item.isGeneral) {
+              recordTurmaAssignment(item.id, item.targetClientIds, !!item.isGeneral);
+            }
           } catch (err) {
             console.error(`[UPLOAD] ❌ Erro ao obter URL de ${item.name}:`, err);
             updateFileState(item.id, {
@@ -399,7 +535,7 @@ const compressImage = (file, highQuality = false) => {
         error: err.message
       });
     }
-  }, [eventId, updateFileState, onUploadSuccess]);
+  }, [eventId, updateFileState, onUploadSuccess, onSaveFaceDescriptors, flushFaceDescriptors, recordTurmaAssignment]);
 
   const startUpload = useCallback((item) => {
     updateFileState(item.id, { status: 'uploading' });
@@ -423,61 +559,128 @@ const compressImage = (file, highQuality = false) => {
     }
   }, [queue, concurrencyLimit, startUpload]);
 
-  const addFilesToQueue = async (fileList) => {
-    const files = Array.from(fileList || []);
-    if (files.length === 0) return;
+  const addStructuredEntriesToQueue = async (entries = [], { forceDisableFaceIndex = false } = {}) => {
+    if (!entries || entries.length === 0) return { reusedCount: 0, mergedCrossFolderCount: 0 };
 
     setIsCheckingDuplicates(true);
+    let reusedCount = 0;
+    let mergedCrossFolderCount = 0;
+
     try {
-      const existingHashes = new Set(
-        (existingPhotos || []).map((p) => p?.hash).filter(Boolean)
-      );
+      const existingPhotoByHash = new Map();
+      (existingPhotos || []).forEach((p) => {
+        if (p?.hash && p?.id && !existingPhotoByHash.has(p.hash)) {
+          existingPhotoByHash.set(p.hash, p);
+        }
+      });
+
       // Para fotos antigas que ainda não possuem hash salvo, só considera duplicada por nome dentro da mesma categoria
-      const existingLegacyNameByCategory = new Set(
-        (existingPhotos || [])
-          .filter((p) => !p?.hash && normalizePhotoName(p?.name))
-          .map((p) => `${(p?.cena || '').trim().toLowerCase()}::${normalizePhotoName(p?.name)}`)
-      );
+      const existingLegacyNameByCategory = new Map();
+      (existingPhotos || []).forEach((p) => {
+        if (!p?.hash && normalizePhotoName(p?.name)) {
+          const key = `${(p?.cena || '').trim().toLowerCase()}::${normalizePhotoName(p?.name)}`;
+          if (!existingLegacyNameByCategory.has(key)) existingLegacyNameByCategory.set(key, p);
+        }
+      });
 
       const currentActiveQueue = (queueRef.current || []).filter(
         (item) => item.status !== 'failed' && item.status !== 'duplicate'
       );
-      const queuedHashes = new Set(
-        currentActiveQueue.map((item) => item.hash).filter(Boolean)
-      );
+      const queuedItemByHash = new Map();
+      currentActiveQueue.forEach((item) => {
+        if (item.hash && !queuedItemByHash.has(item.hash)) {
+          queuedItemByHash.set(item.hash, item);
+        }
+      });
       const queuedLegacyNameByCategory = new Set(
         currentActiveQueue
           .filter((item) => !item.hash && normalizePhotoName(item.name))
           .map((item) => `${(item.categoria || '').trim().toLowerCase()}::${normalizePhotoName(item.name)}`)
       );
 
-      const batchHashes = new Set();
+      const batchItemByHash = new Map();
       const batchLegacyNameByCategory = new Set();
       const newItems = [];
+      const queueTargetMerges = new Map(); // queuedItemId -> { targetClientIds, isGeneral, targetLabels }
       const normalizedBatchCat = (batchCategory || '').trim().toLowerCase();
 
-      for (const file of files) {
+      for (const entry of entries) {
+        const file = entry.file;
+        if (!file) continue;
+        const entryClientIds = Array.isArray(entry.targetClientIds) ? entry.targetClientIds.filter(Boolean) : [];
+        const entryIsGeneral = !!entry.isGeneral;
+        const entryLabels = Array.isArray(entry.targetLabels) ? entry.targetLabels.filter(Boolean) : [];
+        const hasTurmaTargets = entryClientIds.length > 0 || entryIsGeneral;
+
         const normalizedName = normalizePhotoName(file.name);
         const fileHash = await computeFileHash(file);
         const catNameKey = normalizedName ? `${normalizedBatchCat}::${normalizedName}` : '';
 
+        // Caso 1: Mesma foto em outra pasta dentro deste mesmo lote -> mescla destinatários sem duplicar upload!
+        if (fileHash && batchItemByHash.has(fileHash)) {
+          const existingBatchItem = batchItemByHash.get(fileHash);
+          if (hasTurmaTargets) {
+            existingBatchItem.targetClientIds = Array.from(
+              new Set([...(existingBatchItem.targetClientIds || []), ...entryClientIds])
+            );
+            existingBatchItem.isGeneral = existingBatchItem.isGeneral || entryIsGeneral;
+            existingBatchItem.targetLabels = Array.from(
+              new Set([...(existingBatchItem.targetLabels || []), ...entryLabels])
+            );
+            mergedCrossFolderCount += 1;
+            continue;
+          }
+        }
+
+        // Caso 2: Foto já existe na galeria (mesmo hash) -> reaproveita photoId e vincula ao aluno sem reenviar!
         let duplicateReason = null;
-        if (fileHash && existingHashes.has(fileHash)) {
-          duplicateReason = 'Arquivo idêntico já existe na galeria';
-        } else if (fileHash && (queuedHashes.has(fileHash) || batchHashes.has(fileHash))) {
+        let reusedAssignment = false;
+        if (fileHash && existingPhotoByHash.has(fileHash)) {
+          const existingPhoto = existingPhotoByHash.get(fileHash);
+          if (hasTurmaTargets && existingPhoto?.id) {
+            recordTurmaAssignment(existingPhoto.id, entryClientIds, entryIsGeneral);
+            reusedCount += 1;
+            reusedAssignment = true;
+            duplicateReason = 'Já existe na galeria — vinculada ao destino sem reenviar';
+          } else {
+            duplicateReason = 'Arquivo idêntico já existe na galeria';
+          }
+        } else if (fileHash && queuedItemByHash.has(fileHash)) {
+          const queuedItem = queuedItemByHash.get(fileHash);
+          if (hasTurmaTargets && queuedItem) {
+            if (queuedItem.status === 'completed') {
+              recordTurmaAssignment(queuedItem.id, entryClientIds, entryIsGeneral);
+            } else {
+              const prevMerge = queueTargetMerges.get(queuedItem.id) || {
+                targetClientIds: [],
+                isGeneral: false,
+                targetLabels: []
+              };
+              queueTargetMerges.set(queuedItem.id, {
+                targetClientIds: Array.from(new Set([...prevMerge.targetClientIds, ...entryClientIds])),
+                isGeneral: prevMerge.isGeneral || entryIsGeneral,
+                targetLabels: Array.from(new Set([...prevMerge.targetLabels, ...entryLabels]))
+              });
+            }
+            mergedCrossFolderCount += 1;
+            continue;
+          }
           duplicateReason = 'Arquivo idêntico já está na fila';
         } else if (catNameKey && existingLegacyNameByCategory.has(catNameKey)) {
-          duplicateReason = 'Já existe nesta categoria (mesmo nome)';
+          const existingLegacy = existingLegacyNameByCategory.get(catNameKey);
+          if (hasTurmaTargets && existingLegacy?.id) {
+            recordTurmaAssignment(existingLegacy.id, entryClientIds, entryIsGeneral);
+            reusedCount += 1;
+            reusedAssignment = true;
+            duplicateReason = 'Já existe nesta categoria — vinculada ao destino sem reenviar';
+          } else {
+            duplicateReason = 'Já existe nesta categoria (mesmo nome)';
+          }
         } else if (!fileHash && catNameKey && (queuedLegacyNameByCategory.has(catNameKey) || batchLegacyNameByCategory.has(catNameKey))) {
           duplicateReason = 'Já está na fila de upload';
         }
 
-        if (!duplicateReason) {
-          if (fileHash) batchHashes.add(fileHash);
-          else if (catNameKey) batchLegacyNameByCategory.add(catNameKey);
-        }
-
-        newItems.push({
+        const itemObj = {
           id: `${file.name}-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
           name: file.name,
           size: file.size,
@@ -488,18 +691,234 @@ const compressImage = (file, highQuality = false) => {
           totalBytes: file.size,
           status: duplicateReason ? 'duplicate' : 'idle',
           duplicateReason,
+          reusedAssignment,
           forceDuplicate: false,
           error: null,
           categoria: batchCategory,
           destaque: batchDestaque,
           highQuality: batchHighQuality,
-          indexFaces: batchFaceIndex
+          indexFaces: forceDisableFaceIndex ? false : batchFaceIndex,
+          targetClientIds: entryClientIds,
+          isGeneral: entryIsGeneral,
+          targetLabels: entryLabels
+        };
+
+        if (!duplicateReason) {
+          if (fileHash) batchItemByHash.set(fileHash, itemObj);
+          else if (catNameKey) batchLegacyNameByCategory.add(catNameKey);
+        }
+
+        newItems.push(itemObj);
+      }
+
+      if (queueTargetMerges.size > 0) {
+        setQueue((prev) =>
+          prev.map((item) => {
+            const merge = queueTargetMerges.get(item.id);
+            if (!merge) return item;
+            return {
+              ...item,
+              targetClientIds: Array.from(new Set([...(item.targetClientIds || []), ...merge.targetClientIds])),
+              isGeneral: Boolean(item.isGeneral || merge.isGeneral),
+              targetLabels: Array.from(new Set([...(item.targetLabels || []), ...merge.targetLabels]))
+            };
+          })
+        );
+      }
+
+      if (newItems.length > 0) {
+        setQueue((prev) => [...prev, ...newItems]);
+      }
+
+      if (reusedCount > 0) {
+        flushTurmaAssignments();
+      }
+
+      return { reusedCount, mergedCrossFolderCount };
+    } finally {
+      setIsCheckingDuplicates(false);
+    }
+  };
+
+  const addFilesToQueue = async (fileList) => {
+    const files = Array.from(fileList || []).filter(isImageFile);
+    if (files.length === 0) return;
+
+    let targetClientIds = [];
+    let isGeneral = false;
+    let targetLabels = [];
+
+    if (isTurmaMode && batchTarget) {
+      if (batchTarget === '__GENERAL__') {
+        isGeneral = true;
+        targetLabels = ['Fotos Gerais'];
+      } else {
+        targetClientIds = [batchTarget];
+        targetLabels = [clientNameById.get(batchTarget) || 'Aluno'];
+        if (onAssignTurmaPhotosBatch && !linkedClientIdsSet.has(batchTarget)) {
+          Promise.resolve(onAssignTurmaPhotosBatch({ linkClientIds: [batchTarget] })).catch(() => {});
+        }
+      }
+    }
+
+    const entries = files.map((file) => ({
+      file,
+      targetClientIds,
+      isGeneral,
+      targetLabels
+    }));
+
+    await addStructuredEntriesToQueue(entries);
+  };
+
+  const handleFolderSelect = (e) => {
+    const rawFiles = Array.from(e.target.files || []).filter(isImageFile);
+    e.target.value = '';
+    if (rawFiles.length === 0) return;
+
+    const firstRel = rawFiles[0].webkitRelativePath || '';
+    const rootName = firstRel.includes('/') ? firstRel.split('/')[0] : 'Pasta Selecionada';
+    const folderMap = new Map();
+
+    rawFiles.forEach((file) => {
+      const rel = file.webkitRelativePath || file.name;
+      const parts = rel.split('/').filter(Boolean);
+      // Ex.: "PROVA DE FOTOS/Ana Clara/IMG_001.jpg" -> subpasta "Ana Clara"
+      // Ex.: "PROVA DE FOTOS/IMG_999.jpg" -> "(Raiz da pasta)"
+      const subName = parts.length >= 3 ? parts[1] : '(Raiz da pasta)';
+      if (!folderMap.has(subName)) folderMap.set(subName, []);
+      folderMap.get(subName).push(file);
+    });
+
+    const folders = Array.from(folderMap.entries()).map(([folderName, files]) => {
+      const isRootLoose = folderName === '(Raiz da pasta)';
+      const isGroup = !isRootLoose && isGroupFolderName(folderName);
+      const matchedClient = !isRootLoose && !isGroup ? findMatchingClient(folderName, turmaClients) : null;
+
+      let action = 'create';
+      if (isGroup) action = 'general';
+      else if (matchedClient) action = 'existing';
+      else if (isRootLoose) action = 'unassigned';
+
+      return {
+        folderName,
+        files,
+        action, // 'existing' | 'create' | 'general' | 'unassigned' | 'skip'
+        clientId: matchedClient?.id || '',
+        newClientName: isRootLoose ? '' : folderName,
+        newClientPhone: '',
+        newClientEmail: '',
+        isAlreadyLinked: matchedClient ? linkedClientIdsSet.has(matchedClient.id) : false
+      };
+    });
+
+    // Ordena: GRUPO/Gerais primeiro, depois ordem alfabética, e raiz solta por último
+    folders.sort((a, b) => {
+      if (a.folderName === '(Raiz da pasta)') return 1;
+      if (b.folderName === '(Raiz da pasta)') return -1;
+      if (a.action === 'general' && b.action !== 'general') return -1;
+      if (b.action === 'general' && a.action !== 'general') return 1;
+      return a.folderName.localeCompare(b.folderName, 'pt-BR');
+    });
+
+    setFolderImportSummary(null);
+    setFolderPlan({ rootName, folders });
+  };
+
+  const updateFolderPlanItem = (folderName, patch) => {
+    setFolderPlan((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        folders: prev.folders.map((f) => (f.folderName === folderName ? { ...f, ...patch } : f))
+      };
+    });
+  };
+
+  const handleConfirmFolderPlan = async () => {
+    if (!folderPlan || isConfirmingFolder) return;
+    setIsConfirmingFolder(true);
+    try {
+      let createdClientsCount = 0;
+      let assignedFoldersCount = 0;
+      const linkClientIds = new Set();
+      const entries = [];
+      const createdByFolder = new Map();
+
+      for (let i = 0; i < folderPlan.folders.length; i += 1) {
+        const folder = folderPlan.folders[i];
+        if (folder.action === 'skip') continue;
+
+        let targetClientIds = [];
+        let isGeneral = false;
+        let targetLabels = [];
+
+        if (folder.action === 'general') {
+          isGeneral = true;
+          targetLabels = [`Grupo/Gerais (${folder.folderName})`];
+          assignedFoldersCount += 1;
+        } else if (folder.action === 'existing' && folder.clientId) {
+          targetClientIds = [folder.clientId];
+          targetLabels = [clientNameById.get(folder.clientId) || folder.folderName];
+          linkClientIds.add(folder.clientId);
+          assignedFoldersCount += 1;
+        } else if (folder.action === 'create') {
+          const cleanName = (folder.newClientName || folder.folderName || '').trim();
+          if (cleanName && onCreateClient) {
+            const uniqueId = `cli_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 7)}`;
+            const created = await Promise.resolve(
+              onCreateClient({
+                id: uniqueId,
+                nome: cleanName,
+                telefone: (folder.newClientPhone || '').trim(),
+                email: (folder.newClientEmail || '').trim(),
+                origem: 'turma_pasta'
+              })
+            );
+            const finalId = created?.id || uniqueId;
+            createdByFolder.set(folder.folderName, { id: finalId, nome: created?.nome || cleanName });
+            targetClientIds = [finalId];
+            targetLabels = [created?.nome || cleanName];
+            linkClientIds.add(finalId);
+            createdClientsCount += 1;
+            assignedFoldersCount += 1;
+          }
+        }
+
+        folder.files.forEach((file) => {
+          entries.push({
+            file,
+            targetClientIds,
+            isGeneral,
+            targetLabels
+          });
         });
       }
 
-      setQueue((prev) => [...prev, ...newItems]);
+      if (onAssignTurmaPhotosBatch && linkClientIds.size > 0) {
+        await Promise.resolve(
+          onAssignTurmaPhotosBatch({ linkClientIds: Array.from(linkClientIds) })
+        );
+      }
+
+      // Garante reconhecimento facial desligado neste fluxo de pastas separadas no Lightroom
+      setBatchFaceIndex(false);
+      const { reusedCount, mergedCrossFolderCount } = await addStructuredEntriesToQueue(entries, {
+        forceDisableFaceIndex: true
+      });
+
+      setFolderImportSummary({
+        rootName: folderPlan.rootName,
+        createdClientsCount,
+        reusedPhotosCount: reusedCount,
+        mergedCrossFolderCount,
+        assignedFoldersCount
+      });
+      setFolderPlan(null);
+    } catch (err) {
+      console.error('[TURMA PASTA] Erro ao preparar importação da pasta:', err);
     } finally {
-      setIsCheckingDuplicates(false);
+      setIsConfirmingFolder(false);
     }
   };
 
@@ -566,6 +985,50 @@ const compressImage = (file, highQuality = false) => {
     !isCheckingDuplicates &&
     queue.every((item) => item.status === 'completed' || item.status === 'failed' || item.status === 'duplicate');
   const onlyDuplicates = isUploadFinished && totalFiles === 0 && duplicateFiles > 0;
+  const reusedDuplicatesCount = queue.filter((item) => item.status === 'duplicate' && item.reusedAssignment).length;
+
+  useEffect(() => {
+    if (isUploadFinished) {
+      flushTurmaAssignments();
+      flushFaceDescriptors();
+    }
+  }, [isUploadFinished, flushTurmaAssignments, flushFaceDescriptors]);
+
+  const folderPlanStats = useMemo(() => {
+    if (!folderPlan) return null;
+    let totalPhotos = 0;
+    let activeFolders = 0;
+    let newStudentsCount = 0;
+    let existingStudentsCount = 0;
+    let generalFoldersCount = 0;
+    let generalPhotosCount = 0;
+    let invalidCreateCount = 0;
+
+    folderPlan.folders.forEach((f) => {
+      if (f.action === 'skip') return;
+      activeFolders += 1;
+      totalPhotos += f.files.length;
+      if (f.action === 'create') {
+        newStudentsCount += 1;
+        if (!(f.newClientName || '').trim()) invalidCreateCount += 1;
+      } else if (f.action === 'existing' && f.clientId) {
+        existingStudentsCount += 1;
+      } else if (f.action === 'general') {
+        generalFoldersCount += 1;
+        generalPhotosCount += f.files.length;
+      }
+    });
+
+    return {
+      totalPhotos,
+      activeFolders,
+      newStudentsCount,
+      existingStudentsCount,
+      generalFoldersCount,
+      generalPhotosCount,
+      invalidCreateCount
+    };
+  }, [folderPlan]);
 
   return (
     <div className="w-full max-w-2xl mx-auto p-6 bg-white border border-stone-200 rounded-xl shadow-lg text-stone-900 font-sans animate-scale-in">
@@ -661,6 +1124,47 @@ const compressImage = (file, highQuality = false) => {
             </span>
           </div>
 
+          {/* Opção Opcional: Destinatário direto do lote (Modo Turma) */}
+          {isTurmaMode && !folderPlan && (
+            <div className="w-full pt-2.5 mt-1 border-t border-stone-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex flex-col gap-1 flex-1">
+                <label className="text-[9px] font-bold uppercase tracking-widest text-indigo-700">
+                  🎓 Destinatário do lote (Modo Turma — dispensa reconhecimento facial):
+                </label>
+                <select
+                  value={batchTarget}
+                  onChange={(e) => setBatchTarget(e.target.value)}
+                  className="px-2.5 py-1.5 border border-indigo-200 rounded bg-white text-xs text-stone-800 focus:outline-none focus:border-indigo-600 cursor-pointer"
+                >
+                  <option value="">Sem atribuição automática (conferir depois)</option>
+                  <option value="__GENERAL__">👥 Fotos Gerais da Turma (todos os alunos veem)</option>
+                  {sortedTurmaClients.filter((c) => linkedClientIdsSet.has(c.id)).length > 0 && (
+                    <optgroup label="Alunos já vinculados à Turma">
+                      {sortedTurmaClients
+                        .filter((c) => linkedClientIdsSet.has(c.id))
+                        .map((c) => (
+                          <option key={c.id} value={c.id}>
+                            👤 {c.nome}
+                          </option>
+                        ))}
+                    </optgroup>
+                  )}
+                  {sortedTurmaClients.filter((c) => !linkedClientIdsSet.has(c.id)).length > 0 && (
+                    <optgroup label="Outros Clientes Cadastrados (vincula à Turma)">
+                      {sortedTurmaClients
+                        .filter((c) => !linkedClientIdsSet.has(c.id))
+                        .map((c) => (
+                          <option key={c.id} value={c.id}>
+                            + {c.nome}
+                          </option>
+                        ))}
+                    </optgroup>
+                  )}
+                </select>
+              </div>
+            </div>
+          )}
+
           {/* Opção Opcional: Reconhecimento Facial durante o Upload */}
           {onSaveFaceDescriptors && (
             <div className="w-full pt-2.5 mt-1 border-t border-stone-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -705,10 +1209,16 @@ const compressImage = (file, highQuality = false) => {
             </div>
             <div>
               <h3 className="font-serif-editorial text-lg text-amber-900 font-medium">
-                {duplicateFiles === 1 ? 'Foto duplicada ignorada' : `${duplicateFiles} fotos duplicadas ignoradas`}
+                {reusedDuplicatesCount > 0
+                  ? `${reusedDuplicatesCount} foto(s) vinculada(s) sem precisar reenviar`
+                  : duplicateFiles === 1
+                  ? 'Foto duplicada ignorada'
+                  : `${duplicateFiles} fotos duplicadas ignoradas`}
               </h3>
               <p className="text-xs text-amber-800/80 mt-1 max-w-md mx-auto leading-relaxed">
-                Todas as fotos selecionadas já existem nesta galeria e foram ignoradas automaticamente. Caso queira enviar alguma mesmo assim, clique em <strong>Enviar mesmo assim</strong> na lista abaixo.
+                {reusedDuplicatesCount > 0
+                  ? `${reusedDuplicatesCount} foto(s) já existia(m) na galeria e foi(foram) vinculada(s) aos alunos/grupo sem precisar reenviar.`
+                  : 'Todas as fotos selecionadas já existem nesta galeria e foram ignoradas automaticamente. Caso queira enviar alguma mesmo assim, clique em Enviar mesmo assim na lista abaixo.'}
               </p>
             </div>
             <div className="pt-2 flex justify-center gap-3">
@@ -716,6 +1226,7 @@ const compressImage = (file, highQuality = false) => {
                 onClick={() => {
                   setQueue([]);
                   setBatchDestaque(false);
+                  setFolderImportSummary(null);
                 }}
                 className="px-4 py-2 border border-amber-300 text-amber-900 rounded text-xs font-bold uppercase tracking-widest hover:bg-amber-100/60 transition-colors"
               >
@@ -745,12 +1256,27 @@ const compressImage = (file, highQuality = false) => {
                   ? `${completedFiles} foto(s) nova(s) enviada(s) com sucesso. ${duplicateFiles} duplicada(s) já existente(s) foram ignoradas automaticamente.`
                   : 'Todas as fotos foram carregadas, otimizadas e integradas com sucesso à galeria de seleção.'}
               </p>
+              {folderImportSummary && (
+                <div className="mt-2 inline-flex flex-wrap items-center justify-center gap-2 text-[10px] font-semibold text-emerald-900 bg-white/80 border border-emerald-200 rounded-lg px-3 py-1.5">
+                  <span>📁 Pasta: {folderImportSummary.rootName}</span>
+                  {folderImportSummary.createdClientsCount > 0 && (
+                    <span>• ✨ {folderImportSummary.createdClientsCount} novo(s) aluno(s) cadastrado(s)</span>
+                  )}
+                  {folderImportSummary.reusedPhotosCount > 0 && (
+                    <span>• 🔗 {folderImportSummary.reusedPhotosCount} já existente(s) vinculada(s)</span>
+                  )}
+                  {folderImportSummary.mergedCrossFolderCount > 0 && (
+                    <span>• ⚡ {folderImportSummary.mergedCrossFolderCount} compartilhada(s) entre pastas (enviada 1x)</span>
+                  )}
+                </div>
+              )}
             </div>
             <div className="pt-2 flex justify-center gap-3">
               <button
                 onClick={() => {
                   setQueue([]);
                   setBatchDestaque(false);
+                  setFolderImportSummary(null);
                 }}
                 className="px-4 py-2 border border-emerald-200 text-emerald-800 rounded text-xs font-bold uppercase tracking-widest hover:bg-emerald-100/50 transition-colors"
               >
@@ -767,43 +1293,274 @@ const compressImage = (file, highQuality = false) => {
             </div>
           </div>
         )
-      ) : (
-        <div
-          onDragOver={handleDragOver}
-          onDragLeave={handleDragLeave}
-          onDrop={handleDrop}
-          className={`relative border-2 border-dashed rounded-lg p-8 flex flex-col items-center justify-center transition-all duration-350 cursor-pointer ${
-            isDragging
-              ? 'border-stone-900 bg-stone-50/80 scale-[0.99]'
-              : 'border-stone-300 hover:border-stone-400 bg-stone-50/20'
-          }`}
-        >
-          <input
-            type="file"
-            multiple
-            accept="image/*"
-            onChange={handleFileChange}
-            className="absolute inset-0 opacity-0 cursor-pointer z-10"
-          />
-
-          <div className="w-10 h-10 rounded-lg bg-stone-100 border border-stone-200/60 flex items-center justify-center text-stone-600 mb-3">
-            <svg className="w-5 h-5 text-stone-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
-            </svg>
+      ) : folderPlan ? (
+        /* Tela de Conferência e Mapeamento de Pasta da Turma (ex.: PROVA DE FOTOS) */
+        <div className="mb-5 border border-indigo-200 bg-indigo-50/30 rounded-xl p-4 space-y-4 animate-scale-in">
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-indigo-200/70 pb-3">
+            <div>
+              <span className="text-[9px] font-bold uppercase tracking-widest text-indigo-700 bg-indigo-100 border border-indigo-200 px-2 py-0.5 rounded">
+                Importação de Pasta da Turma • Custo IA: R$ 0,00
+              </span>
+              <h3 className="text-sm font-bold text-stone-900 mt-1.5 flex items-center gap-1.5">
+                <span>📁</span>
+                <span>{folderPlan.rootName}</span>
+              </h3>
+              <p className="text-[11px] text-stone-600 mt-0.5">
+                Confira o destino de cada subpasta antes de iniciar. Alunos novos serão cadastrados e vinculados automaticamente à turma.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setFolderPlan(null)}
+              disabled={isConfirmingFolder}
+              className="text-[10px] font-bold uppercase tracking-wider text-stone-500 hover:text-stone-900 px-2 py-1 border border-stone-200 bg-white rounded"
+            >
+              Cancelar
+            </button>
           </div>
-          
-          <p className="text-xs font-bold text-stone-800 tracking-wider text-center">
-            {isCheckingDuplicates
-              ? 'Verificando fotos duplicadas...'
-              : (
-                <>
-                  Arraste e solte fotos ou <span className="text-stone-600 underline">procure em seu dispositivo</span>
-                </>
+
+          {/* Resumo Rápido */}
+          {folderPlanStats && (
+            <div className="flex flex-wrap gap-2 text-[10px] font-bold">
+              <span className="px-2 py-1 rounded bg-white border border-stone-200 text-stone-700">
+                📂 {folderPlanStats.activeFolders} subpasta(s)
+              </span>
+              <span className="px-2 py-1 rounded bg-white border border-stone-200 text-stone-700">
+                🖼️ {folderPlanStats.totalPhotos} foto(s)
+              </span>
+              {folderPlanStats.newStudentsCount > 0 && (
+                <span className="px-2 py-1 rounded bg-emerald-50 border border-emerald-200 text-emerald-800">
+                  ✨ {folderPlanStats.newStudentsCount} novo(s) aluno(s) para cadastrar
+                </span>
               )}
-          </p>
-          <p className="text-[10px] text-stone-400 mt-1 font-medium">
-            Fotos já existentes nesta galeria são detectadas e ignoradas automaticamente
-          </p>
+              {folderPlanStats.existingStudentsCount > 0 && (
+                <span className="px-2 py-1 rounded bg-indigo-50 border border-indigo-200 text-indigo-800">
+                  👤 {folderPlanStats.existingStudentsCount} aluno(s) já cadastrado(s)
+                </span>
+              )}
+              {folderPlanStats.generalFoldersCount > 0 && (
+                <span className="px-2 py-1 rounded bg-amber-50 border border-amber-200 text-amber-900">
+                  👥 {folderPlanStats.generalPhotosCount} foto(s) em Grupo/Gerais
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* Lista de Subpastas para Mapeamento */}
+          <div className="space-y-2 max-h-96 overflow-y-auto pr-1 scrollbar-thin">
+            {folderPlan.folders.map((folder) => {
+              const selectValue =
+                folder.action === 'existing'
+                  ? `existing:${folder.clientId}`
+                  : folder.action;
+
+              return (
+                <div
+                  key={folder.folderName}
+                  className={`p-3 rounded-lg border transition-colors ${
+                    folder.action === 'skip'
+                      ? 'bg-stone-100/70 border-stone-200 opacity-60'
+                      : folder.action === 'general'
+                      ? 'bg-amber-50/70 border-amber-200'
+                      : folder.action === 'create'
+                      ? 'bg-emerald-50/50 border-emerald-200'
+                      : 'bg-white border-stone-200'
+                  }`}
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-xs font-bold text-stone-900 truncate">
+                          📁 {folder.folderName}
+                        </span>
+                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-white border border-stone-200 text-stone-600">
+                          {folder.files.length} {folder.files.length === 1 ? 'foto' : 'fotos'}
+                        </span>
+                        {folder.action === 'existing' && folder.isAlreadyLinked && (
+                          <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800">
+                            Já na turma
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <select
+                      value={selectValue}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val.startsWith('existing:')) {
+                          const cid = val.slice('existing:'.length);
+                          updateFolderPlanItem(folder.folderName, {
+                            action: 'existing',
+                            clientId: cid,
+                            isAlreadyLinked: linkedClientIdsSet.has(cid)
+                          });
+                        } else {
+                          updateFolderPlanItem(folder.folderName, {
+                            action: val,
+                            clientId: '',
+                            isAlreadyLinked: false
+                          });
+                        }
+                      }}
+                      className="px-2 py-1.5 border border-stone-300 rounded bg-white text-[11px] font-medium text-stone-800 focus:outline-none focus:border-indigo-600 cursor-pointer sm:max-w-[260px]"
+                    >
+                      {onCreateClient && (
+                        <option value="create">✨ Criar novo aluno e vincular</option>
+                      )}
+                      <option value="general">👥 Fotos Gerais da Turma (GRUPO)</option>
+                      <option value="unassigned">📂 Subir sem atribuir (conferir depois)</option>
+                      <option value="skip">🚫 Ignorar esta pasta</option>
+                      {sortedTurmaClients.length > 0 && (
+                        <optgroup label="Vincular a aluno já cadastrado">
+                          {sortedTurmaClients.map((c) => (
+                            <option key={c.id} value={`existing:${c.id}`}>
+                              👤 {c.nome}{linkedClientIdsSet.has(c.id) ? ' (na turma)' : ''}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                    </select>
+                  </div>
+
+                  {/* Campos inline quando for criar novo aluno */}
+                  {folder.action === 'create' && onCreateClient && (
+                    <div className="mt-2.5 pt-2 border-t border-emerald-200/70 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <input
+                        type="text"
+                        value={folder.newClientName}
+                        onChange={(e) =>
+                          updateFolderPlanItem(folder.folderName, { newClientName: e.target.value })
+                        }
+                        placeholder="Nome do aluno *"
+                        className="px-2 py-1 border border-emerald-300 rounded bg-white text-[11px] text-stone-900 focus:outline-none focus:border-emerald-600"
+                      />
+                      <input
+                        type="text"
+                        value={folder.newClientPhone}
+                        onChange={(e) =>
+                          updateFolderPlanItem(folder.folderName, { newClientPhone: e.target.value })
+                        }
+                        placeholder="WhatsApp (opcional)"
+                        className="px-2 py-1 border border-stone-200 rounded bg-white text-[11px] text-stone-800 focus:outline-none focus:border-stone-500"
+                      />
+                      <input
+                        type="email"
+                        value={folder.newClientEmail}
+                        onChange={(e) =>
+                          updateFolderPlanItem(folder.folderName, { newClientEmail: e.target.value })
+                        }
+                        placeholder="E-mail (opcional)"
+                        className="px-2 py-1 border border-stone-200 rounded bg-white text-[11px] text-stone-800 focus:outline-none focus:border-stone-500"
+                      />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-indigo-200/70">
+            <p className="text-[10px] text-stone-500">
+              Dica: depois do upload, você pode separar as subcategorias por aluno na aba <strong>Conferência</strong> da Turma.
+            </p>
+            <div className="flex items-center gap-2 ml-auto">
+              <button
+                type="button"
+                onClick={() => setFolderPlan(null)}
+                disabled={isConfirmingFolder}
+                className="px-3.5 py-2 border border-stone-300 bg-white hover:bg-stone-50 text-stone-700 rounded text-[11px] font-bold uppercase tracking-wider"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmFolderPlan}
+                disabled={
+                  isConfirmingFolder ||
+                  !folderPlanStats ||
+                  folderPlanStats.totalPhotos === 0 ||
+                  folderPlanStats.invalidCreateCount > 0
+                }
+                className="px-4 py-2 bg-stone-900 hover:bg-stone-800 disabled:opacity-50 text-white rounded text-[11px] font-bold uppercase tracking-wider shadow transition-all"
+              >
+                {isConfirmingFolder
+                  ? 'Preparando alunos e fila...'
+                  : `Confirmar e Enviar (${folderPlanStats?.totalPhotos || 0} fotos)`}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {isTurmaMode && (
+            <div className="p-3.5 bg-indigo-50/70 border border-indigo-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-indigo-950 flex items-center gap-1.5">
+                  <span>📁</span>
+                  <span>Importar Pasta da Turma (Lightroom)</span>
+                </div>
+                <p className="text-[10.5px] text-indigo-900/80 mt-0.5 leading-relaxed">
+                  Selecione sua pasta principal (ex.: <strong>PROVA DE FOTOS</strong>) com subpastas por aluno e pasta <strong>GRUPO</strong>. Cadastra alunos novos e distribui sem usar reconhecimento facial.
+                </p>
+              </div>
+              <input
+                ref={folderInputRef}
+                type="file"
+                webkitdirectory=""
+                directory=""
+                multiple
+                onChange={handleFolderSelect}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => folderInputRef.current && folderInputRef.current.click()}
+                disabled={isCheckingDuplicates}
+                className="flex-shrink-0 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-lg text-[10px] font-bold uppercase tracking-wider shadow-sm transition-colors cursor-pointer"
+              >
+                Selecionar Pasta
+              </button>
+            </div>
+          )}
+
+          <div
+            onDragOver={handleDragOver}
+            onDragLeave={handleDragLeave}
+            onDrop={handleDrop}
+            className={`relative border-2 border-dashed rounded-lg p-8 flex flex-col items-center justify-center transition-all duration-350 cursor-pointer ${
+              isDragging
+                ? 'border-stone-900 bg-stone-50/80 scale-[0.99]'
+                : 'border-stone-300 hover:border-stone-400 bg-stone-50/20'
+            }`}
+          >
+            <input
+              type="file"
+              multiple
+              accept="image/*"
+              onChange={handleFileChange}
+              className="absolute inset-0 opacity-0 cursor-pointer z-10"
+            />
+
+            <div className="w-10 h-10 rounded-lg bg-stone-100 border border-stone-200/60 flex items-center justify-center text-stone-600 mb-3">
+              <svg className="w-5 h-5 text-stone-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+              </svg>
+            </div>
+            
+            <p className="text-xs font-bold text-stone-800 tracking-wider text-center">
+              {isCheckingDuplicates
+                ? 'Verificando fotos duplicadas...'
+                : (
+                  <>
+                    Arraste e solte fotos ou <span className="text-stone-600 underline">procure em seu dispositivo</span>
+                  </>
+                )}
+            </p>
+            <p className="text-[10px] text-stone-400 mt-1 font-medium">
+              Fotos já existentes nesta galeria são detectadas e ignoradas automaticamente
+            </p>
+          </div>
         </div>
       )}
 
@@ -960,17 +1717,24 @@ const compressImage = (file, highQuality = false) => {
                       </div>
                     )}
 
-                    {/* Visualização da categoria/destaque salvos durante e após o upload */}
-                    {(isUploading || isDone) && (
+                    {/* Visualização da categoria/destaque/destino salvos durante e após o upload */}
+                    {(isUploading || isDone || (isIdle && item.targetLabels && item.targetLabels.length > 0)) && (
                       <div className="flex items-center gap-2 mb-1 flex-wrap">
-                        {item.categoria && (
+                        {(isUploading || isDone) && item.categoria && (
                           <span className="text-[8px] font-bold uppercase tracking-wider px-1.5 py-0.2 bg-stone-100 text-stone-600 rounded border border-stone-200/50">
                             📁 {item.categoria}
                           </span>
                         )}
-                        {item.destaque && (
+                        {(isUploading || isDone) && item.destaque && (
                           <span className="text-[8px] font-bold uppercase tracking-wider px-1.5 py-0.2 bg-amber-50 text-amber-700 rounded border border-amber-205">
                             ★ Capa
+                          </span>
+                        )}
+                        {item.targetLabels && item.targetLabels.length > 0 && (
+                          <span className="text-[8px] font-bold uppercase tracking-wider px-1.5 py-0.2 bg-indigo-50 text-indigo-800 rounded border border-indigo-200">
+                            {item.isGeneral ? '👥 ' : '👤 '}
+                            {item.targetLabels.slice(0, 2).join(', ')}
+                            {item.targetLabels.length > 2 ? ` +${item.targetLabels.length - 2}` : ''}
                           </span>
                         )}
                       </div>

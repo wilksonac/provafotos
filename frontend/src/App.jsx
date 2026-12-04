@@ -2063,6 +2063,76 @@ export default function App() {
     }
   };
 
+  // Acrescenta em lote (sem sobrescrever) vínculos de alunos, fotos_visiveis e fotos_gerais_turma durante upload por pasta
+  const handleAssignTurmaPhotosBatch = async (
+    eventId,
+    { clientPhotoIdsMap = {}, generalPhotoIds = [], linkClientIds = [] } = {}
+  ) => {
+    if (!eventId) return;
+
+    const cleanLinkIds = Array.from(
+      new Set([
+        ...(Array.isArray(linkClientIds) ? linkClientIds : []),
+        ...Object.keys(clientPhotoIdsMap || {})
+      ].filter(Boolean))
+    );
+    const cleanGeneralIds = Array.from(new Set((generalPhotoIds || []).filter(Boolean)));
+    const cleanClientEntries = Object.entries(clientPhotoIdsMap || {})
+      .map(([cid, ids]) => [cid, Array.from(new Set((ids || []).filter(Boolean)))])
+      .filter(([cid, ids]) => Boolean(cid) && ids.length > 0);
+
+    if (cleanLinkIds.length === 0 && cleanGeneralIds.length === 0 && cleanClientEntries.length === 0) {
+      return;
+    }
+
+    const applyPatchToEvent = (evt) => {
+      if (!evt || evt.id !== eventId) return evt;
+      const nextPermitted = Array.from(
+        new Set([...(evt.clientes_permitidos || []), ...cleanLinkIds])
+      );
+      const nextSelections = { ...(evt.selecoes_clientes || {}) };
+      cleanClientEntries.forEach(([cid, ids]) => {
+        const prevClient = nextSelections[cid] || {};
+        nextSelections[cid] = {
+          ...prevClient,
+          fotos_visiveis: Array.from(new Set([...(prevClient.fotos_visiveis || []), ...ids]))
+        };
+      });
+      const nextGeneral =
+        cleanGeneralIds.length > 0
+          ? Array.from(new Set([...(evt.fotos_gerais_turma || []), ...cleanGeneralIds]))
+          : evt.fotos_gerais_turma;
+
+      return {
+        ...evt,
+        clientes_permitidos: nextPermitted,
+        selecoes_clientes: nextSelections,
+        ...(cleanGeneralIds.length > 0 ? { fotos_gerais_turma: nextGeneral } : {})
+      };
+    };
+
+    setEventos((prev) => prev.map(applyPatchToEvent));
+    if (magicEvent && magicEvent.id === eventId) {
+      setMagicEvent((prev) => applyPatchToEvent(prev));
+    }
+
+    if (db) {
+      const firestorePayload = {};
+      if (cleanLinkIds.length > 0) {
+        firestorePayload.clientes_permitidos = arrayUnion(...cleanLinkIds);
+      }
+      cleanClientEntries.forEach(([cid, ids]) => {
+        firestorePayload[`selecoes_clientes.${cid}.fotos_visiveis`] = arrayUnion(...ids);
+      });
+      if (cleanGeneralIds.length > 0) {
+        firestorePayload.fotos_gerais_turma = arrayUnion(...cleanGeneralIds);
+      }
+      if (Object.keys(firestorePayload).length > 0) {
+        await updateDoc(doc(db, 'eventos', eventId), firestorePayload);
+      }
+    }
+  };
+
   // Importa/Agrega galerias individuais existentes para dentro da Galeria da Turma SEM apagar nem modificar as galerias originais (backup intacto)
   const handleImportGalleriesIntoTurma = async (targetEventId, sourceEventIds = [], targetCategory = '') => {
     const targetEvent = eventos.find((e) => e.id === targetEventId);
@@ -4601,6 +4671,11 @@ export default function App() {
                 eventId={activeEvent.id}
                 categories={activeEvent.categorias_fotos || ['Destaques', 'Preparativos', 'Cerimônia', 'Recepção']}
                 existingPhotos={activeEvent.fotos || []}
+                isTurmaMode={Boolean(activeEvent.modo_turma)}
+                turmaClients={clientes}
+                linkedClientIds={activeEvent.clientes_permitidos || []}
+                onCreateClient={handleAddCliente}
+                onAssignTurmaPhotosBatch={(payload) => handleAssignTurmaPhotosBatch(activeEvent.id, payload)}
                 onUploadSuccess={handleUploadSuccess}
                 onSaveFaceDescriptors={(entriesMap) => handleSaveFaceDescriptorsBatch(activeEvent.id, entriesMap)}
                 onFinished={() => setActiveTab('admin')}

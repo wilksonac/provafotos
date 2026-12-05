@@ -475,7 +475,7 @@ export default function TurmaManagerModal({
       onClick={onClose}
     >
       <div
-        className="bg-white w-full max-w-5xl max-h-[92vh] rounded-2xl shadow-2xl border border-stone-200 flex flex-col overflow-hidden"
+        className="bg-white text-stone-800 w-full max-w-5xl max-h-[92vh] rounded-2xl shadow-2xl border border-stone-200 flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Input oculto para subir foto de referência do rosto */}
@@ -548,14 +548,14 @@ export default function TurmaManagerModal({
                   value={studentSearch}
                   onChange={(e) => setStudentSearch(e.target.value)}
                   placeholder="Filtrar aluno por nome ou e-mail..."
-                  className="px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-stone-900 flex-1"
+                  className="px-3 py-2 bg-white text-stone-900 placeholder:text-stone-400 border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-stone-900 flex-1"
                 />
                 {unlinkedClients.length > 0 && onAssociateClientToEvent && (
                   <div className="flex items-center gap-1.5">
                     <select
                       value={associateClientId}
                       onChange={(e) => setAssociateClientId(e.target.value)}
-                      className="px-2.5 py-2 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-stone-900 max-w-[220px]"
+                      className="px-2.5 py-2 bg-white text-stone-900 border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-stone-900 max-w-[220px]"
                     >
                       <option value="">+ Vincular cliente cadastrado...</option>
                       {unlinkedClients.map((c) => (
@@ -745,7 +745,7 @@ export default function TurmaManagerModal({
                     value={importCategory}
                     onChange={(e) => setImportCategory(e.target.value)}
                     placeholder="Ex.: Ensaio, Colação, Baile..."
-                    className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-stone-900"
+                    className="w-full px-3 py-2 bg-white text-stone-900 placeholder:text-stone-400 border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-stone-900"
                   />
                 </div>
                 <div>
@@ -757,7 +757,7 @@ export default function TurmaManagerModal({
                     value={importSearch}
                     onChange={(e) => setImportSearch(e.target.value)}
                     placeholder="Digite o nome da galeria..."
-                    className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-stone-900"
+                    className="w-full px-3 py-2 bg-white text-stone-900 placeholder:text-stone-400 border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-stone-900"
                   />
                 </div>
               </div>
@@ -1127,25 +1127,57 @@ export default function TurmaManagerModal({
 
               {/* Barra de Ações em Lote */}
               <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-indigo-50/70 border border-indigo-200 text-xs">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <span className="font-bold text-indigo-900">
                     {selectedConfPhotoIds.size} selecionada(s)
                   </span>
-                  {confPagePhotos.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const allOnPage = confPagePhotos.every((p) => selectedConfPhotoIds.has(p.id));
-                        if (allOnPage) {
-                          setSelectedConfPhotoIds(new Set());
-                        } else {
-                          setSelectedConfPhotoIds(new Set(confPagePhotos.map((p) => p.id)));
-                        }
-                      }}
-                      className="text-[10px] underline font-bold text-indigo-700 cursor-pointer"
-                    >
-                      Selecionar página
-                    </button>
+                  {confFilteredPhotos.length > 0 && (
+                    <>
+                      {confTotalPages > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const allOnPage = confPagePhotos.every((p) => selectedConfPhotoIds.has(p.id));
+                            setSelectedConfPhotoIds((prev) => {
+                              const next = new Set(prev);
+                              if (allOnPage) {
+                                confPagePhotos.forEach((p) => next.delete(p.id));
+                              } else {
+                                confPagePhotos.forEach((p) => next.add(p.id));
+                              }
+                              return next;
+                            });
+                          }}
+                          className="text-[10px] underline font-bold text-indigo-700 cursor-pointer"
+                        >
+                          Selecionar página
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const allFilteredSelected = confFilteredPhotos.every((p) => selectedConfPhotoIds.has(p.id));
+                          if (allFilteredSelected) {
+                            setSelectedConfPhotoIds(new Set());
+                          } else {
+                            setSelectedConfPhotoIds(new Set(confFilteredPhotos.map((p) => p.id)));
+                          }
+                        }}
+                        className="text-[10px] underline font-bold text-emerald-700 cursor-pointer"
+                        title="Seleciona todas as fotos do filtro atual em todas as páginas"
+                      >
+                        Selecionar todas ({confFilteredPhotos.length})
+                      </button>
+                      {selectedConfPhotoIds.size > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedConfPhotoIds(new Set())}
+                          className="text-[10px] underline text-stone-500 hover:text-stone-800 cursor-pointer"
+                        >
+                          Limpar
+                        </button>
+                      )}
+                    </>
                   )}
                 </div>
 
@@ -1163,7 +1195,7 @@ export default function TurmaManagerModal({
                     <select
                       value={assignTargetClientId}
                       onChange={(e) => setAssignTargetClientId(e.target.value)}
-                      className="px-2 py-1.5 bg-white border border-indigo-200 rounded-lg text-[11px] max-w-[170px]"
+                      className="px-2 py-1.5 bg-white text-stone-900 border border-indigo-200 rounded-lg text-[11px] max-w-[170px]"
                     >
                       <option value="">Atribuir ao aluno...</option>
                       {turmaClients.map((c) => (
@@ -1190,7 +1222,7 @@ export default function TurmaManagerModal({
                         value={bulkTargetCategory}
                         onChange={(e) => setBulkTargetCategory(e.target.value)}
                         placeholder="Mover p/ categoria..."
-                        className="px-2 py-1.5 bg-white border border-emerald-300 rounded-lg text-[11px] w-[145px] focus:outline-none focus:border-emerald-700"
+                        className="px-2 py-1.5 bg-white text-stone-900 placeholder:text-stone-400 border border-emerald-300 rounded-lg text-[11px] w-[145px] focus:outline-none focus:border-emerald-700"
                       />
                       <datalist id="turma-bulk-categories">
                         {categoriesList.map((cat) => (
@@ -1280,7 +1312,7 @@ export default function TurmaManagerModal({
                         type="button"
                         disabled={safeConfPage <= 1}
                         onClick={() => setConfPage(Math.max(1, safeConfPage - 1))}
-                        className="px-3 py-1 rounded border border-stone-200 disabled:opacity-40 cursor-pointer"
+                        className="px-3 py-1 rounded bg-white text-stone-700 border border-stone-200 disabled:opacity-40 cursor-pointer"
                       >
                         ← Anterior
                       </button>
@@ -1291,7 +1323,7 @@ export default function TurmaManagerModal({
                         type="button"
                         disabled={safeConfPage >= confTotalPages}
                         onClick={() => setConfPage(Math.min(confTotalPages, safeConfPage + 1))}
-                        className="px-3 py-1 rounded border border-stone-200 disabled:opacity-40 cursor-pointer"
+                        className="px-3 py-1 rounded bg-white text-stone-700 border border-stone-200 disabled:opacity-40 cursor-pointer"
                       >
                         Próxima →
                       </button>
@@ -1311,7 +1343,7 @@ export default function TurmaManagerModal({
           onClick={() => setFacePickerModal(null)}
         >
           <div
-            className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4"
+            className="bg-white text-stone-800 rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
@@ -1356,7 +1388,7 @@ export default function TurmaManagerModal({
             onClick={() => setGalleryPhotoPickerClient(null)}
           >
             <div
-              className="bg-white rounded-2xl max-w-3xl w-full max-h-[85vh] flex flex-col overflow-hidden shadow-2xl"
+              className="bg-white text-stone-800 rounded-2xl max-w-3xl w-full max-h-[85vh] flex flex-col overflow-hidden shadow-2xl"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="px-5 py-3.5 border-b border-stone-200 flex items-center justify-between">
@@ -1415,7 +1447,7 @@ export default function TurmaManagerModal({
             onClick={() => setManagePhotosClient(null)}
           >
             <div
-              className="bg-white rounded-2xl max-w-4xl w-full max-h-[85vh] flex flex-col overflow-hidden shadow-2xl"
+              className="bg-white text-stone-800 rounded-2xl max-w-4xl w-full max-h-[85vh] flex flex-col overflow-hidden shadow-2xl"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="px-5 py-3.5 border-b border-stone-200 flex items-center justify-between">

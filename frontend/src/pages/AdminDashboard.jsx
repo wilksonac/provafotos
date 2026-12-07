@@ -108,6 +108,7 @@ export default function AdminDashboard({
   onUpdateEvento,
   onAssociateClientToEvent,
   onBatchImportFormaturaClients,
+  onSplitMergedSiblingsInTurma,
   onUnassociateClient,
   onUpdateClientSelectionLimit,
   onUpdateClientSelectionExtras,
@@ -6933,6 +6934,7 @@ export default function AdminDashboard({
               onUpdateClientSelectionLimit={onUpdateClientSelectionLimit}
               onAssociateClientToEvent={onAssociateClientToEvent}
               onBatchImportFormaturaClients={onBatchImportFormaturaClients}
+              onSplitMergedSiblingsInTurma={onSplitMergedSiblingsInTurma}
               onIndexEventFaces={onIndexEventFaces}
               showToast={showAdminToast}
             />

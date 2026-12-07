@@ -21,11 +21,13 @@ export default function TurmaManagerModal({
   onUpdateClientSelectionLimit,
   onAssociateClientToEvent,
   onBatchImportFormaturaClients,
+  onSplitMergedSiblingsInTurma,
   onIndexEventFaces,
   showToast
 }) {
   const [activeTab, setActiveTab] = useState('alunos'); // 'alunos' | 'importar' | 'distribuir' | 'conferencia'
   const [showFormaturaImportModal, setShowFormaturaImportModal] = useState(false);
+  const [isSplittingSiblings, setIsSplittingSiblings] = useState(false);
 
   // Estado da Aba 1 (Alunos & Carômetro)
   const [studentSearch, setStudentSearch] = useState('');
@@ -474,6 +476,28 @@ export default function TurmaManagerModal({
     );
   });
 
+  const mergedSiblingClients = useMemo(
+    () => turmaClients.filter((c) => String(c.aluno_nome || '').includes('/')),
+    [turmaClients]
+  );
+
+  const handleSplitSiblingsClick = async () => {
+    if (!onSplitMergedSiblingsInTurma || mergedSiblingClients.length === 0 || isSplittingSiblings) return;
+    setIsSplittingSiblings(true);
+    try {
+      const res = await onSplitMergedSiblingsInTurma(evento.id, mergedSiblingClients);
+      notify(
+        `Irmãos separados com sucesso! ${res?.createdCount || 0} cadastro(s) individual(is) criado(s) e vinculado(s) à turma.`,
+        'success'
+      );
+    } catch (err) {
+      console.error(err);
+      notify('Erro ao separar irmãos.', 'error');
+    } finally {
+      setIsSplittingSiblings(false);
+    }
+  };
+
   return createPortal(
     <div
       className="fixed inset-0 z-[9990] bg-stone-950/70 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 animate-fade-in"
@@ -596,6 +620,23 @@ export default function TurmaManagerModal({
                   </div>
                 )}
               </div>
+
+              {mergedSiblingClients.length > 0 && onSplitMergedSiblingsInTurma && (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="text-xs text-amber-950">
+                    <strong>✂️ {mergedSiblingClients.length} mãe(s)/pai(s) com 2 filhos mesclados no mesmo cadastro:</strong>{' '}
+                    {mergedSiblingClients.map((c) => c.aluno_nome).join(' • ')}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isSplittingSiblings}
+                    onClick={handleSplitSiblingsClick}
+                    className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white rounded-lg text-[10px] font-bold uppercase tracking-wider cursor-pointer whitespace-nowrap flex-shrink-0"
+                  >
+                    {isSplittingSiblings ? 'Separando...' : 'Separar em 1 cadastro por filho'}
+                  </button>
+                </div>
+              )}
 
               {filteredTurmaClients.length === 0 ? (
                 <div className="p-8 text-center border border-dashed border-stone-250 rounded-xl text-stone-500 text-xs space-y-1.5">

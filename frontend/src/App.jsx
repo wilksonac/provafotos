@@ -1688,6 +1688,17 @@ export default function App() {
 
       const existing = workingClients.find((c) => {
         if (item.formatura_aluno_id && c.formatura_aluno_id === item.formatura_aluno_id) return true;
+
+        // Se o cliente já tem outro aluno_nome diferente (caso de irmãos com mesmo WhatsApp), NÃO mescla!
+        const cNormAluno = normName(c.aluno_nome);
+        const isDifferentSibling =
+          Boolean(itemAlunoNormName) &&
+          Boolean(cNormAluno) &&
+          cNormAluno !== itemAlunoNormName &&
+          !cNormAluno.includes(itemAlunoNormName) &&
+          !itemAlunoNormName.includes(cNormAluno);
+        if (isDifferentSibling) return false;
+
         const cEmail = String(c.email || '').trim().toLowerCase();
         if (normEmail && cEmail && cEmail === normEmail) return true;
         if (itemPhoneKeys.length > 0) {
@@ -1696,7 +1707,6 @@ export default function App() {
         }
         const cNormName = normName(c.nome);
         const cNormResp = normName(c.responsavel_nome);
-        const cNormAluno = normName(c.aluno_nome);
         if (itemRespNormName && (cNormName === itemRespNormName || cNormResp === itemRespNormName)) return true;
         if (itemNormName && cNormName === itemNormName) return true;
         if (itemAlunoNormName && (cNormName === itemAlunoNormName || cNormAluno === itemAlunoNormName)) return true;
@@ -1828,6 +1838,118 @@ export default function App() {
     }
 
     return { createdCount, reusedCount, linkedCount, clientIds: uniqueTargetIds };
+  };
+
+  // Separar cadastros que tiveram irmãos mesclados (aluno_nome com " / ") em 1 cadastro por filho
+  const handleSplitMergedSiblingsInTurma = async (eventId, mergedClientsList = []) => {
+    if (!eventId || !Array.isArray(mergedClientsList) || mergedClientsList.length === 0) {
+      return { splitCount: 0, createdCount: 0 };
+    }
+
+    const updatedClients = [];
+    const newClientIds = [];
+    const baseTs = Date.now();
+    let splitCount = 0;
+
+    for (let i = 0; i < mergedClientsList.length; i += 1) {
+      const cli = mergedClientsList[i];
+      const parts = String(cli.aluno_nome || '')
+        .split('/')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (parts.length < 2) continue;
+
+      let respLabel = String(cli.responsavel_nome || '').trim();
+      if (respLabel.toLowerCase().includes('mariana') && respLabel.toLowerCase().includes('milhomem')) {
+        respLabel = 'Mariana Milhomem';
+      }
+
+      // Mantém o cadastro original para o último filho (ou o que já aparece no nome atual)
+      const currentNameLower = String(cli.nome || '').toLowerCase();
+      let keepIdx = parts.findIndex((p) => currentNameLower.includes(p.toLowerCase()));
+      if (keepIdx < 0) keepIdx = 0;
+
+      const keepAluno = parts[keepIdx];
+      const keepNome = respLabel ? `${respLabel} — ${keepAluno}` : keepAluno;
+
+      const updatedOrig = {
+        ...cli,
+        nome: keepNome,
+        aluno_nome: keepAluno,
+        responsavel_nome: respLabel || cli.responsavel_nome || ''
+      };
+      updatedClients.push(updatedOrig);
+
+      for (let j = 0; j < parts.length; j += 1) {
+        if (j === keepIdx) continue;
+        const sibAluno = parts[j];
+        const sibId = `cli_${baseTs}_${i}_${j}_${Math.random().toString(36).slice(2, 6)}`;
+        const sibNome = respLabel ? `${respLabel} — ${sibAluno}` : sibAluno;
+        const sibClient = {
+          ...cli,
+          id: sibId,
+          nome: sibNome,
+          aluno_nome: sibAluno,
+          responsavel_nome: respLabel || cli.responsavel_nome || '',
+          formatura_aluno_id: '',
+          createdAt: new Date().toISOString()
+        };
+        delete sibClient.sel;
+        delete sibClient.visibleIds;
+        delete sibClient.selectedIds;
+        delete sibClient.refUrl;
+        delete sibClient.limite;
+
+        updatedClients.push(sibClient);
+        newClientIds.push(sibId);
+      }
+
+      // Limpa campos derivados do TurmaManagerModal antes de salvar o original
+      delete updatedOrig.sel;
+      delete updatedOrig.visibleIds;
+      delete updatedOrig.selectedIds;
+      delete updatedOrig.refUrl;
+      delete updatedOrig.limite;
+
+      splitCount += 1;
+    }
+
+    if (db && updatedClients.length > 0) {
+      await Promise.all(
+        updatedClients.map((c) =>
+          setDoc(doc(db, "clientes", c.id), c, { merge: true }).catch((err) =>
+            console.error("[FIREBASE] Erro ao separar irmãos:", c.id, err)
+          )
+        )
+      );
+    }
+
+    setClientes((prev) => {
+      const map = new Map(prev.map((c) => [c.id, c]));
+      updatedClients.forEach((c) => map.set(c.id, c));
+      return Array.from(map.values());
+    });
+
+    if (newClientIds.length > 0) {
+      if (db) {
+        await updateDoc(doc(db, "eventos", eventId), {
+          clientes_permitidos: arrayUnion(...newClientIds)
+        }).catch((err) => console.error("[FIREBASE] Erro ao vincular irmãos separados:", err));
+      }
+      setEventos((prev) =>
+        prev.map((e) => {
+          if (e.id !== eventId) return e;
+          return {
+            ...e,
+            clientes_permitidos: Array.from(
+              new Set([...(e.clientes_permitidos || []), ...newClientIds])
+            )
+          };
+        })
+      );
+    }
+
+    return { splitCount, createdCount: newClientIds.length };
   };
 
   // Desvincular cliente da lista de clientes_permitidos do evento e remover a seleção correspondente
@@ -4779,6 +4901,7 @@ export default function App() {
                 onUpdateEvento={handleUpdateEvento}
                 onAssociateClientToEvent={handleAssociateClientToEvent}
                 onBatchImportFormaturaClients={handleBatchImportFormaturaClients}
+                onSplitMergedSiblingsInTurma={handleSplitMergedSiblingsInTurma}
                 onSelectEventUpload={triggerEventUpload}
                 onSelectEventView={triggerEventView}
                 onConfirmPayment={handleConfirmPayment}

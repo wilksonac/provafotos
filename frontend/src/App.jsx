@@ -1641,6 +1641,181 @@ export default function App() {
     }));
   };
 
+  // Importação em lote de pais/alunos vindos do Formatura Pro (cria/reaproveita sem duplicar e vincula à turma)
+  const handleBatchImportFormaturaClients = async (eventId, studentsList = []) => {
+    if (!Array.isArray(studentsList) || studentsList.length === 0) {
+      return { createdCount: 0, reusedCount: 0, linkedCount: 0, clientIds: [] };
+    }
+
+    const normName = (s) =>
+      String(s || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, ' ');
+
+    const phoneKeys = (val) => {
+      let d = normalizePhoneDigits(val);
+      if ((d.length === 13 || d.length === 12) && d.startsWith('55')) d = d.slice(2);
+      const keys = [];
+      if (d.length >= 10) {
+        keys.push(d);
+        if (d.length === 11 && d[2] === '9') keys.push(d.slice(0, 2) + d.slice(3));
+        else if (d.length === 10) keys.push(d.slice(0, 2) + '9' + d.slice(2));
+      }
+      return keys;
+    };
+
+    const workingClients = [...(clientes || [])];
+    const upsertedClients = [];
+    const targetClientIds = [];
+    const limitByClientId = {};
+    let createdCount = 0;
+    let reusedCount = 0;
+
+    const baseTs = Date.now();
+
+    for (let idx = 0; idx < studentsList.length; idx += 1) {
+      const item = studentsList[idx];
+      const normEmail = String(item.email || '').trim().toLowerCase();
+      const normPhone = normalizePhoneDigits(item.telefone);
+      const itemPhoneKeys = phoneKeys(item.telefone);
+      const itemNormName = normName(item.nome);
+      const itemAlunoNormName = normName(item.aluno_nome);
+      const itemRespNormName = normName(item.responsavel_nome);
+
+      const existing = workingClients.find((c) => {
+        if (item.formatura_aluno_id && c.formatura_aluno_id === item.formatura_aluno_id) return true;
+        const cEmail = String(c.email || '').trim().toLowerCase();
+        if (normEmail && cEmail && cEmail === normEmail) return true;
+        if (itemPhoneKeys.length > 0) {
+          const cKeys = phoneKeys(c.telefone || c.telefone_normalizado);
+          if (cKeys.some((ck) => itemPhoneKeys.includes(ck))) return true;
+        }
+        const cNormName = normName(c.nome);
+        const cNormResp = normName(c.responsavel_nome);
+        const cNormAluno = normName(c.aluno_nome);
+        if (itemRespNormName && (cNormName === itemRespNormName || cNormResp === itemRespNormName)) return true;
+        if (itemNormName && cNormName === itemNormName) return true;
+        if (itemAlunoNormName && (cNormName === itemAlunoNormName || cNormAluno === itemAlunoNormName)) return true;
+        return false;
+      });
+
+      if (existing) {
+        const merged = {
+          ...existing,
+          nome: existing.nome || String(item.nome || '').trim(),
+          email: existing.email ? existing.email.trim().toLowerCase() : normEmail,
+          telefone: existing.telefone || String(item.telefone || '').trim(),
+          telefone_normalizado: normalizePhoneDigits(existing.telefone || item.telefone),
+          aluno_nome: existing.aluno_nome || item.aluno_nome || '',
+          responsavel_nome: existing.responsavel_nome || item.responsavel_nome || '',
+          formatura_aluno_id: existing.formatura_aluno_id || item.formatura_aluno_id || '',
+          formatura_turma_id: item.formatura_turma_id || existing.formatura_turma_id || '',
+          formatura_turma_nome: item.formatura_turma_nome || existing.formatura_turma_nome || ''
+        };
+        const existingIdx = workingClients.findIndex((c) => c.id === existing.id);
+        if (existingIdx >= 0) workingClients[existingIdx] = merged;
+        upsertedClients.push(merged);
+        targetClientIds.push(merged.id);
+        reusedCount += 1;
+        if (item.limite_fotos !== null && item.limite_fotos !== undefined) {
+          limitByClientId[merged.id] = Number(item.limite_fotos);
+        }
+      } else {
+        const uniqueId = `cli_${baseTs}_${idx}_${Math.random().toString(36).slice(2, 6)}`;
+        const newClient = {
+          id: uniqueId,
+          nome: String(item.nome || '').trim() || 'Aluno Formatura',
+          email: normEmail,
+          telefone: String(item.telefone || '').trim(),
+          telefone_normalizado: normPhone,
+          senha: '',
+          origem: 'formatura_pro',
+          aluno_nome: String(item.aluno_nome || '').trim(),
+          responsavel_nome: String(item.responsavel_nome || '').trim(),
+          formatura_aluno_id: item.formatura_aluno_id || '',
+          formatura_turma_id: item.formatura_turma_id || '',
+          formatura_turma_nome: item.formatura_turma_nome || '',
+          tem_contrato_formatura: Boolean(item.tem_contrato_formatura),
+          createdAt: new Date().toISOString()
+        };
+        workingClients.push(newClient);
+        upsertedClients.push(newClient);
+        targetClientIds.push(newClient.id);
+        createdCount += 1;
+        if (item.limite_fotos !== null && item.limite_fotos !== undefined) {
+          limitByClientId[newClient.id] = Number(item.limite_fotos);
+        }
+      }
+    }
+
+    if (db) {
+      await Promise.all(
+        upsertedClients.map((cli) =>
+          setDoc(doc(db, "clientes", cli.id), cli, { merge: true }).catch((err) =>
+            console.error("[FIREBASE] Erro ao salvar cliente do Formatura Pro:", cli.id, err)
+          )
+        )
+      );
+    }
+
+    setClientes((prev) => {
+      const map = new Map(prev.map((c) => [c.id, c]));
+      upsertedClients.forEach((cli) => map.set(cli.id, cli));
+      return Array.from(map.values());
+    });
+
+    let linkedCount = 0;
+    const uniqueTargetIds = Array.from(new Set(targetClientIds));
+
+    if (eventId && uniqueTargetIds.length > 0) {
+      const evtObj = (eventos || []).find((e) => e.id === eventId);
+      const currentPermitted = new Set(evtObj?.clientes_permitidos || []);
+      const newlyLinkedIds = uniqueTargetIds.filter((id) => !currentPermitted.has(id));
+      linkedCount = newlyLinkedIds.length;
+
+      const eventUpdatePayload = {
+        clientes_permitidos: arrayUnion(...uniqueTargetIds)
+      };
+
+      Object.entries(limitByClientId).forEach(([cid, lim]) => {
+        if (!Number.isNaN(lim) && lim > 0) {
+          eventUpdatePayload[`selecoes_clientes.${cid}.limite_fotos`] = lim;
+        }
+      });
+
+      if (db) {
+        await updateDoc(doc(db, "eventos", eventId), eventUpdatePayload).catch((err) =>
+          console.error("[FIREBASE] Erro ao vincular turma do Formatura Pro:", err)
+        );
+      }
+
+      setEventos((prev) =>
+        prev.map((e) => {
+          if (e.id !== eventId) return e;
+          const mergedPermitted = Array.from(
+            new Set([...(e.clientes_permitidos || []), ...uniqueTargetIds])
+          );
+          const nextSelecoes = { ...(e.selecoes_clientes || {}) };
+          Object.entries(limitByClientId).forEach(([cid, lim]) => {
+            if (!Number.isNaN(lim) && lim > 0) {
+              nextSelecoes[cid] = { ...(nextSelecoes[cid] || {}), limite_fotos: lim };
+            }
+          });
+          return {
+            ...e,
+            clientes_permitidos: mergedPermitted,
+            selecoes_clientes: nextSelecoes
+          };
+        })
+      );
+    }
+
+    return { createdCount, reusedCount, linkedCount, clientIds: uniqueTargetIds };
+  };
+
   // Desvincular cliente da lista de clientes_permitidos do evento e remover a seleção correspondente
   const handleUnassociateClient = (eventId, clientId) => {
     const targetEvent = eventos.find(e => e.id === eventId);
@@ -4589,6 +4764,7 @@ export default function App() {
                 onAddEvento={handleAddEvento}
                 onUpdateEvento={handleUpdateEvento}
                 onAssociateClientToEvent={handleAssociateClientToEvent}
+                onBatchImportFormaturaClients={handleBatchImportFormaturaClients}
                 onSelectEventUpload={triggerEventUpload}
                 onSelectEventView={triggerEventView}
                 onConfirmPayment={handleConfirmPayment}

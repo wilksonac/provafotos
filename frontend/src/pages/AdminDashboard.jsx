@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 const PaymentReport = lazy(() => import('../components/PaymentReport'));
 const ActivityHistory = lazy(() => import('../components/ActivityHistory'));
 const TurmaManagerModal = lazy(() => import('../components/TurmaManagerModal'));
+const FormaturaImportModal = lazy(() => import('../components/FormaturaImportModal'));
 
 const WA_MODE_STORAGE_KEY = 'provafotos_wa_mode_v1';
 const WA_NAMED_TAB = 'provafotos_whatsapp_web';
@@ -106,6 +107,7 @@ export default function AdminDashboard({
   onAddEvento,
   onUpdateEvento,
   onAssociateClientToEvent,
+  onBatchImportFormaturaClients,
   onUnassociateClient,
   onUpdateClientSelectionLimit,
   onUpdateClientSelectionExtras,
@@ -325,6 +327,7 @@ export default function AdminDashboard({
   const [travarFotosFinalizadas, setTravarFotosFinalizadas] = useState(true);
   const [modoTurma, setModoTurma] = useState(false);
   const [turmaModalEventId, setTurmaModalEventId] = useState(null);
+  const [showFormaturaImportModal, setShowFormaturaImportModal] = useState(false);
 
   const [categoriasFotos, setCategoriasFotos] = useState(['Destaques', 'Preparativos', 'Cerimônia', 'Recepção']);
   const [reopenModalData, setReopenModalData] = useState(null);
@@ -3369,6 +3372,15 @@ export default function AdminDashboard({
                   >
                     Cadastrar Primeiro Cliente
                   </button>
+                  {onBatchImportFormaturaClients && (
+                    <button
+                      type="button"
+                      onClick={() => setShowFormaturaImportModal(true)}
+                      className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-sans text-xs font-bold uppercase tracking-wider rounded transition-colors cursor-pointer"
+                    >
+                      🎓 Importar do Formatura Pro
+                    </button>
+                  )}
                   {recoverableClients.length > 0 && (
                     <button
                       type="button"
@@ -3407,6 +3419,17 @@ export default function AdminDashboard({
                     )}
                   </div>
                   <div className="flex items-center gap-2 flex-wrap">
+                    {onBatchImportFormaturaClients && (
+                      <button
+                        type="button"
+                        onClick={() => setShowFormaturaImportModal(true)}
+                        className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[10px] font-bold uppercase tracking-wider transition-colors flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                        title="Importar todos os pais e alunos de uma turma direto do Formatura Pro"
+                      >
+                        <span>🎓</span>
+                        <span>Importar do Formatura Pro</span>
+                      </button>
+                    )}
                     {duplicateGroups.length > 0 && onMergeDuplicateClients && (
                       <button
                         type="button"
@@ -6893,12 +6916,26 @@ export default function AdminDashboard({
               onBulkUpdatePhotosCategory={onBulkUpdatePhotosCategory}
               onUpdateClientSelectionLimit={onUpdateClientSelectionLimit}
               onAssociateClientToEvent={onAssociateClientToEvent}
+              onBatchImportFormaturaClients={onBatchImportFormaturaClients}
               onIndexEventFaces={onIndexEventFaces}
               showToast={showAdminToast}
             />
           </Suspense>
         );
       })()}
+
+      {showFormaturaImportModal && onBatchImportFormaturaClients && (
+        <Suspense fallback={null}>
+          <FormaturaImportModal
+            evento={null}
+            allEventos={eventos}
+            clientes={clientes}
+            onClose={() => setShowFormaturaImportModal(false)}
+            onBatchImportFormaturaClients={onBatchImportFormaturaClients}
+            showToast={showAdminToast}
+          />
+        </Suspense>
+      )}
 
       {reopenModalData && typeof document !== 'undefined' && createPortal(
         <ReopenSelectionModal

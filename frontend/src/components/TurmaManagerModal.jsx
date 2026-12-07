@@ -5,6 +5,7 @@ import {
   prepareSelfieFacesAws,
   searchEventFacesAws
 } from '../lib/faceRecognition';
+import FormaturaImportModal from './FormaturaImportModal';
 
 export default function TurmaManagerModal({
   evento,
@@ -19,10 +20,12 @@ export default function TurmaManagerModal({
   onBulkUpdatePhotosCategory,
   onUpdateClientSelectionLimit,
   onAssociateClientToEvent,
+  onBatchImportFormaturaClients,
   onIndexEventFaces,
   showToast
 }) {
   const [activeTab, setActiveTab] = useState('alunos'); // 'alunos' | 'importar' | 'distribuir' | 'conferencia'
+  const [showFormaturaImportModal, setShowFormaturaImportModal] = useState(false);
 
   // Estado da Aba 1 (Alunos & Carômetro)
   const [studentSearch, setStudentSearch] = useState('');
@@ -550,6 +553,17 @@ export default function TurmaManagerModal({
                   placeholder="Filtrar aluno por nome ou e-mail..."
                   className="px-3 py-2 bg-white text-stone-900 placeholder:text-stone-400 border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-stone-900 flex-1"
                 />
+                {onBatchImportFormaturaClients && (
+                  <button
+                    type="button"
+                    onClick={() => setShowFormaturaImportModal(true)}
+                    className="px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[10px] font-bold uppercase tracking-wider cursor-pointer whitespace-nowrap flex items-center justify-center gap-1.5 shadow-2xs transition-colors"
+                    title="Importar todos os pais e alunos de uma turma direto do Formatura Pro"
+                  >
+                    <span>🎓</span>
+                    <span>Importar do Formatura Pro</span>
+                  </button>
+                )}
                 {unlinkedClients.length > 0 && onAssociateClientToEvent && (
                   <div className="flex items-center gap-1.5">
                     <select
@@ -1520,6 +1534,17 @@ export default function TurmaManagerModal({
           </div>
         );
       })()}
+
+      {showFormaturaImportModal && onBatchImportFormaturaClients && (
+        <FormaturaImportModal
+          evento={evento}
+          allEventos={allEventos}
+          clientes={clientes}
+          onClose={() => setShowFormaturaImportModal(false)}
+          onBatchImportFormaturaClients={onBatchImportFormaturaClients}
+          showToast={showToast}
+        />
+      )}
     </div>,
     document.body
   );

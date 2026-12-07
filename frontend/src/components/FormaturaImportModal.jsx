@@ -101,7 +101,8 @@ export default function FormaturaImportModal({
   const [selectedTurmaId, setSelectedTurmaId] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [onlyWithContract, setOnlyWithContract] = useState(false);
-  const [nameMode, setNameMode] = useState('aluno_com_pai'); // 'aluno_com_pai' | 'somente_aluno' | 'pai_com_aluno'
+  const [nameMode, setNameMode] = useState('pai_com_aluno'); // 'pai_com_aluno' | 'aluno_com_pai' | 'somente_pai' | 'somente_aluno'
+  const [updateExistingName, setUpdateExistingName] = useState(true);
   const [defaultLimit, setDefaultLimit] = useState('');
   const [targetEventId, setTargetEventId] = useState(evento?.id || '');
   const [syncBackGalleryLink, setSyncBackGalleryLink] = useState(false);
@@ -241,14 +242,15 @@ export default function FormaturaImportModal({
     });
   }, [enrichedAlunos, selectedTurmaId, onlyWithContract, searchQuery]);
 
-  // Sempre que mudar turma ou carregar alunos, pré-seleciona automaticamente quem ainda não está na turma (ou é novo)
+  // Sempre que mudar turma ou carregar alunos, pré-seleciona quem ainda não está na turma ou ainda não tem o nome do aluno vinculado
   useEffect(() => {
     const next = new Set();
     filteredAlunos.forEach((a) => {
+      const missingStudentLink = Boolean(a.existingClient && !a.existingClient.aluno_nome);
       if (activeTargetEvento) {
-        if (!a.alreadyInTarget) next.add(a.id);
+        if (!a.alreadyInTarget || missingStudentLink) next.add(a.id);
       } else {
-        if (!a.existingClient) next.add(a.id);
+        if (!a.existingClient || missingStudentLink) next.add(a.id);
       }
     });
     setSelectedAlunoIds(next);
@@ -337,7 +339,8 @@ export default function FormaturaImportModal({
 
       const res = await onBatchImportFormaturaClients(
         activeTargetEvento?.id || null,
-        payload
+        payload,
+        { updateExistingName }
       );
 
       let syncedBackCount = 0;
@@ -569,8 +572,8 @@ export default function FormaturaImportModal({
                     onChange={(e) => setNameMode(e.target.value)}
                     className="w-full px-2.5 py-2 bg-white text-stone-900 border border-stone-300 rounded-lg text-xs focus:outline-none focus:border-indigo-600"
                   >
+                    <option value="pai_com_aluno">Pai/Mãe — Aluno (Recomendado)</option>
                     <option value="aluno_com_pai">Aluno (Resp: Pai/Mãe)</option>
-                    <option value="pai_com_aluno">Pai/Mãe — Aluno</option>
                     <option value="somente_pai">Somente Nome do Pai/Mãe</option>
                     <option value="somente_aluno">Somente Nome do Aluno</option>
                   </select>
@@ -616,6 +619,16 @@ export default function FormaturaImportModal({
                 )}
 
                 <div className="sm:col-span-2 lg:col-span-3 flex flex-wrap items-center gap-x-5 gap-y-2 pt-1">
+                  <label className="inline-flex items-center gap-2 text-xs text-stone-700 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={updateExistingName}
+                      onChange={(e) => setUpdateExistingName(e.target.checked)}
+                      className="rounded border-stone-300 text-indigo-600 focus:ring-indigo-500"
+                    />
+                    <span>Atualizar nome dos pais já cadastrados para incluir o nome do aluno</span>
+                  </label>
+
                   <label className="inline-flex items-center gap-2 text-xs text-stone-700 cursor-pointer select-none">
                     <input
                       type="checkbox"

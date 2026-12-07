@@ -468,6 +468,8 @@ export default function TurmaManagerModal({
     if (!q) return true;
     return (
       (c.nome || '').toLowerCase().includes(q) ||
+      (c.aluno_nome || '').toLowerCase().includes(q) ||
+      (c.responsavel_nome || '').toLowerCase().includes(q) ||
       (c.email || '').toLowerCase().includes(q)
     );
   });
@@ -645,6 +647,20 @@ export default function TurmaManagerModal({
                                 </span>
                               )}
                             </div>
+                            {(cli.aluno_nome || cli.responsavel_nome) && (
+                              <div className="flex items-center gap-2 flex-wrap mt-0.5 text-[10.5px] text-stone-500">
+                                {cli.aluno_nome && (
+                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-indigo-50 border border-indigo-200 text-indigo-800 font-semibold">
+                                    🎓 Aluno: {cli.aluno_nome}
+                                  </span>
+                                )}
+                                {cli.responsavel_nome && (
+                                  <span className="text-stone-500">
+                                    Resp: <strong className="text-stone-700">{cli.responsavel_nome}</strong>
+                                  </span>
+                                )}
+                              </div>
+                            )}
                             <div className="text-[10.5px] text-stone-500 flex items-center gap-2 flex-wrap mt-0.5">
                               <span>
                                 📸 <strong className="text-stone-800">{cli.visibleIds.length}</strong> liberada(s)

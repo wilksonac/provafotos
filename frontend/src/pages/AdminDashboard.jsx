@@ -3497,7 +3497,23 @@ export default function AdminDashboard({
                               key={cliente.id}
                               className={`${idx % 2 === 1 ? 'bg-stone-100/70' : 'bg-white'} hover:bg-stone-200/50 transition-colors`}
                             >
-                              <td className="py-4 px-6 font-semibold text-stone-900">{cliente.nome}</td>
+                              <td className="py-4 px-6 font-semibold text-stone-900">
+                                <div>{cliente.nome}</div>
+                                {(cliente.aluno_nome || cliente.responsavel_nome) && (
+                                  <div className="mt-1 flex items-center gap-1.5 flex-wrap text-[11px] font-normal">
+                                    {cliente.aluno_nome && (
+                                      <span className="px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-800 font-semibold">
+                                        🎓 Aluno: {cliente.aluno_nome}
+                                      </span>
+                                    )}
+                                    {cliente.responsavel_nome && (
+                                      <span className="text-stone-500">
+                                        Resp: {cliente.responsavel_nome}
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                              </td>
                               <td className="py-4 px-6 text-stone-600">{cliente.email}</td>
                               <td className="py-4 px-6 text-stone-600">{cliente.telefone}</td>
                               <td className="py-4 px-6 font-medium text-stone-500">

@@ -1642,10 +1642,11 @@ export default function App() {
   };
 
   // Importação em lote de pais/alunos vindos do Formatura Pro (cria/reaproveita sem duplicar e vincula à turma)
-  const handleBatchImportFormaturaClients = async (eventId, studentsList = []) => {
+  const handleBatchImportFormaturaClients = async (eventId, studentsList = [], options = {}) => {
     if (!Array.isArray(studentsList) || studentsList.length === 0) {
       return { createdCount: 0, reusedCount: 0, linkedCount: 0, clientIds: [] };
     }
+    const { updateExistingName = true } = options || {};
 
     const normName = (s) =>
       String(s || '')
@@ -1703,14 +1704,27 @@ export default function App() {
       });
 
       if (existing) {
+        const incomingAluno = String(item.aluno_nome || '').trim();
+        const incomingResp = String(item.responsavel_nome || '').trim();
+        const prevAluno = String(existing.aluno_nome || '').trim();
+        let mergedAluno = prevAluno || incomingAluno;
+        if (
+          prevAluno &&
+          incomingAluno &&
+          !normName(prevAluno).includes(normName(incomingAluno))
+        ) {
+          mergedAluno = `${prevAluno} / ${incomingAluno}`;
+        }
+        const mergedResp = incomingResp || String(existing.responsavel_nome || '').trim();
+        const desiredName = String(item.nome || '').trim();
         const merged = {
           ...existing,
-          nome: existing.nome || String(item.nome || '').trim(),
+          nome: updateExistingName && desiredName ? desiredName : (existing.nome || desiredName),
           email: existing.email ? existing.email.trim().toLowerCase() : normEmail,
           telefone: existing.telefone || String(item.telefone || '').trim(),
           telefone_normalizado: normalizePhoneDigits(existing.telefone || item.telefone),
-          aluno_nome: existing.aluno_nome || item.aluno_nome || '',
-          responsavel_nome: existing.responsavel_nome || item.responsavel_nome || '',
+          aluno_nome: mergedAluno,
+          responsavel_nome: mergedResp,
           formatura_aluno_id: existing.formatura_aluno_id || item.formatura_aluno_id || '',
           formatura_turma_id: item.formatura_turma_id || existing.formatura_turma_id || '',
           formatura_turma_nome: item.formatura_turma_nome || existing.formatura_turma_nome || ''

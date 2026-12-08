@@ -30,6 +30,10 @@ export default function TurmaManagerModal({
   const [showFormaturaImportModal, setShowFormaturaImportModal] = useState(false);
   const [isSplittingSiblings, setIsSplittingSiblings] = useState(false);
   const [isMigratingVisiveis, setIsMigratingVisiveis] = useState(false);
+  const [transferModalClient, setTransferModalClient] = useState(null); // { id, nome, visibleIds }
+  const [transferTargetId, setTransferTargetId] = useState('');
+  const [transferMode, setTransferMode] = useState('move'); // 'move' | 'swap' | 'copy'
+  const [isTransferring, setIsTransferring] = useState(false);
 
   // Estado da Aba 1 (Alunos & Carômetro)
   const [studentSearch, setStudentSearch] = useState('');
@@ -511,6 +515,48 @@ export default function TurmaManagerModal({
     }
   };
 
+  const handleConfirmTransfer = async () => {
+    if (!transferModalClient || !transferTargetId || isTransferring || !onSaveTurmaDistribution) return;
+    const srcCli = turmaClients.find((c) => c.id === transferModalClient.id);
+    const dstCli = turmaClients.find((c) => c.id === transferTargetId);
+    if (!srcCli || !dstCli || srcCli.id === dstCli.id) return;
+
+    setIsTransferring(true);
+    try {
+      const srcIds = [...(srcCli.visibleIds || [])];
+      const dstIds = [...(dstCli.visibleIds || [])];
+      const payload = {};
+
+      if (transferMode === 'swap') {
+        payload[srcCli.id] = dstIds;
+        payload[dstCli.id] = srcIds;
+      } else if (transferMode === 'copy') {
+        payload[dstCli.id] = Array.from(new Set([...dstIds, ...srcIds]));
+      } else {
+        // move: tira do origem e acrescenta no destino
+        payload[srcCli.id] = [];
+        payload[dstCli.id] = Array.from(new Set([...dstIds, ...srcIds]));
+      }
+
+      await onSaveTurmaDistribution(evento.id, payload);
+      notify(
+        transferMode === 'swap'
+          ? `Fotos trocadas entre ${srcCli.nome} e ${dstCli.nome}!`
+          : transferMode === 'copy'
+          ? `${srcIds.length} foto(s) copiadas para ${dstCli.nome}!`
+          : `${srcIds.length} foto(s) movidas de ${srcCli.nome} para ${dstCli.nome}!`,
+        'success'
+      );
+      setTransferModalClient(null);
+      setTransferTargetId('');
+    } catch (err) {
+      console.error('[TRANSFER] Erro:', err);
+      notify('Erro ao transferir fotos: ' + (err?.message || ''), 'error');
+    } finally {
+      setIsTransferring(false);
+    }
+  };
+
   const handleSplitSiblingsClick = async () => {
     if (!onSplitMergedSiblingsInTurma || mergedSiblingClients.length === 0 || isSplittingSiblings) return;
     setIsSplittingSiblings(true);
@@ -832,6 +878,22 @@ export default function TurmaManagerModal({
                           >
                             👁️ Fotos ({cli.visibleIds.length})
                           </button>
+
+                          {/* Transferir ou Trocar fotos com outro pai/aluno da mesma turma */}
+                          {cli.visibleIds.length > 0 && onSaveTurmaDistribution && turmaClients.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTransferModalClient(cli);
+                                setTransferTargetId('');
+                                setTransferMode('move');
+                              }}
+                              className="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-lg text-[9.5px] font-bold uppercase tracking-wider transition-colors cursor-pointer"
+                              title="Mover, trocar ou copiar as fotos deste aluno para outro pai/aluno da turma"
+                            >
+                              ⇄ Transferir
+                            </button>
+                          )}
                         </div>
                       </div>
                     );
@@ -1638,6 +1700,126 @@ export default function TurmaManagerModal({
           </div>
         );
       })()}
+
+      {transferModalClient && (
+        <div
+          className="fixed inset-0 z-[10005] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (e.target === e.currentTarget && !isTransferring) setTransferModalClient(null);
+          }}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl border border-stone-200 w-full max-w-md p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-stone-900">⇄ Transferir Fotos para Outro Pai/Aluno</h3>
+                <p className="text-[11px] text-stone-500 mt-0.5">
+                  Origem: <strong className="text-stone-800">{transferModalClient.nome}</strong> ({transferModalClient.visibleIds.length} foto(s))
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isTransferring}
+                onClick={() => setTransferModalClient(null)}
+                className="w-7 h-7 rounded-full bg-stone-100 hover:bg-stone-200 text-stone-600 text-xs font-bold cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-stone-500 mb-1">
+                  Pai / Aluno de Destino
+                </label>
+                <select
+                  value={transferTargetId}
+                  onChange={(e) => setTransferTargetId(e.target.value)}
+                  className="w-full px-3 py-2 bg-white text-stone-900 border border-stone-300 rounded-xl text-xs focus:outline-none focus:border-indigo-600"
+                >
+                  <option value="">Selecione o pai/aluno certo...</option>
+                  {turmaClients
+                    .filter((c) => c.id !== transferModalClient.id)
+                    .map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.nome} ({c.visibleIds.length} fotos)
+                      </option>
+                    ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-stone-500 mb-1.5">
+                  O que fazer com as fotos?
+                </label>
+                <div className="space-y-1.5 text-xs">
+                  <label className="flex items-start gap-2 p-2 rounded-lg border border-stone-200 hover:bg-stone-50 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="transferMode"
+                      value="move"
+                      checked={transferMode === 'move'}
+                      onChange={() => setTransferMode('move')}
+                      className="mt-0.5"
+                    />
+                    <span>
+                      <strong>Mover</strong> — retira de {transferModalClient.nome.split('—')[0].trim()} e passa tudo para o destino.
+                    </span>
+                  </label>
+                  <label className="flex items-start gap-2 p-2 rounded-lg border border-stone-200 hover:bg-stone-50 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="transferMode"
+                      value="swap"
+                      checked={transferMode === 'swap'}
+                      onChange={() => setTransferMode('swap')}
+                      className="mt-0.5"
+                    />
+                    <span>
+                      <strong>Trocar (⇄ Inverter)</strong> — troca as fotos entre os dois pais (se ficaram invertidos).
+                    </span>
+                  </label>
+                  <label className="flex items-start gap-2 p-2 rounded-lg border border-stone-200 hover:bg-stone-50 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="transferMode"
+                      value="copy"
+                      checked={transferMode === 'copy'}
+                      onChange={() => setTransferMode('copy')}
+                      className="mt-0.5"
+                    />
+                    <span>
+                      <strong>Copiar</strong> — mantém nos dois pais ao mesmo tempo.
+                    </span>
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-stone-100">
+              <button
+                type="button"
+                disabled={isTransferring}
+                onClick={() => setTransferModalClient(null)}
+                className="px-3.5 py-2 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-xl text-xs font-bold cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={!transferTargetId || isTransferring}
+                onClick={handleConfirmTransfer}
+                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white rounded-xl text-xs font-bold uppercase tracking-wider cursor-pointer"
+              >
+                {isTransferring ? 'Transferindo...' : 'Confirmar'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showFormaturaImportModal && onBatchImportFormaturaClients && (
         <FormaturaImportModal

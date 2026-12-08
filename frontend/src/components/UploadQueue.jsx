@@ -164,7 +164,7 @@ export default function UploadQueue({
   onFinished
 }) {
   const [queue, setQueue] = useState([]);
-  const [concurrencyLimit, setConcurrencyLimit] = useState(5);
+  const [concurrencyLimit, setConcurrencyLimit] = useState(6);
   const [useMock, setUseMock] = useState(!storage); 
   const [isDragging, setIsDragging] = useState(false);
   const [isCheckingDuplicates, setIsCheckingDuplicates] = useState(false);
@@ -645,11 +645,17 @@ const compressImage = (file, highQuality = false) => {
 
     try {
       const existingPhotoByHash = new Map();
+      const existingPhotoByName = new Map();
       (existingPhotos || []).forEach((p) => {
         if (p?.hash && p?.id && !existingPhotoByHash.has(p.hash)) {
           existingPhotoByHash.set(p.hash, p);
         }
+        const pn = normalizePhotoName(p?.name);
+        if (pn && p?.id && !existingPhotoByName.has(pn)) {
+          existingPhotoByName.set(pn, p);
+        }
       });
+      const useFastHash = entries.length > 300;
 
       // Para fotos antigas que ainda não possuem hash salvo, só considera duplicada por nome dentro da mesma categoria
       const existingLegacyNameByCategory = new Map();
@@ -690,7 +696,9 @@ const compressImage = (file, highQuality = false) => {
         const hasTurmaTargets = entryClientIds.length > 0 || entryIsGeneral;
 
         const normalizedName = normalizePhotoName(file.name);
-        const fileHash = await computeFileHash(file);
+        const fileHash = useFastHash
+          ? `fast_${file.size || 0}_${file.lastModified || 0}_${normalizedName}`
+          : await computeFileHash(file);
         const catNameKey = normalizedName ? `${normalizedBatchCat}::${normalizedName}` : '';
 
         // Caso 1: Mesma foto em outra pasta dentro deste mesmo lote -> mescla destinatários sem duplicar upload!
@@ -709,11 +717,14 @@ const compressImage = (file, highQuality = false) => {
           }
         }
 
-        // Caso 2: Foto já existe na galeria (mesmo hash) -> reaproveita photoId e vincula ao aluno sem reenviar!
+        // Caso 2: Foto já existe na galeria (mesmo hash ou mesmo nome em lote grande) -> reaproveita photoId e vincula ao aluno sem reenviar!
         let duplicateReason = null;
         let reusedAssignment = false;
-        if (fileHash && existingPhotoByHash.has(fileHash)) {
-          const existingPhoto = existingPhotoByHash.get(fileHash);
+        const matchedExistingPhoto =
+          (fileHash && existingPhotoByHash.get(fileHash)) ||
+          (useFastHash && normalizedName ? existingPhotoByName.get(normalizedName) : null);
+        if (matchedExistingPhoto) {
+          const existingPhoto = matchedExistingPhoto;
           if (hasTurmaTargets && existingPhoto?.id) {
             recordTurmaAssignment(existingPhoto.id, entryClientIds, entryIsGeneral);
             reusedCount += 1;
@@ -1699,13 +1710,49 @@ const compressImage = (file, highQuality = false) => {
         </div>
       )}
 
-      {/* File List */}
-      {queue.length > 0 && (
+      {/* File List (virtualizada para não travar com milhares de arquivos) */}
+      {queue.length > 0 && (() => {
+        const uploadingItems = [];
+        const failedItems = [];
+        const idleItems = [];
+        const completedItems = [];
+        const dupItems = [];
+        for (let i = 0; i < queue.length; i += 1) {
+          const it = queue[i];
+          if (it.status === 'uploading') uploadingItems.push(it);
+          else if (it.status === 'failed') failedItems.push(it);
+          else if (it.status === 'idle') {
+            if (idleItems.length < 25) idleItems.push(it);
+          } else if (it.status === 'completed') {
+            completedItems.push(it);
+          } else if (it.status === 'duplicate') {
+            if (dupItems.length < 10) dupItems.push(it);
+          }
+        }
+        const recentCompleted = completedItems.slice(-15).reverse();
+        const visibleQueue = [
+          ...uploadingItems,
+          ...failedItems.slice(0, 20),
+          ...idleItems,
+          ...recentCompleted,
+          ...dupItems
+        ];
+
+        return (
         <div className="mt-5">
-          <h3 className="text-[10px] font-bold text-stone-400 uppercase tracking-widest mb-2.5">Fila de Arquivos</h3>
+          <div className="flex items-center justify-between mb-2.5">
+            <h3 className="text-[10px] font-bold text-stone-400 uppercase tracking-widest">
+              Fila de Arquivos ({queue.length})
+            </h3>
+            {queue.length > visibleQueue.length && (
+              <span className="text-[10px] text-stone-400">
+                Mostrando {visibleQueue.length} de {queue.length} (modo alta velocidade)
+              </span>
+            )}
+          </div>
           
           <div className="space-y-2 max-h-80 overflow-y-auto pr-1 scrollbar-thin">
-            {queue.map((item) => {
+            {visibleQueue.map((item) => {
               const isUploading = item.status === 'uploading';
               const isDone = item.status === 'completed';
               const isFailed = item.status === 'failed';
@@ -1880,7 +1927,8 @@ const compressImage = (file, highQuality = false) => {
             })}
           </div>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

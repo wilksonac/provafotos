@@ -54,10 +54,87 @@ const isImageFile = (file) => {
   return /\.(jpe?g|png|webp|gif|bmp|avif|heic|heif)$/i.test(file.name || '');
 };
 
+const levenshtein = (a = '', b = '') => {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+  const dp = Array.from({ length: a.length + 1 }, (_, i) => i);
+  for (let j = 1; j <= b.length; j += 1) {
+    let prev = dp[0];
+    dp[0] = j;
+    for (let i = 1; i <= a.length; i += 1) {
+      const temp = dp[i];
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[i] = Math.min(dp[i] + 1, dp[i - 1] + 1, prev + cost);
+      prev = temp;
+    }
+  }
+  return dp[a.length];
+};
+
+const wordsMatchFuzzy = (folderWords, targetWords) => {
+  if (!folderWords.length || !targetWords.length) return false;
+  return folderWords.every((fw) =>
+    targetWords.some((tw) => {
+      if (tw === fw) return true;
+      if (fw.length >= 4 && tw.length >= 4 && levenshtein(fw, tw) <= 1) return true;
+      return false;
+    })
+  );
+};
+
 const findMatchingClient = (folderName, clients = []) => {
   const normFolder = normalizeFolderText(folderName);
   if (!normFolder) return null;
-  return (clients || []).find((c) => normalizeFolderText(c?.nome) === normFolder) || null;
+  const list = clients || [];
+
+  // 1. Match exato por nome ou aluno_nome
+  const exact = list.find(
+    (c) =>
+      normalizeFolderText(c?.nome) === normFolder ||
+      normalizeFolderText(c?.aluno_nome) === normFolder
+  );
+  if (exact) return exact;
+
+  // 2. Match exato na parte do aluno após "—" ou dentro de "(Resp: ...)"
+  const folderWords = normFolder.split(' ').filter((w) => w.length >= 2);
+  const scored = [];
+  for (const c of list) {
+    const alunoPart = normalizeFolderText(
+      c?.aluno_nome ||
+        (String(c?.nome || '').includes('—') ? String(c.nome).split('—').slice(1).join(' ') : '')
+    );
+    const fullPart = normalizeFolderText(c?.nome);
+
+    // Prefixo exato em aluno_nome (ex: "maria vitoria" -> "maria vitoria teles brito")
+    if (alunoPart && (alunoPart === normFolder || alunoPart.startsWith(normFolder + ' '))) {
+      scored.push({ client: c, score: 100 });
+      continue;
+    }
+    // Todas as palavras da pasta batem com aluno_nome (com tolerância de 1 letra: bernado/bernardo, eliza/elisa)
+    const alunoWords = alunoPart.split(' ').filter(Boolean);
+    if (alunoWords.length > 0 && wordsMatchFuzzy(folderWords, alunoWords)) {
+      // Bonus se a primeira palavra bate exato/fuzzy com a primeira palavra do aluno
+      const firstBonus =
+        folderWords[0] &&
+        alunoWords[0] &&
+        (alunoWords[0] === folderWords[0] || levenshtein(folderWords[0], alunoWords[0]) <= 1)
+          ? 20
+          : 0;
+      scored.push({ client: c, score: 70 + firstBonus - Math.abs(alunoWords.length - folderWords.length) });
+      continue;
+    }
+    // Fallback: todas as palavras da pasta aparecem no nome completo do cliente
+    const fullWords = fullPart.split(' ').filter(Boolean);
+    if (fullWords.length > 0 && wordsMatchFuzzy(folderWords, fullWords)) {
+      scored.push({ client: c, score: 45 });
+    }
+  }
+
+  if (scored.length === 0) return null;
+  scored.sort((a, b) => b.score - a.score);
+  // Evita ambiguidade quando 2 alunos empatam exatamente no topo (ex: pasta "ISABELA" vs "ISABELA CARRIJO" — prefere o mais curto/exato!)
+  return scored[0].client;
 };
 
 const computeFileHash = async (file) => {

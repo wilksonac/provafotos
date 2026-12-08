@@ -35,6 +35,12 @@ export default function TurmaManagerModal({
   const [transferMode, setTransferMode] = useState('move'); // 'move' | 'swap' | 'copy'
   const [isTransferring, setIsTransferring] = useState(false);
 
+  // Estado de seleção parcial dentro do modal "👁️ Fotos (X)" de um aluno
+  const [manageSelectedIds, setManageSelectedIds] = useState(new Set());
+  const [manageMoveTargetId, setManageMoveTargetId] = useState('');
+  const [managePage, setManagePage] = useState(1);
+  const [isMovingPartial, setIsMovingPartial] = useState(false);
+
   // Estado da Aba 1 (Alunos & Carômetro)
   const [studentSearch, setStudentSearch] = useState('');
   const [associateClientId, setAssociateClientId] = useState('');
@@ -872,9 +878,14 @@ export default function TurmaManagerModal({
                           {/* Ver / Gerenciar fotos atribuídas a este aluno */}
                           <button
                             type="button"
-                            onClick={() => setManagePhotosClient({ clientId: cli.id, clientName: cli.nome })}
+                            onClick={() => {
+                              setManagePhotosClient({ clientId: cli.id, clientName: cli.nome });
+                              setManageSelectedIds(new Set());
+                              setManageMoveTargetId('');
+                              setManagePage(1);
+                            }}
                             className="px-2.5 py-1.5 bg-white hover:bg-stone-50 text-stone-700 border border-stone-300 rounded-lg text-[9.5px] font-bold uppercase tracking-wider transition-colors cursor-pointer"
-                            title="Ver ou remover fotos atribuídas a este aluno"
+                            title="Ver, mover ou remover fotos específicas deste aluno"
                           >
                             👁️ Fotos ({cli.visibleIds.length})
                           </button>
@@ -1616,86 +1627,266 @@ export default function TurmaManagerModal({
         );
       })()}
 
-      {/* Sub-modal: Ver / Remover fotos atribuídas a um aluno */}
+      {/* Sub-modal: Ver / Mover selecionadas / Remover fotos atribuídas a um aluno */}
       {managePhotosClient && (() => {
         const targetCli = turmaClients.find((c) => c.id === managePhotosClient.clientId);
         const ownPhotos = (targetCli?.visibleIds || []).map((id) => photoById.get(id)).filter(Boolean);
         const selectedSet = new Set(targetCli?.selectedIds || []);
+        const PAGE_SIZE = 60;
+        const totalPages = Math.max(1, Math.ceil(ownPhotos.length / PAGE_SIZE));
+        const safePage = Math.min(managePage, totalPages);
+        const pagePhotos = ownPhotos.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+
+        const toggleManagePhoto = (pid) => {
+          setManageSelectedIds((prev) => {
+            const next = new Set(prev);
+            if (next.has(pid)) next.delete(pid);
+            else next.add(pid);
+            return next;
+          });
+        };
+
+        const handleMoveSelectedPhotos = async () => {
+          if (!targetCli || !manageMoveTargetId || manageSelectedIds.size === 0 || isMovingPartial || !onSaveTurmaDistribution) return;
+          const dstCli = turmaClients.find((c) => c.id === manageMoveTargetId);
+          if (!dstCli || dstCli.id === targetCli.id) return;
+          setIsMovingPartial(true);
+          try {
+            const moveIds = Array.from(manageSelectedIds);
+            const moveSet = new Set(moveIds);
+            const nextSrcIds = (targetCli.visibleIds || []).filter((id) => !moveSet.has(id));
+            const nextDstIds = Array.from(new Set([...(dstCli.visibleIds || []), ...moveIds]));
+            await onSaveTurmaDistribution(evento.id, {
+              [targetCli.id]: nextSrcIds,
+              [dstCli.id]: nextDstIds
+            });
+            setManageSelectedIds(new Set());
+            notify(`${moveIds.length} foto(s) movida(s) para ${dstCli.nome}!`, 'success');
+          } catch (err) {
+            console.error('[MOVE PARTIAL] Erro:', err);
+            notify('Erro ao mover fotos selecionadas.', 'error');
+          } finally {
+            setIsMovingPartial(false);
+          }
+        };
+
+        const handleRemoveSelectedPhotos = async () => {
+          if (!targetCli || manageSelectedIds.size === 0 || isMovingPartial || !onUpdateTurmaClientData) return;
+          setIsMovingPartial(true);
+          try {
+            const remSet = new Set(manageSelectedIds);
+            const nextSrcIds = (targetCli.visibleIds || []).filter((id) => !remSet.has(id) || selectedSet.has(id));
+            await onUpdateTurmaClientData(evento.id, targetCli.id, { fotos_visiveis: nextSrcIds });
+            setManageSelectedIds(new Set());
+            notify('Fotos desvinculadas deste aluno!', 'success');
+          } catch (err) {
+            console.error('[REMOVE PARTIAL] Erro:', err);
+            notify('Erro ao desvincular fotos.', 'error');
+          } finally {
+            setIsMovingPartial(false);
+          }
+        };
+
         return (
           <div
-            className="fixed inset-0 z-[10000] bg-stone-950/75 flex items-center justify-center p-4"
-            onClick={() => setManagePhotosClient(null)}
+            className="fixed inset-0 z-[10000] bg-stone-950/75 flex items-center justify-center p-3 sm:p-4"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (e.target === e.currentTarget && !isMovingPartial) setManagePhotosClient(null);
+            }}
           >
             <div
-              className="bg-white text-stone-800 rounded-2xl max-w-4xl w-full max-h-[85vh] flex flex-col overflow-hidden shadow-2xl"
+              className="bg-white text-stone-900 rounded-2xl max-w-5xl w-full h-[88vh] flex flex-col overflow-hidden shadow-2xl"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="px-5 py-3.5 border-b border-stone-200 flex items-center justify-between">
-                <div>
-                  <h3 className="text-sm font-bold text-stone-900">
+              {/* Cabeçalho */}
+              <div className="px-5 py-3.5 border-b border-stone-200 flex items-center justify-between gap-3 flex-shrink-0 bg-white">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-stone-900 truncate">
                     Fotos liberadas para {managePhotosClient.clientName} ({ownPhotos.length})
                   </h3>
                   <p className="text-[11px] text-stone-500">
-                    Clique no ✕ de uma foto para desvinculá-la deste aluno (fotos já selecionadas pelo pai ficam protegidas).
+                    Clique nas fotos para selecionar e mover apenas as escolhidas para outro pai/aluno, ou clique no ✕ para desvincular.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setManagePhotosClient(null)}
-                  className="text-stone-400 hover:text-stone-700 font-bold"
+                  className="w-8 h-8 rounded-full bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold flex-shrink-0 cursor-pointer"
                 >
                   ✕
                 </button>
               </div>
-              <div className="p-4 overflow-y-auto grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 gap-2">
+
+              {/* Barra de ações em lote para fotos selecionadas */}
+              <div className="px-5 py-2.5 bg-stone-50 border-b border-stone-200 flex flex-wrap items-center justify-between gap-2 flex-shrink-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setManageSelectedIds((prev) => {
+                        const next = new Set(prev);
+                        pagePhotos.forEach((p) => {
+                          if (!selectedSet.has(p.id)) next.add(p.id);
+                        });
+                        return next;
+                      });
+                    }}
+                    className="px-2.5 py-1.5 bg-white hover:bg-stone-100 text-stone-800 border border-stone-300 rounded-lg text-[10px] font-bold uppercase cursor-pointer"
+                  >
+                    Selecionar página ({pagePhotos.length})
+                  </button>
+                  {manageSelectedIds.size > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setManageSelectedIds(new Set())}
+                      className="px-2.5 py-1.5 bg-white hover:bg-stone-100 text-stone-600 border border-stone-300 rounded-lg text-[10px] font-bold uppercase cursor-pointer"
+                    >
+                      Limpar ({manageSelectedIds.size})
+                    </button>
+                  )}
+                </div>
+
+                {manageSelectedIds.size > 0 && (
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <select
+                      value={manageMoveTargetId}
+                      onChange={(e) => setManageMoveTargetId(e.target.value)}
+                      style={{ color: '#1c1917', backgroundColor: '#ffffff' }}
+                      className="px-2.5 py-1.5 bg-white text-stone-900 border border-indigo-300 rounded-lg text-xs max-w-[260px]"
+                    >
+                      <option value="" style={{ color: '#1c1917', backgroundColor: '#ffffff' }}>
+                        Mover {manageSelectedIds.size} foto(s) para...
+                      </option>
+                      {turmaClients
+                        .filter((c) => c.id !== targetCli?.id)
+                        .map((c) => (
+                          <option
+                            key={c.id}
+                            value={c.id}
+                            style={{ color: '#1c1917', backgroundColor: '#ffffff' }}
+                          >
+                            {c.nome}
+                          </option>
+                        ))}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={!manageMoveTargetId || isMovingPartial}
+                      onClick={handleMoveSelectedPhotos}
+                      className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white rounded-lg text-[10px] font-bold uppercase tracking-wider cursor-pointer"
+                    >
+                      {isMovingPartial ? 'Movendo...' : `⇄ Mover (${manageSelectedIds.size})`}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isMovingPartial}
+                      onClick={handleRemoveSelectedPhotos}
+                      className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 disabled:opacity-40 text-white rounded-lg text-[10px] font-bold uppercase tracking-wider cursor-pointer"
+                    >
+                      ✕ Desvincular
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Grade de Fotos (scroll próprio, sem sobreposição) */}
+              <div className="flex-1 min-h-0 overflow-y-auto p-4 bg-stone-100/60">
                 {ownPhotos.length === 0 ? (
-                  <p className="col-span-full text-center py-8 text-xs text-stone-400">
+                  <p className="text-center text-xs text-stone-400 py-12">
                     Nenhuma foto individual vinculada ainda.
                   </p>
                 ) : (
-                  ownPhotos.map((p) => {
-                    const isSelectedByParent = selectedSet.has(p.id);
-                    return (
-                      <div
-                        key={p.id}
-                        className="relative rounded-lg overflow-hidden border border-stone-200 aspect-square bg-stone-100"
-                      >
-                        <img
-                          src={p.url_thumb || p.url_storage}
-                          alt={p.name}
-                          loading="lazy"
-                          className="w-full h-full object-cover"
-                        />
-                        {isSelectedByParent ? (
-                          <span
-                            className="absolute top-1 right-1 px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[8px] font-bold"
-                            title="Selecionada pelo pai"
-                          >
-                            ❤️ Escolhida
+                  <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-3">
+                    {pagePhotos.map((p) => {
+                      const isSelectedByParent = selectedSet.has(p.id);
+                      const isChecked = manageSelectedIds.has(p.id);
+                      return (
+                        <div
+                          key={p.id}
+                          onClick={() => {
+                            if (!isSelectedByParent) toggleManagePhoto(p.id);
+                          }}
+                          className={`relative rounded-xl overflow-hidden border-2 bg-stone-200 aspect-square transition-all ${
+                            isChecked
+                              ? 'border-indigo-600 ring-2 ring-indigo-400/50'
+                              : 'border-white hover:border-stone-400'
+                          } ${isSelectedByParent ? 'cursor-default' : 'cursor-pointer'}`}
+                        >
+                          <img
+                            src={p.url_thumb || p.url_storage}
+                            alt={p.name}
+                            loading="lazy"
+                            className="w-full h-full object-cover block"
+                          />
+                          {!isSelectedByParent && (
+                            <div
+                              className={`absolute top-1.5 left-1.5 w-5 h-5 rounded-md border flex items-center justify-center text-[11px] font-bold shadow ${
+                                isChecked
+                                  ? 'bg-indigo-600 border-indigo-600 text-white'
+                                  : 'bg-white/90 border-stone-400 text-transparent'
+                              }`}
+                            >
+                              ✓
+                            </div>
+                          )}
+                          {isSelectedByParent ? (
+                            <span
+                              className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-bold shadow"
+                              title="Selecionada pelo pai"
+                            >
+                              ❤️ Escolhida
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={async (e) => {
+                                e.stopPropagation();
+                                const nextIds = (targetCli?.visibleIds || []).filter((id) => id !== p.id);
+                                await onUpdateTurmaClientData(evento.id, targetCli.id, { fotos_visiveis: nextIds });
+                              }}
+                              className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold flex items-center justify-center shadow cursor-pointer"
+                              title="Desvincular foto deste aluno"
+                            >
+                              ✕
+                            </button>
+                          )}
+                          <span className="absolute bottom-0 inset-x-0 bg-stone-900/75 text-white text-[9px] px-2 py-0.5 truncate">
+                            {p.name}{p.cena ? ` • ${p.cena}` : ''}
                           </span>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              const nextIds = (targetCli?.visibleIds || []).filter((id) => id !== p.id);
-                              await onUpdateTurmaClientData(evento.id, targetCli.id, { fotos_visiveis: nextIds });
-                            }}
-                            className="absolute top-1 right-1 w-5 h-5 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold flex items-center justify-center shadow cursor-pointer"
-                            title="Desvincular foto deste aluno"
-                          >
-                            ✕
-                          </button>
-                        )}
-                        {p.cena && (
-                          <span className="absolute bottom-0 inset-x-0 bg-stone-900/70 text-white text-[8px] px-1.5 py-0.5 truncate">
-                            {p.cena}
-                          </span>
-                        )}
-                      </div>
-                    );
-                  })
+                        </div>
+                      );
+                    })}
+                  </div>
                 )}
               </div>
+
+              {/* Paginação */}
+              {totalPages > 1 && (
+                <div className="px-5 py-2.5 bg-white border-t border-stone-200 flex items-center justify-between text-xs text-stone-700 flex-shrink-0">
+                  <span>
+                    Página <strong>{safePage}</strong> de <strong>{totalPages}</strong> ({ownPhotos.length} fotos)
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={safePage <= 1}
+                      onClick={() => setManagePage((p) => Math.max(1, p - 1))}
+                      className="px-3 py-1 bg-stone-100 hover:bg-stone-200 disabled:opacity-40 text-stone-800 rounded-lg font-bold cursor-pointer"
+                    >
+                      ← Anterior
+                    </button>
+                    <button
+                      type="button"
+                      disabled={safePage >= totalPages}
+                      onClick={() => setManagePage((p) => Math.min(totalPages, p + 1))}
+                      className="px-3 py-1 bg-stone-100 hover:bg-stone-200 disabled:opacity-40 text-stone-800 rounded-lg font-bold cursor-pointer"
+                    >
+                      Próxima →
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         );
@@ -1710,21 +1901,21 @@ export default function TurmaManagerModal({
           }}
         >
           <div
-            className="bg-white rounded-2xl shadow-2xl border border-stone-200 w-full max-w-md p-5 space-y-4"
+            className="bg-white text-stone-900 rounded-2xl shadow-2xl border border-stone-200 w-full max-w-lg p-5 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h3 className="text-sm font-bold text-stone-900">⇄ Transferir Fotos para Outro Pai/Aluno</h3>
-                <p className="text-[11px] text-stone-500 mt-0.5">
-                  Origem: <strong className="text-stone-800">{transferModalClient.nome}</strong> ({transferModalClient.visibleIds.length} foto(s))
+                <p className="text-[11px] text-stone-600 mt-0.5">
+                  Origem: <strong className="text-stone-900">{transferModalClient.nome}</strong> ({transferModalClient.visibleIds.length} foto(s))
                 </p>
               </div>
               <button
                 type="button"
                 disabled={isTransferring}
                 onClick={() => setTransferModalClient(null)}
-                className="w-7 h-7 rounded-full bg-stone-100 hover:bg-stone-200 text-stone-600 text-xs font-bold cursor-pointer"
+                className="w-7 h-7 rounded-full bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold cursor-pointer"
               >
                 ✕
               </button>
@@ -1732,19 +1923,26 @@ export default function TurmaManagerModal({
 
             <div className="space-y-3">
               <div>
-                <label className="block text-[10px] font-bold uppercase tracking-wider text-stone-500 mb-1">
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-stone-600 mb-1">
                   Pai / Aluno de Destino
                 </label>
                 <select
                   value={transferTargetId}
                   onChange={(e) => setTransferTargetId(e.target.value)}
-                  className="w-full px-3 py-2 bg-white text-stone-900 border border-stone-300 rounded-xl text-xs focus:outline-none focus:border-indigo-600"
+                  style={{ color: '#1c1917', backgroundColor: '#ffffff' }}
+                  className="w-full px-3 py-2.5 bg-white text-stone-900 border border-stone-300 rounded-xl text-xs font-medium focus:outline-none focus:border-indigo-600"
                 >
-                  <option value="">Selecione o pai/aluno certo...</option>
+                  <option value="" style={{ color: '#1c1917', backgroundColor: '#ffffff' }}>
+                    Selecione o pai/aluno certo...
+                  </option>
                   {turmaClients
                     .filter((c) => c.id !== transferModalClient.id)
                     .map((c) => (
-                      <option key={c.id} value={c.id}>
+                      <option
+                        key={c.id}
+                        value={c.id}
+                        style={{ color: '#1c1917', backgroundColor: '#ffffff' }}
+                      >
                         {c.nome} ({c.visibleIds.length} fotos)
                       </option>
                     ))}
@@ -1752,11 +1950,14 @@ export default function TurmaManagerModal({
               </div>
 
               <div>
-                <label className="block text-[10px] font-bold uppercase tracking-wider text-stone-500 mb-1.5">
-                  O que fazer com as fotos?
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-stone-600 mb-1.5">
+                  O que fazer com TODAS as {transferModalClient.visibleIds.length} fotos?
                 </label>
-                <div className="space-y-1.5 text-xs">
-                  <label className="flex items-start gap-2 p-2 rounded-lg border border-stone-200 hover:bg-stone-50 cursor-pointer">
+                <p className="text-[11px] text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg px-2.5 py-1.5 mb-2">
+                  💡 Para mover apenas <strong>algumas fotos específicas</strong>, clique em <strong>👁️ Fotos</strong> no card do aluno e marque só as que quer mover!
+                </p>
+                <div className="space-y-1.5 text-xs text-stone-800">
+                  <label className="flex items-start gap-2 p-2.5 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 cursor-pointer">
                     <input
                       type="radio"
                       name="transferMode"
@@ -1765,11 +1966,11 @@ export default function TurmaManagerModal({
                       onChange={() => setTransferMode('move')}
                       className="mt-0.5"
                     />
-                    <span>
-                      <strong>Mover</strong> — retira de {transferModalClient.nome.split('—')[0].trim()} e passa tudo para o destino.
+                    <span className="text-stone-800">
+                      <strong className="text-stone-900">Mover todas</strong> — retira de {transferModalClient.nome.split('—')[0].trim()} e passa tudo para o destino.
                     </span>
                   </label>
-                  <label className="flex items-start gap-2 p-2 rounded-lg border border-stone-200 hover:bg-stone-50 cursor-pointer">
+                  <label className="flex items-start gap-2 p-2.5 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 cursor-pointer">
                     <input
                       type="radio"
                       name="transferMode"
@@ -1778,11 +1979,11 @@ export default function TurmaManagerModal({
                       onChange={() => setTransferMode('swap')}
                       className="mt-0.5"
                     />
-                    <span>
-                      <strong>Trocar (⇄ Inverter)</strong> — troca as fotos entre os dois pais (se ficaram invertidos).
+                    <span className="text-stone-800">
+                      <strong className="text-stone-900">Trocar (⇄ Inverter)</strong> — troca as fotos entre os dois pais (se ficaram invertidos).
                     </span>
                   </label>
-                  <label className="flex items-start gap-2 p-2 rounded-lg border border-stone-200 hover:bg-stone-50 cursor-pointer">
+                  <label className="flex items-start gap-2 p-2.5 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 cursor-pointer">
                     <input
                       type="radio"
                       name="transferMode"
@@ -1791,8 +1992,8 @@ export default function TurmaManagerModal({
                       onChange={() => setTransferMode('copy')}
                       className="mt-0.5"
                     />
-                    <span>
-                      <strong>Copiar</strong> — mantém nos dois pais ao mesmo tempo.
+                    <span className="text-stone-800">
+                      <strong className="text-stone-900">Copiar todas</strong> — mantém nos dois pais ao mesmo tempo.
                     </span>
                   </label>
                 </div>
@@ -1804,7 +2005,7 @@ export default function TurmaManagerModal({
                 type="button"
                 disabled={isTransferring}
                 onClick={() => setTransferModalClient(null)}
-                className="px-3.5 py-2 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-xl text-xs font-bold cursor-pointer"
+                className="px-3.5 py-2 bg-stone-100 hover:bg-stone-200 text-stone-800 rounded-xl text-xs font-bold cursor-pointer"
               >
                 Cancelar
               </button>

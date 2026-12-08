@@ -109,6 +109,7 @@ export default function AdminDashboard({
   onAssociateClientToEvent,
   onBatchImportFormaturaClients,
   onSplitMergedSiblingsInTurma,
+  onMigrateTurmaVisiveisToChunks,
   onUnassociateClient,
   onUpdateClientSelectionLimit,
   onUpdateClientSelectionExtras,
@@ -6935,6 +6936,7 @@ export default function AdminDashboard({
               onAssociateClientToEvent={onAssociateClientToEvent}
               onBatchImportFormaturaClients={onBatchImportFormaturaClients}
               onSplitMergedSiblingsInTurma={onSplitMergedSiblingsInTurma}
+              onMigrateTurmaVisiveisToChunks={onMigrateTurmaVisiveisToChunks}
               onIndexEventFaces={onIndexEventFaces}
               showToast={showAdminToast}
             />

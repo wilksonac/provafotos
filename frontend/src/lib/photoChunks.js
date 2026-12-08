@@ -41,18 +41,35 @@ export function normalizePhotoItem(p, idx = 0) {
  * Carrega todas as fotos de uma galeria armazenada em lotes (subcoleção fotos_lotes).
  */
 export async function loadEventChunkedPhotos(db, eventId) {
-  if (!db || !eventId) return [];
+  const { photos } = await loadEventChunkedPhotosWithVisiveis(db, eventId);
+  return photos;
+}
+
+/**
+ * Carrega em uma única leitura da subcoleção fotos_lotes:
+ *  - lote_*     -> array completo de fotos da galeria
+ *  - visiveis_* -> mapa { [clientId]: string[] } de fotos visíveis por aluno (evita limite de 1 MB no doc principal!)
+ */
+export async function loadEventChunkedPhotosWithVisiveis(db, eventId) {
+  if (!db || !eventId) return { photos: [], visiveisByClient: {} };
   const snap = await getDocs(collection(db, 'eventos', eventId, 'fotos_lotes'));
   const chunks = [];
+  const visiveisByClient = {};
   snap.forEach((docSnap) => {
-    // Ignora documentos de índice facial (faces_*) salvos na mesma subcoleção
-    if (!docSnap.id.startsWith('lote_')) return;
+    const id = docSnap.id;
     const data = docSnap.data() || {};
-    chunks.push({
-      id: docSnap.id,
-      order: typeof data.order === 'number' ? data.order : parseInt(docSnap.id.replace('lote_', ''), 10) || 0,
-      fotos: Array.isArray(data.fotos) ? data.fotos : []
-    });
+    if (id.startsWith('lote_')) {
+      chunks.push({
+        id,
+        order: typeof data.order === 'number' ? data.order : parseInt(id.replace('lote_', ''), 10) || 0,
+        fotos: Array.isArray(data.fotos) ? data.fotos : []
+      });
+    } else if (id.startsWith('visiveis_')) {
+      const cid = data.clientId || id.slice('visiveis_'.length);
+      if (cid && Array.isArray(data.fotos_visiveis)) {
+        visiveisByClient[cid] = data.fotos_visiveis;
+      }
+    }
   });
   chunks.sort((a, b) => a.order - b.order);
 
@@ -62,7 +79,50 @@ export async function loadEventChunkedPhotos(db, eventId) {
       allPhotos.push(normalizePhotoItem(p, allPhotos.length));
     });
   });
-  return allPhotos;
+  return { photos: allPhotos, visiveisByClient };
+}
+
+export function mergeVisiveisIntoSelecoes(selecoesClientes = {}, visiveisByClient = {}) {
+  if (!visiveisByClient || Object.keys(visiveisByClient).length === 0) {
+    return selecoesClientes || {};
+  }
+  const next = { ...(selecoesClientes || {}) };
+  Object.entries(visiveisByClient).forEach(([cid, chunkIds]) => {
+    if (!Array.isArray(chunkIds)) return;
+    const prev = next[cid] || {};
+    const merged = Array.from(new Set([...(Array.isArray(prev.fotos_visiveis) ? prev.fotos_visiveis : []), ...chunkIds]));
+    next[cid] = { ...prev, fotos_visiveis: merged };
+  });
+  return next;
+}
+
+export async function saveClientVisiveisChunk(db, eventId, clientId, photoIds = []) {
+  if (!db || !eventId || !clientId) return;
+  const uniqueIds = Array.from(new Set((photoIds || []).filter(Boolean)));
+  await setDoc(
+    doc(db, 'eventos', eventId, 'fotos_lotes', `visiveis_${clientId}`),
+    {
+      clientId,
+      fotos_visiveis: uniqueIds,
+      updatedAt: new Date().toISOString()
+    },
+    { merge: true }
+  );
+}
+
+export async function appendClientVisiveisChunk(db, eventId, clientId, photoIds = []) {
+  if (!db || !eventId || !clientId) return;
+  const uniqueIds = Array.from(new Set((photoIds || []).filter(Boolean)));
+  if (uniqueIds.length === 0) return;
+  await setDoc(
+    doc(db, 'eventos', eventId, 'fotos_lotes', `visiveis_${clientId}`),
+    {
+      clientId,
+      fotos_visiveis: arrayUnion(...uniqueIds),
+      updatedAt: new Date().toISOString()
+    },
+    { merge: true }
+  );
 }
 
 /**

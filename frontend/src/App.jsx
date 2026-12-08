@@ -8,6 +8,10 @@ import { db, auth, storage } from './lib/firebase';
 import {
   normalizePhotoItem,
   loadEventChunkedPhotos,
+  loadEventChunkedPhotosWithVisiveis,
+  mergeVisiveisIntoSelecoes,
+  saveClientVisiveisChunk,
+  appendClientVisiveisChunk,
   saveEventChunkedPhotos,
   appendPhotoToChunkedEvent,
   migrateEventToChunks,
@@ -509,22 +513,44 @@ export default function App() {
       setEventos((prev) => {
         const prevMap = new Map(prev.map((e) => [e.id, e]));
         return docs.map((d) => {
-          if (d.fotos_em_lotes) {
-            const existing = prevMap.get(d.id);
-            if (existing && Array.isArray(existing.fotos) && existing.fotos.length > 0) {
-              return { ...d, fotos: existing.fotos };
-            }
-          }
-          return d;
+          const existing = prevMap.get(d.id);
+          const mergedSelecoes = existing?._visiveisFromChunks
+            ? mergeVisiveisIntoSelecoes(d.selecoes_clientes, existing._visiveisFromChunks)
+            : d.selecoes_clientes;
+          const keptFotos =
+            d.fotos_em_lotes && existing && Array.isArray(existing.fotos) && existing.fotos.length > 0
+              ? existing.fotos
+              : d.fotos;
+          return {
+            ...d,
+            fotos: keptFotos,
+            selecoes_clientes: mergedSelecoes,
+            ...(existing?._visiveisFromChunks ? { _visiveisFromChunks: existing._visiveisFromChunks } : {})
+          };
         });
       });
 
-      if (chunkedEventIdsToLoad.length > 0) {
-        chunkedEventIdsToLoad.forEach((evtId) => {
-          loadEventChunkedPhotos(db, evtId)
-            .then((chunkPhotos) => {
+      const turmaOrChunkedIds = Array.from(
+        new Set([
+          ...chunkedEventIdsToLoad,
+          ...docs.filter((d) => d.modo_turma || d.tipo_galeria === 'turma').map((d) => d.id)
+        ])
+      );
+
+      if (turmaOrChunkedIds.length > 0) {
+        turmaOrChunkedIds.forEach((evtId) => {
+          loadEventChunkedPhotosWithVisiveis(db, evtId)
+            .then(({ photos: chunkPhotos, visiveisByClient }) => {
               setEventos((prev) =>
-                prev.map((e) => (e.id === evtId ? { ...e, fotos: chunkPhotos } : e))
+                prev.map((e) => {
+                  if (e.id !== evtId) return e;
+                  return {
+                    ...e,
+                    fotos: e.fotos_em_lotes ? chunkPhotos : e.fotos,
+                    selecoes_clientes: mergeVisiveisIntoSelecoes(e.selecoes_clientes, visiveisByClient),
+                    _visiveisFromChunks: visiveisByClient
+                  };
+                })
               );
             })
             .catch((err) => console.error(`[FIREBASE] Erro ao carregar lotes da galeria ${evtId}:`, err));
@@ -610,14 +636,32 @@ export default function App() {
 
         if (data.fotos_em_lotes) {
           setMagicEvent((prev) => {
-            if (prev && prev.id === docSnap.id && Array.isArray(prev.fotos) && prev.fotos.length > 0) {
-              return { ...eventObj, fotos: prev.fotos };
-            }
-            return eventObj;
+            const keptFotos =
+              prev && prev.id === docSnap.id && Array.isArray(prev.fotos) && prev.fotos.length > 0
+                ? prev.fotos
+                : eventObj.fotos;
+            const mergedSelecoes =
+              prev && prev.id === docSnap.id && prev._visiveisFromChunks
+                ? mergeVisiveisIntoSelecoes(eventObj.selecoes_clientes, prev._visiveisFromChunks)
+                : eventObj.selecoes_clientes;
+            return {
+              ...eventObj,
+              fotos: keptFotos,
+              selecoes_clientes: mergedSelecoes,
+              ...(prev?._visiveisFromChunks ? { _visiveisFromChunks: prev._visiveisFromChunks } : {})
+            };
           });
-          loadEventChunkedPhotos(db, docSnap.id)
-            .then((chunkPhotos) => {
-              setMagicEvent((prev) => (prev && prev.id === docSnap.id ? { ...prev, fotos: chunkPhotos } : prev));
+          loadEventChunkedPhotosWithVisiveis(db, docSnap.id)
+            .then(({ photos: chunkPhotos, visiveisByClient }) => {
+              setMagicEvent((prev) => {
+                if (!prev || prev.id !== docSnap.id) return prev;
+                return {
+                  ...prev,
+                  fotos: prev.fotos_em_lotes ? chunkPhotos : prev.fotos,
+                  selecoes_clientes: mergeVisiveisIntoSelecoes(prev.selecoes_clientes, visiveisByClient),
+                  _visiveisFromChunks: visiveisByClient
+                };
+              });
             })
             .catch((err) => console.error("[FIREBASE] Erro ao carregar lotes da galeria mágica:", err));
         } else {
@@ -2303,28 +2347,63 @@ export default function App() {
   // Atualiza dados de turma de um aluno específico (foto_referencia_url, fotos_visiveis, etc.)
   const handleUpdateTurmaClientData = async (eventId, clientId, patch = {}) => {
     if (!eventId || !clientId) return;
+    const hasVisiveisPatch = Object.prototype.hasOwnProperty.call(patch, 'fotos_visiveis');
+    const cleanVisiveis = hasVisiveisPatch ? Array.from(new Set((patch.fotos_visiveis || []).filter(Boolean))) : null;
+
     setEventos((prev) =>
       prev.map((evt) => {
         if (evt.id !== eventId) return evt;
         const sc = { ...(evt.selecoes_clientes || {}) };
-        sc[clientId] = { ...(sc[clientId] || {}), ...patch };
-        return { ...evt, selecoes_clientes: sc };
+        sc[clientId] = {
+          ...(sc[clientId] || {}),
+          ...patch,
+          ...(hasVisiveisPatch ? { fotos_visiveis: cleanVisiveis } : {})
+        };
+        const nextVisMap = hasVisiveisPatch
+          ? { ...(evt._visiveisFromChunks || {}), [clientId]: cleanVisiveis }
+          : evt._visiveisFromChunks;
+        return {
+          ...evt,
+          selecoes_clientes: sc,
+          ...(nextVisMap ? { _visiveisFromChunks: nextVisMap } : {})
+        };
       })
     );
     if (magicEvent && magicEvent.id === eventId) {
       setMagicEvent((prev) => {
         if (!prev) return null;
         const sc = { ...(prev.selecoes_clientes || {}) };
-        sc[clientId] = { ...(sc[clientId] || {}), ...patch };
-        return { ...prev, selecoes_clientes: sc };
+        sc[clientId] = {
+          ...(sc[clientId] || {}),
+          ...patch,
+          ...(hasVisiveisPatch ? { fotos_visiveis: cleanVisiveis } : {})
+        };
+        const nextVisMap = hasVisiveisPatch
+          ? { ...(prev._visiveisFromChunks || {}), [clientId]: cleanVisiveis }
+          : prev._visiveisFromChunks;
+        return {
+          ...prev,
+          selecoes_clientes: sc,
+          ...(nextVisMap ? { _visiveisFromChunks: nextVisMap } : {})
+        };
       });
     }
     if (db) {
+      if (hasVisiveisPatch) {
+        await saveClientVisiveisChunk(db, eventId, clientId, cleanVisiveis);
+      }
       const updatePayload = {};
       Object.entries(patch).forEach(([k, v]) => {
-        updatePayload[`selecoes_clientes.${clientId}.${k}`] = v;
+        if (k === 'fotos_visiveis') {
+          // Limpa campo inline antigo do doc principal para nunca bater no limite de 1 MB
+          updatePayload[`selecoes_clientes.${clientId}.fotos_visiveis`] = deleteField();
+        } else {
+          updatePayload[`selecoes_clientes.${clientId}.${k}`] = v;
+        }
       });
-      await updateDoc(doc(db, 'eventos', eventId), updatePayload);
+      if (Object.keys(updatePayload).length > 0) {
+        await updateDoc(doc(db, 'eventos', eventId), updatePayload);
+      }
     }
   };
 
@@ -2347,8 +2426,13 @@ export default function App() {
   const handleSaveTurmaDistribution = async (eventId, clientPhotoIdsMap = {}, generalPhotoIds = null) => {
     if (!eventId) return;
     const updatePayload = {};
-    Object.entries(clientPhotoIdsMap).forEach(([cid, ids]) => {
-      updatePayload[`selecoes_clientes.${cid}.fotos_visiveis`] = Array.from(new Set(ids || []));
+    const normalizedEntries = Object.entries(clientPhotoIdsMap).map(([cid, ids]) => [
+      cid,
+      Array.from(new Set((ids || []).filter(Boolean)))
+    ]);
+
+    normalizedEntries.forEach(([cid]) => {
+      updatePayload[`selecoes_clientes.${cid}.fotos_visiveis`] = deleteField();
     });
     if (Array.isArray(generalPhotoIds)) {
       updatePayload.fotos_gerais_turma = Array.from(new Set(generalPhotoIds));
@@ -2358,19 +2442,29 @@ export default function App() {
       prev.map((evt) => {
         if (evt.id !== eventId) return evt;
         const sc = { ...(evt.selecoes_clientes || {}) };
-        Object.entries(clientPhotoIdsMap).forEach(([cid, ids]) => {
-          sc[cid] = { ...(sc[cid] || {}), fotos_visiveis: Array.from(new Set(ids || [])) };
+        const nextVisMap = { ...(evt._visiveisFromChunks || {}) };
+        normalizedEntries.forEach(([cid, uniqueIds]) => {
+          sc[cid] = { ...(sc[cid] || {}), fotos_visiveis: uniqueIds };
+          nextVisMap[cid] = uniqueIds;
         });
         return {
           ...evt,
           selecoes_clientes: sc,
+          _visiveisFromChunks: nextVisMap,
           ...(Array.isArray(generalPhotoIds) ? { fotos_gerais_turma: Array.from(new Set(generalPhotoIds)) } : {})
         };
       })
     );
 
-    if (db && Object.keys(updatePayload).length > 0) {
-      await updateDoc(doc(db, 'eventos', eventId), updatePayload);
+    if (db) {
+      await Promise.all(
+        normalizedEntries.map(([cid, uniqueIds]) =>
+          saveClientVisiveisChunk(db, eventId, cid, uniqueIds)
+        )
+      );
+      if (Object.keys(updatePayload).length > 0) {
+        await updateDoc(doc(db, 'eventos', eventId), updatePayload);
+      }
     }
   };
 
@@ -2428,13 +2522,18 @@ export default function App() {
     }
 
     if (db) {
+      // Grava fotos_visiveis de cada aluno na subcoleção dedicada (nunca estoura limite de 1 MB do doc pai!)
+      if (cleanClientEntries.length > 0) {
+        await Promise.all(
+          cleanClientEntries.map(([cid, ids]) =>
+            appendClientVisiveisChunk(db, eventId, cid, ids)
+          )
+        );
+      }
       const firestorePayload = {};
       if (cleanLinkIds.length > 0) {
         firestorePayload.clientes_permitidos = arrayUnion(...cleanLinkIds);
       }
-      cleanClientEntries.forEach(([cid, ids]) => {
-        firestorePayload[`selecoes_clientes.${cid}.fotos_visiveis`] = arrayUnion(...ids);
-      });
       if (cleanGeneralIds.length > 0) {
         firestorePayload.fotos_gerais_turma = arrayUnion(...cleanGeneralIds);
       }
@@ -2442,6 +2541,51 @@ export default function App() {
         await updateDoc(doc(db, 'eventos', eventId), firestorePayload);
       }
     }
+  };
+
+  // Migra fotos_visiveis inline do doc principal da turma para a subcoleção fotos_lotes/visiveis_{cid} (desbloqueia limite de 1 MB!)
+  const handleMigrateTurmaVisiveisToChunks = async (eventId) => {
+    if (!db || !eventId) return { migratedClients: 0, totalPhotoRefs: 0 };
+    const evt = eventos.find((e) => e.id === eventId);
+    if (!evt) return { migratedClients: 0, totalPhotoRefs: 0 };
+
+    const sel = evt.selecoes_clientes || {};
+    const entries = Object.entries(sel).filter(
+      ([, s]) => Array.isArray(s?.fotos_visiveis) && s.fotos_visiveis.length > 0
+    );
+    if (entries.length === 0) return { migratedClients: 0, totalPhotoRefs: 0 };
+
+    let totalPhotoRefs = 0;
+    const nextVisMap = { ...(evt._visiveisFromChunks || {}) };
+    const deletePayload = {};
+
+    for (const [cid, s] of entries) {
+      const mergedIds = Array.from(
+        new Set([...(nextVisMap[cid] || []), ...(s.fotos_visiveis || [])].filter(Boolean))
+      );
+      await saveClientVisiveisChunk(db, eventId, cid, mergedIds);
+      nextVisMap[cid] = mergedIds;
+      totalPhotoRefs += mergedIds.length;
+      deletePayload[`selecoes_clientes.${cid}.fotos_visiveis`] = deleteField();
+    }
+
+    if (Object.keys(deletePayload).length > 0) {
+      await updateDoc(doc(db, 'eventos', eventId), deletePayload);
+    }
+
+    setEventos((prev) =>
+      prev.map((e) =>
+        e.id === eventId
+          ? {
+              ...e,
+              _visiveisFromChunks: nextVisMap,
+              selecoes_clientes: mergeVisiveisIntoSelecoes(e.selecoes_clientes, nextVisMap)
+            }
+          : e
+      )
+    );
+
+    return { migratedClients: entries.length, totalPhotoRefs };
   };
 
   // Importa/Agrega galerias individuais existentes para dentro da Galeria da Turma SEM apagar nem modificar as galerias originais (backup intacto)
@@ -4902,6 +5046,7 @@ export default function App() {
                 onAssociateClientToEvent={handleAssociateClientToEvent}
                 onBatchImportFormaturaClients={handleBatchImportFormaturaClients}
                 onSplitMergedSiblingsInTurma={handleSplitMergedSiblingsInTurma}
+                onMigrateTurmaVisiveisToChunks={handleMigrateTurmaVisiveisToChunks}
                 onSelectEventUpload={triggerEventUpload}
                 onSelectEventView={triggerEventView}
                 onConfirmPayment={handleConfirmPayment}

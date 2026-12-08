@@ -22,12 +22,14 @@ export default function TurmaManagerModal({
   onAssociateClientToEvent,
   onBatchImportFormaturaClients,
   onSplitMergedSiblingsInTurma,
+  onMigrateTurmaVisiveisToChunks,
   onIndexEventFaces,
   showToast
 }) {
   const [activeTab, setActiveTab] = useState('alunos'); // 'alunos' | 'importar' | 'distribuir' | 'conferencia'
   const [showFormaturaImportModal, setShowFormaturaImportModal] = useState(false);
   const [isSplittingSiblings, setIsSplittingSiblings] = useState(false);
+  const [isMigratingVisiveis, setIsMigratingVisiveis] = useState(false);
 
   // Estado da Aba 1 (Alunos & Carômetro)
   const [studentSearch, setStudentSearch] = useState('');
@@ -481,6 +483,34 @@ export default function TurmaManagerModal({
     [turmaClients]
   );
 
+  // Detecta se há grande volume de fotos_visiveis ainda sem migração completa para subcoleção
+  const totalAssignedRefs = useMemo(
+    () => turmaClients.reduce((acc, c) => acc + (c.visibleIds?.length || 0), 0),
+    [turmaClients]
+  );
+  const chunksCount = Object.keys(evento?._visiveisFromChunks || {}).length;
+  const needsVisiveisMigration =
+    Boolean(onMigrateTurmaVisiveisToChunks) &&
+    totalAssignedRefs >= 2000 &&
+    chunksCount < turmaClients.filter((c) => (c.visibleIds?.length || 0) > 0).length;
+
+  const handleMigrateVisiveisClick = async () => {
+    if (!onMigrateTurmaVisiveisToChunks || isMigratingVisiveis) return;
+    setIsMigratingVisiveis(true);
+    try {
+      const res = await onMigrateTurmaVisiveisToChunks(evento.id);
+      notify(
+        `Turma otimizada! ${res?.migratedClients || 0} alunos (${res?.totalPhotoRefs || 0} vínculos) movidos para lotes individuais — limite de 1 MB desbloqueado!`,
+        'success'
+      );
+    } catch (err) {
+      console.error(err);
+      notify('Erro ao otimizar turma: ' + (err?.message || ''), 'error');
+    } finally {
+      setIsMigratingVisiveis(false);
+    }
+  };
+
   const handleSplitSiblingsClick = async () => {
     if (!onSplitMergedSiblingsInTurma || mergedSiblingClients.length === 0 || isSplittingSiblings) return;
     setIsSplittingSiblings(true);
@@ -620,6 +650,23 @@ export default function TurmaManagerModal({
                   </div>
                 )}
               </div>
+
+              {needsVisiveisMigration && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="text-xs text-rose-950">
+                    <strong>⚡ Turma grande ({totalAssignedRefs.toLocaleString('pt-BR')} vínculos):</strong>{' '}
+                    O documento principal chegou perto do limite de 1 MB do banco. Clique ao lado para mover os vínculos para lotes individuais por aluno e liberar novas atribuições imediatamente.
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isMigratingVisiveis}
+                    onClick={handleMigrateVisiveisClick}
+                    className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-lg text-[10px] font-bold uppercase tracking-wider cursor-pointer whitespace-nowrap flex-shrink-0 shadow-xs"
+                  >
+                    {isMigratingVisiveis ? 'Otimizando...' : '⚡ Desbloquear Limite 1 MB'}
+                  </button>
+                </div>
+              )}
 
               {mergedSiblingClients.length > 0 && onSplitMergedSiblingsInTurma && (
                 <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">

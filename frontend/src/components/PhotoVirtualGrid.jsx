@@ -322,6 +322,7 @@ export default function PhotoVirtualGrid({
   mercadoPagoToken = '',
   photographerWhatsapp = '',
   reconhecimentoFacialAtivo = false,
+  isTurmaMode = false,
   onSearchFacesByImage = null,
   isDemo = true,
   isAdmin = false
@@ -1314,7 +1315,7 @@ export default function PhotoVirtualGrid({
           </div>
 
           <div className="flex items-center flex-wrap gap-1.5 sm:gap-2 w-full sm:w-auto justify-between sm:justify-end flex-shrink-0">
-            {reconhecimentoFacialAtivo && onSearchFacesByImage && (
+            {reconhecimentoFacialAtivo && onSearchFacesByImage && (!isTurmaMode || activeScene === 'Grupo' || faceMatchedIds !== null) && (
               faceMatchedIds !== null ? (
                 <div className="flex items-center gap-1 bg-emerald-50 border border-emerald-300 text-emerald-900 rounded-full pl-2.5 pr-1 py-0.5 text-[10px] font-bold">
                   <button

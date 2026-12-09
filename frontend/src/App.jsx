@@ -4286,9 +4286,13 @@ export default function App() {
               mercadoPagoToken={contato?.mercado_pago_token || ''}
               photographerWhatsapp={contato?.whatsapp || contato?.telefone || ''}
               reconhecimentoFacialAtivo={
-                !isPrivateTurmaMode &&
-                Boolean(matchedEvent.reconhecimento_facial_ativo || (matchedEvent.rostos_indexados_count || 0) > 0)
+                Boolean(
+                  matchedEvent.reconhecimento_facial_ativo ||
+                  (matchedEvent.rostos_indexados_count || 0) > 0 ||
+                  (isPrivateTurmaMode && generalTurmaIds.length > 0)
+                )
               }
+              isTurmaMode={isPrivateTurmaMode}
               onSearchFacesByImage={async (faceImageDataUrl, threshold) => {
                 const faceMod = await import('./lib/faceRecognition');
                 return faceMod.searchEventFacesAws(matchedEvent.id, faceImageDataUrl, threshold);

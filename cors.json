@@ -1,6 +1,11 @@
 [
   {
-    "origin": ["*"],
+    "origin": [
+      "https://wilksonfotografias.com.br",
+      "https://www.wilksonfotografias.com.br",
+      "http://localhost:5173",
+      "http://127.0.0.1:5173"
+    ],
     "method": ["GET", "POST", "PUT", "DELETE", "HEAD"],
     "responseHeader": [
       "Content-Type",

@@ -8,6 +8,7 @@
  *   na subcoleção já autorizada `eventos/{eventId}/fotos_lotes/aws_faces_meta`.
  */
 import { collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc } from 'firebase/firestore';
+import { getAdminAuthHeaders } from './authHeader';
 
 const API_ENDPOINT = '/api/rekognition';
 const AWS_META_DOC_ID = 'aws_faces_meta';
@@ -121,9 +122,10 @@ async function cropFaceFromDataUrl(imageDataUrl, box, padding = 0.45) {
 }
 
 async function postRekognition(payload) {
+  const authHeaders = await getAdminAuthHeaders();
   const res = await fetch(API_ENDPOINT, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...authHeaders },
     body: JSON.stringify(payload)
   });
 

@@ -6,6 +6,8 @@
  * mantendo o MERCADO_PAGO_ACCESS_TOKEN protegido exclusivamente no servidor.
  */
 
+import { getAdminAuthHeaders } from "./authHeader";
+
 const MERCADO_PAGO_ENDPOINT = "/api/mercadopago";
 
 /**
@@ -63,9 +65,11 @@ export async function createPixPayment({
     external_reference: externalReference || `extra_${Date.now()}`
   };
 
+  const authHeaders = await getAdminAuthHeaders();
   const headers = {
     "Content-Type": "application/json",
     "X-Idempotency-Key": `pix_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`,
+    ...authHeaders,
     ...(accessToken && String(accessToken).trim() ? { "x-mp-token": String(accessToken).trim() } : {})
   };
 
@@ -132,9 +136,11 @@ export async function checkPixPaymentStatus({ paymentId, accessToken = "" }) {
   }
 
   try {
-    const headers = accessToken && String(accessToken).trim()
-      ? { "x-mp-token": String(accessToken).trim() }
-      : {};
+    const authHeaders = await getAdminAuthHeaders();
+    const headers = {
+      ...authHeaders,
+      ...(accessToken && String(accessToken).trim() ? { "x-mp-token": String(accessToken).trim() } : {})
+    };
     const response = await fetch(
       `${MERCADO_PAGO_ENDPOINT}?paymentId=${encodeURIComponent(paymentId)}`,
       { method: "GET", headers }
@@ -174,9 +180,11 @@ export async function checkPixPaymentStatus({ paymentId, accessToken = "" }) {
  */
 export async function searchApprovedPixPayments({ accessToken = "", limit = 100 } = {}) {
   try {
-    const headers = accessToken && String(accessToken).trim()
-      ? { "x-mp-token": String(accessToken).trim() }
-      : {};
+    const authHeaders = await getAdminAuthHeaders();
+    const headers = {
+      ...authHeaders,
+      ...(accessToken && String(accessToken).trim() ? { "x-mp-token": String(accessToken).trim() } : {})
+    };
     const response = await fetch(
       `${MERCADO_PAGO_ENDPOINT}?action=searchApproved&limit=${encodeURIComponent(limit)}`,
       { method: "GET", headers }

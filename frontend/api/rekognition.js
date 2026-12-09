@@ -6,6 +6,10 @@
  * Implementação zero-dependência com AWS Signature Version 4 (crypto nativo do Node).
  */
 import crypto from "crypto";
+import { verifyFirebaseAdmin, isAllowedOrigin } from "./_verifyAdmin.js";
+
+const ADMIN_ONLY_ACTIONS = new Set(["ensureCollection", "indexFace", "deleteCollection"]);
+const MAX_BASE64_LENGTH = 10 * 1024 * 1024; // ~7.5 MB em binário
 
 function hmac(key, data, encoding) {
   return crypto.createHmac("sha256", key).update(data, "utf8").digest(encoding);
@@ -119,6 +123,23 @@ export default async function handler(req, res) {
       configured: Boolean(accessKeyId && secretAccessKey),
       region
     });
+  }
+
+  // Ações administrativas exigem Firebase ID Token válido de administrador
+  if (ADMIN_ONLY_ACTIONS.has(action)) {
+    const authCheck = await verifyFirebaseAdmin(req);
+    if (!authCheck.ok) {
+      return res.status(authCheck.status).json({ message: authCheck.error });
+    }
+  } else {
+    // Ações públicas do cliente (detectFaces / searchFaces) exigem origem permitida
+    if (!isAllowedOrigin(req)) {
+      return res.status(403).json({ message: "Origem não autorizada." });
+    }
+  }
+
+  if (body.imageBase64 && String(body.imageBase64).length > MAX_BASE64_LENGTH) {
+    return res.status(413).json({ message: "Imagem excede o tamanho máximo permitido." });
   }
 
   if (!accessKeyId || !secretAccessKey) {

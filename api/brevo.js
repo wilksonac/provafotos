@@ -1,8 +1,90 @@
 /**
  * Vercel Serverless Function (Raiz) - Proxy Seguro para Brevo (Envio de E-mails)
+ * - E-mails arbitrários (ex.: envio de credenciais): exigem autenticação Admin (Firebase ID Token).
+ * - Confirmação de seleção finalizada pelo cliente: aceita apenas template estruturado
+ *   `selection_finalized` renderizado no servidor (impede abuso como open relay / phishing).
  */
+const { verifyFirebaseAdmin, isAllowedOrigin, escapeHtml } = require("./_verifyAdmin.js");
+
 const BREVO_SENDER_EMAIL = process.env.BREVO_SENDER_EMAIL || "wilksonfotografias@gmail.com";
 const BREVO_SENDER_NAME = process.env.BREVO_SENDER_NAME || "WILKSON FOTOGRAFIAS";
+const SITE_URL = "https://wilksonfotografias.com.br";
+
+function isValidEmail(email) {
+  return typeof email === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim()) && email.length <= 200;
+}
+
+async function sendViaBrevo(apiKey, payload) {
+  const brevoRes = await fetch("https://api.brevo.com/v3/smtp/email", {
+    method: "POST",
+    headers: {
+      accept: "application/json",
+      "api-key": apiKey,
+      "content-type": "application/json"
+    },
+    body: JSON.stringify(payload)
+  });
+  const data = await brevoRes.json().catch(() => ({}));
+  return { ok: brevoRes.ok, status: brevoRes.status, data };
+}
+
+function buildSelectionFinalizedTemplates({ clientName, clientEmail, galleryTitle, selectedCount, totalCount }) {
+  const safeName = escapeHtml(String(clientName || "Cliente").slice(0, 120));
+  const safeEmail = escapeHtml(String(clientEmail || "").slice(0, 160));
+  const safeGallery = escapeHtml(String(galleryTitle || "Galeria").slice(0, 160));
+  const safeSelected = Math.max(0, Math.min(100000, parseInt(selectedCount, 10) || 0));
+  const safeTotal = Math.max(0, Math.min(100000, parseInt(totalCount, 10) || 0));
+  const year = new Date().getFullYear();
+
+  const adminSubject = `[FOTOS SELECIONADAS] ${String(clientName || "Cliente").slice(0, 80)} finalizou a escolha - ${String(galleryTitle || "Galeria").slice(0, 80)}`;
+  const adminHtmlContent = `
+    <div style="font-family: 'Georgia', serif; max-width: 600px; margin: 0 auto; padding: 40px 30px; border: 1px solid #e7e5e4; border-radius: 8px; color: #1c1917; background-color: #fafaf9;">
+      <div style="text-align: center; margin-bottom: 30px;">
+        <h1 style="font-weight: 300; letter-spacing: 0.15em; margin: 0; font-size: 24px; color: #1c1917;">WILKSON FOTOGRAFIAS</h1>
+        <p style="font-size: 9px; text-transform: uppercase; letter-spacing: 0.25em; color: #78716c; margin-top: 5px; font-family: sans-serif;">Aviso Administrativo</p>
+      </div>
+      <p style="font-size: 15px; line-height: 1.6; color: #44403c;">Olá, Wilkson,</p>
+      <p style="font-size: 15px; line-height: 1.6; color: #44403c;">O cliente <strong>${safeName}</strong> (${safeEmail}) acabou de finalizar a seleção de fotos da galeria <strong>${safeGallery}</strong>.</p>
+      <div style="background-color: #ffffff; border: 1px solid #e7e5e4; padding: 25px; margin: 30px 0; border-radius: 6px;">
+        <h4 style="margin: 0 0 15px 0; font-size: 12px; text-transform: uppercase; letter-spacing: 0.1em; color: #78716c; font-family: sans-serif; border-bottom: 1px solid #f5f5f4; padding-bottom: 8px;">Resumo da Seleção</h4>
+        <table style="width: 100%; border-collapse: collapse; font-size: 14px;">
+          <tr><td style="padding: 8px 0; font-weight: bold; width: 140px; color: #78716c; font-family: sans-serif;">Galeria:</td><td style="padding: 8px 0; font-weight: bold;">${safeGallery}</td></tr>
+          <tr><td style="padding: 8px 0; font-weight: bold; color: #78716c; font-family: sans-serif;">Cliente:</td><td style="padding: 8px 0;">${safeName} (${safeEmail})</td></tr>
+          <tr><td style="padding: 8px 0; font-weight: bold; color: #78716c; font-family: sans-serif;">Selecionadas:</td><td style="padding: 8px 0; color: #15803d; font-weight: bold;">${safeSelected} fotos favoritadas</td></tr>
+          <tr><td style="padding: 8px 0; font-weight: bold; color: #78716c; font-family: sans-serif;">Total da Galeria:</td><td style="padding: 8px 0;">${safeTotal} fotos no total</td></tr>
+        </table>
+      </div>
+      <p style="font-size: 15px; line-height: 1.6; color: #44403c;">Você já pode acessar o seu <a href="${SITE_URL}" style="color: #1c1917; font-weight: bold; text-decoration: underline;">Painel de Controle</a> para exportar a lista de arquivos para o Lightroom ou Windows.</p>
+      <hr style="border: 0; border-top: 1px solid #e7e5e4; margin: 30px 0;" />
+      <p style="font-size: 10px; color: #a8a29e; text-align: center; margin: 0; font-family: sans-serif;">Wilkson Fotografias &copy; ${year} &bull; Todos os direitos reservados.</p>
+    </div>
+  `;
+
+  const clientSubject = "Sua seleção de fotos foi finalizada! - Wilkson Fotografias";
+  const clientHtmlContent = `
+    <div style="font-family: 'Georgia', serif; max-width: 600px; margin: 0 auto; padding: 40px 30px; border: 1px solid #e7e5e4; border-radius: 8px; color: #1c1917; background-color: #fafaf9;">
+      <div style="text-align: center; margin-bottom: 30px;">
+        <h1 style="font-weight: 300; letter-spacing: 0.15em; margin: 0; font-size: 24px; color: #1c1917;">WILKSON FOTOGRAFIAS</h1>
+        <p style="font-size: 9px; text-transform: uppercase; letter-spacing: 0.25em; color: #78716c; margin-top: 5px; font-family: sans-serif;">Confirmação de Seleção</p>
+      </div>
+      <p style="font-size: 15px; line-height: 1.6; color: #44403c;">Olá, <strong>${safeName}</strong>,</p>
+      <p style="font-size: 15px; line-height: 1.6; color: #44403c;">Confirmamos que a sua escolha de fotos para a galeria <strong>${safeGallery}</strong> foi finalizada com sucesso!</p>
+      <div style="background-color: #ebfbee; border: 1px solid #b2f2bb; padding: 20px; margin: 35px 0; border-radius: 6px; text-align: center; color: #2b8a3e;">
+        <span style="font-size: 20px; display: block; margin-bottom: 8px;">&#10003;</span>
+        <h4 style="margin: 0; font-size: 16px; font-weight: bold;">Escolha Concluída</h4>
+        <p style="margin: 5px 0 0 0; font-size: 13px; color: #40c057;">Selecionou um total de <strong>${safeSelected}</strong> fotos.</p>
+      </div>
+      <p style="font-size: 15px; line-height: 1.6; color: #44403c;">A partir de agora a sua seleção está fechada para que possamos dar início ao tratamento das imagens em alta resolução. Notificaremos você assim que o material final estiver disponível para entrega.</p>
+      <p style="font-size: 15px; line-height: 1.6; color: #44403c;">Agradecemos a preferência e confiança!</p>
+      <p style="font-size: 15px; line-height: 1.6; color: #44403c; margin-top: 30px;">Um abraço,</p>
+      <p style="font-size: 16px; font-weight: bold; color: #1c1917; margin: 0;">Wilkson Albuquerque Carvalho</p>
+      <hr style="border: 0; border-top: 1px solid #e7e5e4; margin: 30px 0;" />
+      <p style="font-size: 10px; color: #a8a29e; text-align: center; margin: 0; font-family: sans-serif;">Wilkson Fotografias &copy; ${year} &bull; Todos os direitos reservados.</p>
+    </div>
+  `;
+
+  return { adminSubject, adminHtmlContent, clientSubject, clientHtmlContent };
+}
 
 module.exports = async function handler(req, res) {
   if (req.method !== "POST") {
@@ -19,8 +101,57 @@ module.exports = async function handler(req, res) {
 
   try {
     const body = typeof req.body === "string" ? JSON.parse(req.body) : (req.body || {});
-    const { to, subject, htmlContent } = body;
 
+    // Fluxo público restrito: notificação estruturada de finalização de seleção pelo cliente
+    if (body.template === "selection_finalized") {
+      if (!isAllowedOrigin(req)) {
+        return res.status(403).json({ error: "Origem não autorizada." });
+      }
+
+      const { clientName, clientEmail, galleryTitle, selectedCount, totalCount } = body;
+      if (!clientName || !galleryTitle) {
+        return res.status(400).json({ error: "Dados da seleção incompletos." });
+      }
+
+      const { adminSubject, adminHtmlContent, clientSubject, clientHtmlContent } =
+        buildSelectionFinalizedTemplates({ clientName, clientEmail, galleryTitle, selectedCount, totalCount });
+
+      const sender = { name: BREVO_SENDER_NAME, email: BREVO_SENDER_EMAIL };
+      const tasks = [
+        sendViaBrevo(apiKey, {
+          sender,
+          to: [{ email: BREVO_SENDER_EMAIL, name: BREVO_SENDER_NAME }],
+          subject: adminSubject.slice(0, 200),
+          htmlContent: adminHtmlContent
+        })
+      ];
+
+      if (isValidEmail(clientEmail)) {
+        tasks.push(
+          sendViaBrevo(apiKey, {
+            sender,
+            to: [{ email: clientEmail.trim(), name: String(clientName).slice(0, 120) }],
+            subject: clientSubject,
+            htmlContent: clientHtmlContent
+          })
+        );
+      }
+
+      const results = await Promise.all(tasks);
+      const anyOk = results.some((r) => r.ok);
+      return res.status(anyOk ? 200 : 502).json({
+        success: anyOk,
+        messageId: results[0]?.data?.messageId || null
+      });
+    }
+
+    // Qualquer envio livre (ex.: credenciais de acesso) exige Admin autenticado via Firebase
+    const authCheck = await verifyFirebaseAdmin(req);
+    if (!authCheck.ok) {
+      return res.status(authCheck.status).json({ error: authCheck.error });
+    }
+
+    const { to, subject, htmlContent } = body;
     if (!Array.isArray(to) || to.length === 0 || to.length > 5) {
       return res.status(400).json({ error: "Destinatários inválidos." });
     }
@@ -29,7 +160,7 @@ module.exports = async function handler(req, res) {
     }
 
     const sanitizedTo = to
-      .filter((item) => item && typeof item.email === "string" && item.email.includes("@"))
+      .filter((item) => item && isValidEmail(item.email))
       .map((item) => ({
         email: item.email.trim(),
         ...(item.name ? { name: String(item.name).slice(0, 120) } : {})
@@ -39,28 +170,14 @@ module.exports = async function handler(req, res) {
       return res.status(400).json({ error: "Nenhum e-mail de destinatário válido informado." });
     }
 
-    const payload = {
-      sender: {
-        name: BREVO_SENDER_NAME,
-        email: BREVO_SENDER_EMAIL
-      },
+    const result = await sendViaBrevo(apiKey, {
+      sender: { name: BREVO_SENDER_NAME, email: BREVO_SENDER_EMAIL },
       to: sanitizedTo,
       subject: subject.slice(0, 200),
       htmlContent
-    };
-
-    const brevoRes = await fetch("https://api.brevo.com/v3/smtp/email", {
-      method: "POST",
-      headers: {
-        accept: "application/json",
-        "api-key": apiKey,
-        "content-type": "application/json"
-      },
-      body: JSON.stringify(payload)
     });
 
-    const data = await brevoRes.json().catch(() => ({}));
-    return res.status(brevoRes.status).json(data);
+    return res.status(result.status).json(result.data);
   } catch (err) {
     console.error("[API/BREVO] Erro interno:", err);
     return res.status(500).json({ error: "Erro interno ao enviar e-mail." });

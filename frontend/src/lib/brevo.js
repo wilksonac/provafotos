@@ -1,12 +1,13 @@
-const BREVO_SENDER_EMAIL = "wilksonfotografias@gmail.com";
-const BREVO_SENDER_NAME = "WILKSON FOTOGRAFIAS";
+import { getAdminAuthHeaders } from "./authHeader";
 
 /**
  * Sends a transactional email via secure Vercel Serverless Function (/api/brevo).
  * A chave BREVO_API_KEY fica protegida exclusivamente no servidor.
+ * Envios livres exigem token Firebase de administrador.
  */
 async function sendEmailRaw({ to, subject, htmlContent }) {
   try {
+    const authHeaders = await getAdminAuthHeaders();
     const payload = {
       to,
       subject,
@@ -18,6 +19,7 @@ async function sendEmailRaw({ to, subject, htmlContent }) {
       headers: {
         accept: "application/json",
         "content-type": "application/json",
+        ...authHeaders,
       },
       body: JSON.stringify(payload),
     });
@@ -90,91 +92,35 @@ export async function sendClientCredentialsEmail({ email, name, galleryTitle, ga
 
 /**
  * Sends notification emails when a client finalizes their selection.
+ * Usa template estruturado renderizado no servidor (/api/brevo) para impedir open relay.
  */
 export async function sendSelectionFinalizedEmails({ clientName, clientEmail, galleryTitle, selectedCount, totalCount }) {
-  // 1. Email to the Photographer/Admin
-  const adminSubject = `[FOTOS SELECIONADAS] ${clientName} finalizou a escolha - ${galleryTitle}`;
-  const adminHtmlContent = `
-    <div style="font-family: 'Georgia', serif; max-width: 600px; margin: 0 auto; padding: 40px 30px; border: 1px solid #e7e5e4; border-radius: 8px; color: #1c1917; background-color: #fafaf9;">
-      <div style="text-align: center; margin-bottom: 30px;">
-        <h1 style="font-weight: 300; letter-spacing: 0.15em; margin: 0; font-size: 24px; color: #1c1917;">WILKSON FOTOGRAFIAS</h1>
-        <p style="font-size: 9px; text-transform: uppercase; letter-spacing: 0.25em; color: #78716c; margin-top: 5px; font-family: sans-serif;">Aviso Administrativo</p>
-      </div>
-      
-      <p style="font-size: 15px; line-height: 1.6; color: #44403c;">Olá, Wilkson,</p>
-      <p style="font-size: 15px; line-height: 1.6; color: #44403c;">O cliente <strong>${clientName}</strong> (${clientEmail}) acabou de finalizar a seleção de fotos da galeria <strong>${galleryTitle}</strong>.</p>
-      
-      <div style="background-color: #ffffff; border: 1px solid #e7e5e4; padding: 25px; margin: 30px 0; border-radius: 6px; box-shadow: 0 1px 3px rgba(0,0,0,0.02);">
-        <h4 style="margin: 0 0 15px 0; font-size: 12px; text-transform: uppercase; letter-spacing: 0.1em; color: #78716c; font-family: sans-serif; border-bottom: 1px solid #f5f5f4; padding-bottom: 8px;">Resumo da Seleção</h4>
-        <table style="width: 100%; border-collapse: collapse; font-size: 14px;">
-          <tr>
-            <td style="padding: 8px 0; font-weight: bold; width: 140px; color: #78716c; font-family: sans-serif;">Galeria:</td>
-            <td style="padding: 8px 0; font-weight: bold;">${galleryTitle}</td>
-          </tr>
-          <tr>
-            <td style="padding: 8px 0; font-weight: bold; color: #78716c; font-family: sans-serif;">Cliente:</td>
-            <td style="padding: 8px 0;">${clientName} (${clientEmail})</td>
-          </tr>
-          <tr>
-            <td style="padding: 8px 0; font-weight: bold; color: #78716c; font-family: sans-serif;">Selecionadas:</td>
-            <td style="padding: 8px 0; color: #15803d; font-weight: bold;">${selectedCount} fotos favoritadas</td>
-          </tr>
-          <tr>
-            <td style="padding: 8px 0; font-weight: bold; color: #78716c; font-family: sans-serif;">Total da Galeria:</td>
-            <td style="padding: 8px 0;">${totalCount} fotos no total</td>
-          </tr>
-        </table>
-      </div>
-      
-      <p style="font-size: 15px; line-height: 1.6; color: #44403c;">Você já pode acessar o seu <a href="${window.location.origin}" style="color: #1c1917; font-weight: bold; text-decoration: underline;">Painel de Controle</a> para exportar a lista de arquivos para o Lightroom ou Windows e dar início à edição/entrega.</p>
-      
-      <hr style="border: 0; border-top: 1px solid #e7e5e4; margin: 30px 0;" />
-      <p style="font-size: 10px; color: #a8a29e; text-align: center; margin: 0; font-family: sans-serif; letter-spacing: 0.05em;">Wilkson Fotografias &copy; ${new Date().getFullYear()} &bull; Todos os direitos reservados.</p>
-    </div>
-  `;
+  try {
+    const response = await fetch("/api/brevo", {
+      method: "POST",
+      headers: {
+        accept: "application/json",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        template: "selection_finalized",
+        clientName,
+        clientEmail,
+        galleryTitle,
+        selectedCount,
+        totalCount,
+      }),
+    });
 
-  // 2. Email to the Client
-  const clientSubject = `Sua seleção de fotos foi finalizada! - Wilkson Fotografias`;
-  const clientHtmlContent = `
-    <div style="font-family: 'Georgia', serif; max-width: 600px; margin: 0 auto; padding: 40px 30px; border: 1px solid #e7e5e4; border-radius: 8px; color: #1c1917; background-color: #fafaf9;">
-      <div style="text-align: center; margin-bottom: 30px;">
-        <h1 style="font-weight: 300; letter-spacing: 0.15em; margin: 0; font-size: 24px; color: #1c1917;">WILKSON FOTOGRAFIAS</h1>
-        <p style="font-size: 9px; text-transform: uppercase; letter-spacing: 0.25em; color: #78716c; margin-top: 5px; font-family: sans-serif;">Confirmação de Seleção</p>
-      </div>
-      
-      <p style="font-size: 15px; line-height: 1.6; color: #44403c;">Olá, <strong>${clientName}</strong>,</p>
-      <p style="font-size: 15px; line-height: 1.6; color: #44403c;">Confirmamos que a sua escolha de fotos para a galeria <strong>${galleryTitle}</strong> foi finalizada com sucesso!</p>
-      
-      <div style="background-color: #ebfbee; border: 1px solid #b2f2bb; padding: 20px; margin: 35px 0; border-radius: 6px; text-align: center; color: #2b8a3e;">
-        <span style="font-size: 20px; display: block; margin-bottom: 8px;">✓</span>
-        <h4 style="margin: 0; font-size: 16px; font-weight: bold;">Escolha Concluída</h4>
-        <p style="margin: 5px 0 0 0; font-size: 13px; color: #40c057;">Selecionou um total de <strong>${selectedCount}</strong> fotos.</p>
-      </div>
-      
-      <p style="font-size: 15px; line-height: 1.6; color: #44403c;">A partir de agora a sua seleção está fechada para que possamos dar início ao tratamento das imagens em alta resolução. Notificaremos você assim que o material final estiver disponível para entrega.</p>
-      <p style="font-size: 15px; line-height: 1.6; color: #44403c;">Agradecemos a preferência e confiança!</p>
-      
-      <p style="font-size: 15px; line-height: 1.6; color: #44403c; margin-top: 30px;">Um abraço,</p>
-      <p style="font-size: 16px; font-weight: bold; color: #1c1917; margin: 0;">Wilkson Albuquerque Carvalho</p>
-      
-      <hr style="border: 0; border-top: 1px solid #e7e5e4; margin: 30px 0;" />
-      <p style="font-size: 10px; color: #a8a29e; text-align: center; margin: 0; font-family: sans-serif; letter-spacing: 0.05em;">Wilkson Fotografias &copy; ${new Date().getFullYear()} &bull; Todos os direitos reservados.</p>
-    </div>
-  `;
+    if (!response.ok) {
+      const errorText = await response.text();
+      throw new Error(`Brevo API Error (${response.status}): ${errorText}`);
+    }
 
-  // Send admin notification
-  const adminPromise = sendEmailRaw({
-    to: [{ email: BREVO_SENDER_EMAIL, name: BREVO_SENDER_NAME }],
-    subject: adminSubject,
-    htmlContent: adminHtmlContent
-  });
-
-  // Send client confirmation
-  const clientPromise = sendEmailRaw({
-    to: [{ email: clientEmail, name: clientName }],
-    subject: clientSubject,
-    htmlContent: clientHtmlContent
-  });
-
-  return Promise.all([adminPromise, clientPromise]);
+    const result = await response.json();
+    return [{ success: Boolean(result.success), messageId: result.messageId || null }];
+  } catch (error) {
+    console.error("Failed to send selection finalized emails via Brevo:", error);
+    return [{ success: false, error: error.message }];
+  }
 }

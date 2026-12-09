@@ -1,13 +1,63 @@
 /**
  * Vercel Serverless Function (Raiz) - Proxy Seguro para Mercado Pago (PIX)
  */
+const { verifyFirebaseAdmin, isAllowedOrigin } = require("./_verifyAdmin.js");
+
+function pickPublicPaymentStatus(data) {
+  return {
+    id: data.id,
+    status: data.status,
+    status_detail: data.status_detail,
+    date_approved: data.date_approved || null,
+    date_of_expiration: data.date_of_expiration || null,
+    transaction_amount: data.transaction_amount
+  };
+}
+
+function pickPublicPixCreate(data) {
+  const tx = (data.point_of_interaction && data.point_of_interaction.transaction_data) || {};
+  return {
+    id: data.id,
+    status: data.status,
+    status_detail: data.status_detail,
+    date_of_expiration: data.date_of_expiration || null,
+    transaction_amount: data.transaction_amount,
+    point_of_interaction: {
+      transaction_data: {
+        qr_code_base64: tx.qr_code_base64 || null,
+        qr_code: tx.qr_code || "",
+        ticket_url: tx.ticket_url || null
+      }
+    }
+  };
+}
+
 module.exports = async function handler(req, res) {
-  const accessToken = (
+  const isSearchApproved = req.method === "GET" && req.query && req.query.action === "searchApproved";
+
+  let adminCheck = { ok: false };
+  if (isSearchApproved) {
+    adminCheck = await verifyFirebaseAdmin(req);
+    if (!adminCheck.ok) {
+      return res.status(adminCheck.status).json({ message: adminCheck.error });
+    }
+  } else {
+    if (!isAllowedOrigin(req)) {
+      return res.status(403).json({ message: "Origem não autorizada." });
+    }
+    // Se um header Authorization estiver presente, verifica se é Admin (ex.: teste de token no painel)
+    if (req.headers && (req.headers.authorization || req.headers.Authorization)) {
+      adminCheck = await verifyFirebaseAdmin(req);
+    }
+  }
+
+  const envToken = (
     process.env.MERCADO_PAGO_ACCESS_TOKEN ||
     process.env.VITE_MERCADO_PAGO_ACCESS_TOKEN ||
-    req.headers["x-mp-token"] ||
     ""
   ).trim();
+  const headerToken = adminCheck.ok ? String(req.headers["x-mp-token"] || "").trim() : "";
+  const accessToken = envToken || headerToken;
 
   if (!accessToken) {
     return res.status(500).json({
@@ -16,7 +66,7 @@ module.exports = async function handler(req, res) {
     });
   }
 
-  if (req.method === "GET" && req.query && req.query.action === "searchApproved") {
+  if (isSearchApproved) {
     const limit = Math.min(100, Math.max(10, parseInt(req.query.limit || "100", 10) || 100));
     try {
       const mpRes = await fetch(
@@ -31,7 +81,7 @@ module.exports = async function handler(req, res) {
       );
       const data = await mpRes.json().catch(() => ({}));
       if (!mpRes.ok) {
-        return res.status(mpRes.status).json(data);
+        return res.status(mpRes.status).json({ message: data.message || "Erro ao buscar pagamentos PIX." });
       }
       const results = (Array.isArray(data.results) ? data.results : []).map((p) => ({
         paymentId: p.id,
@@ -65,7 +115,10 @@ module.exports = async function handler(req, res) {
       });
 
       const data = await mpRes.json().catch(() => ({}));
-      return res.status(mpRes.status).json(data);
+      if (!mpRes.ok) {
+        return res.status(mpRes.status).json({ message: data.message || "Erro ao consultar pagamento." });
+      }
+      return res.status(200).json(pickPublicPaymentStatus(data));
     } catch (err) {
       console.error("[API/MERCADOPAGO] Erro ao consultar status:", err);
       return res.status(500).json({ message: "Erro interno ao consultar status do PIX." });
@@ -77,7 +130,7 @@ module.exports = async function handler(req, res) {
       const body = typeof req.body === "string" ? JSON.parse(req.body) : (req.body || {});
       const numericAmount = parseFloat(body.transaction_amount);
 
-      if (isNaN(numericAmount) || numericAmount <= 0) {
+      if (isNaN(numericAmount) || numericAmount <= 0 || numericAmount > 50000) {
         return res.status(400).json({ message: "Valor da cobrança PIX inválido." });
       }
 
@@ -115,7 +168,13 @@ module.exports = async function handler(req, res) {
       });
 
       const data = await mpRes.json().catch(() => ({}));
-      return res.status(mpRes.status).json(data);
+      if (!mpRes.ok) {
+        return res.status(mpRes.status).json({
+          message: data.message || "Erro ao criar cobrança PIX.",
+          cause: Array.isArray(data.cause) ? data.cause.slice(0, 2) : undefined
+        });
+      }
+      return res.status(200).json(pickPublicPixCreate(data));
     } catch (err) {
       console.error("[API/MERCADOPAGO] Erro ao criar cobrança PIX:", err);
       return res.status(500).json({ message: "Erro interno ao criar cobrança PIX." });

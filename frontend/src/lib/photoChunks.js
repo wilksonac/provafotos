@@ -90,8 +90,8 @@ export function mergeVisiveisIntoSelecoes(selecoesClientes = {}, visiveisByClien
   Object.entries(visiveisByClient).forEach(([cid, chunkIds]) => {
     if (!Array.isArray(chunkIds)) return;
     const prev = next[cid] || {};
-    const merged = Array.from(new Set([...(Array.isArray(prev.fotos_visiveis) ? prev.fotos_visiveis : []), ...chunkIds]));
-    next[cid] = { ...prev, fotos_visiveis: merged };
+    // A subcoleção visiveis_{cid} é a fonte oficial da verdade (permite remover e mover fotos sem ressuscitar antigas!)
+    next[cid] = { ...prev, fotos_visiveis: Array.from(new Set(chunkIds.filter(Boolean))) };
   });
   return next;
 }

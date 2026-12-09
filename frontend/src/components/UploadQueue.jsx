@@ -645,14 +645,16 @@ const compressImage = (file, highQuality = false) => {
 
     try {
       const existingPhotoByHash = new Map();
-      const existingPhotoByName = new Map();
+      const existingPhotoByCatName = new Map();
       (existingPhotos || []).forEach((p) => {
         if (p?.hash && p?.id && !existingPhotoByHash.has(p.hash)) {
           existingPhotoByHash.set(p.hash, p);
         }
         const pn = normalizePhotoName(p?.name);
-        if (pn && p?.id && !existingPhotoByName.has(pn)) {
-          existingPhotoByName.set(pn, p);
+        const pc = (p?.cena || '').trim().toLowerCase();
+        if (pn && p?.id) {
+          const ck = `${pc}::${pn}`;
+          if (!existingPhotoByCatName.has(ck)) existingPhotoByCatName.set(ck, p);
         }
       });
       const useFastHash = entries.length > 300;
@@ -717,12 +719,12 @@ const compressImage = (file, highQuality = false) => {
           }
         }
 
-        // Caso 2: Foto já existe na galeria (mesmo hash ou mesmo nome em lote grande) -> reaproveita photoId e vincula ao aluno sem reenviar!
+        // Caso 2: Foto já existe na galeria (mesmo hash ou mesma categoria+nome em lote grande) -> reaproveita photoId e vincula ao aluno sem reenviar!
         let duplicateReason = null;
         let reusedAssignment = false;
         const matchedExistingPhoto =
           (fileHash && existingPhotoByHash.get(fileHash)) ||
-          (useFastHash && normalizedName ? existingPhotoByName.get(normalizedName) : null);
+          (useFastHash && catNameKey ? existingPhotoByCatName.get(catNameKey) : null);
         if (matchedExistingPhoto) {
           const existingPhoto = matchedExistingPhoto;
           if (hasTurmaTargets && existingPhoto?.id) {

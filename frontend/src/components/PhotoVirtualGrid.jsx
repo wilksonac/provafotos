@@ -6,6 +6,8 @@ import PaymentModal from './PaymentModal';
 const isPhotoInScene = (photo, scene) => {
   if (!photo) return false;
   if (scene === 'Todas') return true;
+  if (scene === 'Individuais') return !!photo.isTurmaIndividual;
+  if (scene === 'Grupo') return !!photo.isTurmaGeral;
   if (scene === 'Selecionadas') return !!photo.selecionada;
   if (scene === '★ Talvez') return !!photo.talvez;
 
@@ -351,7 +353,9 @@ export default function PhotoVirtualGrid({
         cena: p.cena || '',
         travada: !!p.travada,
         talvez: !!p.talvez,
-        comentario: p.comentario || ''
+        comentario: p.comentario || '',
+        isTurmaIndividual: !!p.isTurmaIndividual,
+        isTurmaGeral: !!p.isTurmaGeral
       };
     });
   });
@@ -371,7 +375,9 @@ export default function PhotoVirtualGrid({
           cena: '',
           travada: false,
           talvez: false,
-          comentario: ''
+          comentario: '',
+          isTurmaIndividual: false,
+          isTurmaGeral: false
         } : {
           id: p.id || p.url_storage || `photo_${idx}`,
           url_storage: p.url_storage || p.url || '',
@@ -382,7 +388,9 @@ export default function PhotoVirtualGrid({
           cena: p.cena || '',
           travada: !!p.travada,
           talvez: !!p.talvez,
-          comentario: p.comentario || ''
+          comentario: p.comentario || '',
+          isTurmaIndividual: !!p.isTurmaIndividual,
+          isTurmaGeral: !!p.isTurmaGeral
         };
         return photoObj;
       });
@@ -408,7 +416,15 @@ export default function PhotoVirtualGrid({
   const [activeScene, setActiveScene] = useState('Todas');
 
   const availableScenes = useMemo(() => {
-    const scenes = ['Todas', 'Selecionadas', '★ Talvez'];
+    const hasTurmaIndividual = photos.some((p) => p.isTurmaIndividual);
+    const hasTurmaGeral = photos.some((p) => p.isTurmaGeral);
+    const scenes = ['Todas'];
+    if (hasTurmaIndividual && hasTurmaGeral) {
+      scenes.push('Individuais', 'Grupo');
+    } else if (hasTurmaGeral) {
+      scenes.push('Grupo');
+    }
+    scenes.push('Selecionadas', '★ Talvez');
     
     // Categorias configuradas no evento ou padrão caso vazio
     const configuredCats = (Array.isArray(categoriasFotos) && categoriasFotos.length > 0)

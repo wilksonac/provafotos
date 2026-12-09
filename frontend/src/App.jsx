@@ -4136,6 +4136,8 @@ export default function App() {
     const isPrivateTurmaMode = Boolean(matchedEvent.modo_turma);
     const clientVisibleIds = directClientSel?.fotos_visiveis || activeSelection?.fotos_visiveis || [];
     const generalTurmaIds = matchedEvent.fotos_gerais_turma || [];
+    const clientVisibleSet = new Set(clientVisibleIds);
+    const generalTurmaSet = new Set(generalTurmaIds);
     const allowedTurmaSet = isPrivateTurmaMode
       ? new Set([...clientVisibleIds, ...generalTurmaIds, ...selectedPhotoIds])
       : null;
@@ -4163,7 +4165,9 @@ export default function App() {
           selecionada: isSelected,
           travada: isSelected && lockedPhotoIds.includes(photoObj.id),
           talvez: maybePhotoIds.includes(photoObj.id),
-          comentario: photoCommentsMap[photoObj.id] || ''
+          comentario: photoCommentsMap[photoObj.id] || '',
+          isTurmaIndividual: isPrivateTurmaMode ? clientVisibleSet.has(photoObj.id) : false,
+          isTurmaGeral: isPrivateTurmaMode ? generalTurmaSet.has(photoObj.id) : false
         };
       })
       .filter((photoObj) => !allowedTurmaSet || allowedTurmaSet.has(photoObj.id));

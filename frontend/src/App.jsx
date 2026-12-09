@@ -2469,15 +2469,18 @@ export default function App() {
   };
 
   // Acrescenta em lote (sem sobrescrever) vínculos de alunos, fotos_visiveis e fotos_gerais_turma durante upload por pasta
+  // Se resetClientIds for passado (Modo Verificação/Espelho), limpa antes as fotos individuais antigas daqueles alunos (preservando ❤️ fotos_selecionadas e fotos_gerais_turma!)
   const handleAssignTurmaPhotosBatch = async (
     eventId,
-    { clientPhotoIdsMap = {}, generalPhotoIds = [], linkClientIds = [] } = {}
+    { clientPhotoIdsMap = {}, generalPhotoIds = [], linkClientIds = [], resetClientIds = [] } = {}
   ) => {
     if (!eventId) return;
 
+    const cleanResetIds = Array.from(new Set((Array.isArray(resetClientIds) ? resetClientIds : []).filter(Boolean)));
     const cleanLinkIds = Array.from(
       new Set([
         ...(Array.isArray(linkClientIds) ? linkClientIds : []),
+        ...cleanResetIds,
         ...Object.keys(clientPhotoIdsMap || {})
       ].filter(Boolean))
     );
@@ -2486,9 +2489,23 @@ export default function App() {
       .map(([cid, ids]) => [cid, Array.from(new Set((ids || []).filter(Boolean)))])
       .filter(([cid, ids]) => Boolean(cid) && ids.length > 0);
 
-    if (cleanLinkIds.length === 0 && cleanGeneralIds.length === 0 && cleanClientEntries.length === 0) {
+    if (
+      cleanResetIds.length === 0 &&
+      cleanLinkIds.length === 0 &&
+      cleanGeneralIds.length === 0 &&
+      cleanClientEntries.length === 0
+    ) {
       return;
     }
+
+    const currentEvt = (eventos || []).find((e) => e.id === eventId);
+    const preservedSelectedByResetId = {};
+    cleanResetIds.forEach((cid) => {
+      const selObj = currentEvt?.selecoes_clientes?.[cid] || {};
+      preservedSelectedByResetId[cid] = Array.from(
+        new Set((Array.isArray(selObj.fotos_selecionadas) ? selObj.fotos_selecionadas : []).filter(Boolean))
+      );
+    });
 
     const applyPatchToEvent = (evt) => {
       if (!evt || evt.id !== eventId) return evt;
@@ -2496,12 +2513,26 @@ export default function App() {
         new Set([...(evt.clientes_permitidos || []), ...cleanLinkIds])
       );
       const nextSelections = { ...(evt.selecoes_clientes || {}) };
-      cleanClientEntries.forEach(([cid, ids]) => {
+      const nextVisFromChunks = { ...(evt._visiveisFromChunks || {}) };
+
+      cleanResetIds.forEach((cid) => {
         const prevClient = nextSelections[cid] || {};
+        const preserved = preservedSelectedByResetId[cid] || [];
         nextSelections[cid] = {
           ...prevClient,
-          fotos_visiveis: Array.from(new Set([...(prevClient.fotos_visiveis || []), ...ids]))
+          fotos_visiveis: preserved
         };
+        nextVisFromChunks[cid] = preserved;
+      });
+
+      cleanClientEntries.forEach(([cid, ids]) => {
+        const prevClient = nextSelections[cid] || {};
+        const mergedVis = Array.from(new Set([...(prevClient.fotos_visiveis || []), ...ids]));
+        nextSelections[cid] = {
+          ...prevClient,
+          fotos_visiveis: mergedVis
+        };
+        nextVisFromChunks[cid] = mergedVis;
       });
       const nextGeneral =
         cleanGeneralIds.length > 0
@@ -2512,6 +2543,7 @@ export default function App() {
         ...evt,
         clientes_permitidos: nextPermitted,
         selecoes_clientes: nextSelections,
+        _visiveisFromChunks: nextVisFromChunks,
         ...(cleanGeneralIds.length > 0 ? { fotos_gerais_turma: nextGeneral } : {})
       };
     };
@@ -2522,7 +2554,15 @@ export default function App() {
     }
 
     if (db) {
-      // Grava fotos_visiveis de cada aluno na subcoleção dedicada (nunca estoura limite de 1 MB do doc pai!)
+      // 1. Se Modo Verificação/Espelho: substitui visiveis_{cid} mantendo apenas fotos já escolhidas ❤️
+      if (cleanResetIds.length > 0) {
+        await Promise.all(
+          cleanResetIds.map((cid) =>
+            saveClientVisiveisChunk(db, eventId, cid, preservedSelectedByResetId[cid] || [])
+          )
+        );
+      }
+      // 2. Grava fotos_visiveis novas de cada aluno na subcoleção dedicada (nunca estoura limite de 1 MB do doc pai!)
       if (cleanClientEntries.length > 0) {
         await Promise.all(
           cleanClientEntries.map(([cid, ids]) =>
@@ -2534,6 +2574,9 @@ export default function App() {
       if (cleanLinkIds.length > 0) {
         firestorePayload.clientes_permitidos = arrayUnion(...cleanLinkIds);
       }
+      cleanResetIds.forEach((cid) => {
+        firestorePayload[`selecoes_clientes.${cid}.fotos_visiveis`] = deleteField();
+      });
       if (cleanGeneralIds.length > 0) {
         firestorePayload.fotos_gerais_turma = arrayUnion(...cleanGeneralIds);
       }

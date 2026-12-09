@@ -187,6 +187,7 @@ export default function UploadQueue({
   const [batchTarget, setBatchTarget] = useState(''); // '' | '__GENERAL__' | clientId
   const [folderPlan, setFolderPlan] = useState(null); // { rootName, folders: [...] }
   const [isConfirmingFolder, setIsConfirmingFolder] = useState(false);
+  const [replaceStudentPhotos, setReplaceStudentPhotos] = useState(false);
   const [folderImportSummary, setFolderImportSummary] = useState(null);
 
   const folderInputRef = useRef(null);
@@ -933,6 +934,7 @@ const compressImage = (file, highQuality = false) => {
       let createdClientsCount = 0;
       let assignedFoldersCount = 0;
       const linkClientIds = new Set();
+      const resetClientIds = new Set();
       const entries = [];
       const createdByFolder = new Map();
 
@@ -952,6 +954,9 @@ const compressImage = (file, highQuality = false) => {
           targetClientIds = [folder.clientId];
           targetLabels = [clientNameById.get(folder.clientId) || folder.folderName];
           linkClientIds.add(folder.clientId);
+          if (replaceStudentPhotos) {
+            resetClientIds.add(folder.clientId);
+          }
           assignedFoldersCount += 1;
         } else if (folder.action === 'create') {
           const cleanName = (folder.newClientName || folder.folderName || '').trim();
@@ -986,9 +991,12 @@ const compressImage = (file, highQuality = false) => {
         });
       }
 
-      if (onAssignTurmaPhotosBatch && linkClientIds.size > 0) {
+      if (onAssignTurmaPhotosBatch && (linkClientIds.size > 0 || resetClientIds.size > 0)) {
         await Promise.resolve(
-          onAssignTurmaPhotosBatch({ linkClientIds: Array.from(linkClientIds) })
+          onAssignTurmaPhotosBatch({
+            linkClientIds: Array.from(linkClientIds),
+            resetClientIds: Array.from(resetClientIds)
+          })
         );
       }
 
@@ -1549,6 +1557,22 @@ const compressImage = (file, highQuality = false) => {
                 </div>
               );
             })}
+          </div>
+
+          <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 space-y-1">
+            <label className="flex items-start gap-2.5 text-xs text-amber-950 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={replaceStudentPhotos}
+                onChange={(e) => setReplaceStudentPhotos(e.target.checked)}
+                className="mt-0.5 rounded border-amber-400 text-amber-600 focus:ring-amber-500"
+              />
+              <span>
+                <strong>🧹 Modo Verificação / Espelho (substituir fotos individuais de cada aluno):</strong>{' '}
+                limpa fotos antigas/intrusas de cada aluno selecionado e deixa <strong>SOMENTE</strong> as fotos da pasta dele.{' '}
+                <em>As fotos de GRUPO (Gerais) e as fotos já escolhidas ❤️ pelos pais são 100% preservadas!</em>
+              </span>
+            </label>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-indigo-200/70">

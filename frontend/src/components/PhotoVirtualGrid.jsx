@@ -60,7 +60,10 @@ const GridCell = React.memo(({ columnIndex, rowIndex, style, data }) => {
     marcaDaguaOpacidade,
     marcaDaguaMiniaturas,
     marcaDaguaEstilo,
-    isMobile
+    isMobile,
+    isAlbumMode,
+    currentAlbumStatus,
+    handleToggleAlbumClick
   } = data;
   
   const index = rowIndex * columns + columnIndex;
@@ -81,14 +84,21 @@ const GridCell = React.memo(({ columnIndex, rowIndex, style, data }) => {
   };
 
   const isSelected = photo.selecionada;
+  const isInAlbum = !!photo.noAlbum;
   const isMaybe = !!photo.talvez;
   const isCompared = (comparePhotoIds || []).includes(photo.id);
   const hasComment = !!(photo.comentario && photo.comentario.trim());
   const isLocked = currentStatus !== 'ativa';
+  const isAlbumLocked = currentAlbumStatus === 'finalizada';
 
   const handleHeartClick = (e) => {
     e.stopPropagation(); // Impede de abrir a foto no Lightbox
     handlePhotoClick(photo.id);
+  };
+
+  const handleAlbumBtnClick = (e) => {
+    e.stopPropagation();
+    if (handleToggleAlbumClick) handleToggleAlbumClick(photo.id);
   };
 
   const handleMaybeBtnClick = (e) => {
@@ -112,7 +122,11 @@ const GridCell = React.memo(({ columnIndex, rowIndex, style, data }) => {
     >
       <div
         className={`group relative flex flex-col h-full bg-[#F5F4EE] overflow-hidden transition-all duration-350 cursor-pointer ${
-          isSelected
+          isAlbumMode
+            ? isInAlbum
+              ? 'ring-2 ring-amber-500 shadow-md'
+              : 'hover:opacity-95'
+            : isSelected
             ? 'ring-1 ring-stone-900'
             : 'hover:opacity-95'
         }`}
@@ -218,8 +232,25 @@ const GridCell = React.memo(({ columnIndex, rowIndex, style, data }) => {
               </button>
             )}
 
-            {/* Indicador de Seleção / Coração */}
-            {photo.travada ? (
+            {/* Indicador de Seleção / Coração ou Escolha do Álbum */}
+            {isAlbumMode ? (
+              <button
+                type="button"
+                onClick={handleAlbumBtnClick}
+                disabled={isAlbumLocked}
+                title={isAlbumLocked ? (isInAlbum ? 'Foto confirmada no álbum' : 'Escolha do álbum finalizada') : (isInAlbum ? 'Remover do álbum' : 'Incluir no álbum')}
+                className={`px-2.5 py-1.5 rounded-full backdrop-blur-md text-[10px] font-extrabold uppercase tracking-wider flex items-center gap-1 transition-all duration-200 ${
+                  isInAlbum
+                    ? 'bg-amber-500 text-stone-950 shadow-md ring-2 ring-amber-200'
+                    : isAlbumLocked
+                    ? 'bg-stone-800/40 text-white/60 cursor-default'
+                    : 'bg-white/90 hover:bg-amber-50 text-stone-700 hover:text-amber-900 shadow-sm'
+                }`}
+              >
+                <span>{isInAlbum ? '✓' : '📖'}</span>
+                <span>{isInAlbum ? 'No Álbum' : 'Álbum'}</span>
+              </button>
+            ) : photo.travada ? (
               <button
                 type="button"
                 onClick={handleHeartClick}
@@ -272,7 +303,12 @@ const GridCell = React.memo(({ columnIndex, rowIndex, style, data }) => {
                 ★ Talvez
               </span>
             )}
-            {isSelected && (
+            {isInAlbum && (
+              <span className="text-[8px] font-extrabold text-amber-900 bg-amber-100 px-1.5 py-0.5 rounded border border-amber-300 uppercase tracking-wider flex items-center gap-0.5">
+                <span>📖</span> Álbum
+              </span>
+            )}
+            {!isAlbumMode && isSelected && (
               photo.travada ? (
                 <span className="text-[8px] font-extrabold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-250 uppercase tracking-wider flex items-center gap-0.5">
                   <span>🔒</span> Confirmada
@@ -317,6 +353,14 @@ export default function PhotoVirtualGrid({
   onPaymentSuccess,
   onPixCreated,
   onDownloadPhotos,
+  albumHabilitado = false,
+  limiteFotosAlbum = null,
+  valorFotoExtraAlbum = null,
+  statusAlbum = 'nao_iniciado',
+  pagamentoExtrasAlbumConfirmado = false,
+  onToggleAlbumPhoto = null,
+  onFinalizeAlbum = null,
+  onAlbumPaymentSuccess = null,
   clienteObj = null,
   eventoObj = null,
   mercadoPagoToken = '',
@@ -353,6 +397,7 @@ export default function PhotoVirtualGrid({
         destaque: !!p.destaque,
         cena: p.cena || '',
         travada: !!p.travada,
+        noAlbum: !!p.noAlbum,
         talvez: !!p.talvez,
         comentario: p.comentario || '',
         isTurmaIndividual: !!p.isTurmaIndividual,
@@ -388,6 +433,7 @@ export default function PhotoVirtualGrid({
           destaque: !!p.destaque,
           cena: p.cena || '',
           travada: !!p.travada,
+          noAlbum: !!p.noAlbum,
           talvez: !!p.talvez,
           comentario: p.comentario || '',
           isTurmaIndividual: !!p.isTurmaIndividual,
@@ -403,8 +449,17 @@ export default function PhotoVirtualGrid({
     setCurrentStatus(statusEvento);
   }, [statusEvento]);
 
+  // Sincronizar statusAlbum prop com currentAlbumStatus state
+  useEffect(() => {
+    setCurrentAlbumStatus(statusAlbum || 'nao_iniciado');
+  }, [statusAlbum]);
+
   const selectedCount = useMemo(() => {
     return photos.filter((p) => p.selecionada).length;
+  }, [photos]);
+
+  const albumCount = useMemo(() => {
+    return photos.filter((p) => p.selecionada && p.noAlbum).length;
   }, [photos]);
 
   const lockedCount = useMemo(() => {
@@ -412,8 +467,14 @@ export default function PhotoVirtualGrid({
   }, [photos]);
 
   const [currentStatus, setCurrentStatus] = useState(statusEvento);
+  const [currentAlbumStatus, setCurrentAlbumStatus] = useState(statusAlbum || 'nao_iniciado');
+  const [isAlbumMode, setIsAlbumMode] = useState(false);
+  const [albumFilter, setAlbumFilter] = useState('todas_selecionadas'); // 'todas_selecionadas' | 'no_album'
   const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const [showAlbumConfirmModal, setShowAlbumConfirmModal] = useState(false);
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
+  const [isAlbumPaymentModalOpen, setIsAlbumPaymentModalOpen] = useState(false);
+  const [albumPaidLocally, setAlbumPaidLocally] = useState(false);
   const [activeScene, setActiveScene] = useState('Todas');
 
   const availableScenes = useMemo(() => {
@@ -959,8 +1020,15 @@ export default function PhotoVirtualGrid({
     }
   }, [tipoGaleria]);
 
-  // Filtragem dinâmica de fotos com base na cena/aba selecionada e eventual filtro facial (selfie)
+  // Filtragem dinâmica de fotos com base na cena/aba selecionada, modo álbum e eventual filtro facial (selfie)
   const visiblePhotos = useMemo(() => {
+    if (isAlbumMode) {
+      const selectedOnly = (photos || []).filter((p) => p.selecionada);
+      if (albumFilter === 'no_album') {
+        return selectedOnly.filter((p) => p.noAlbum);
+      }
+      return selectedOnly;
+    }
     const base = (photos || []).filter((p) => isPhotoInScene(p, activeScene));
     if (faceMatchedIds === null) return base;
     const matchSet = new Set(faceMatchedIds);
@@ -970,7 +1038,7 @@ export default function PhotoVirtualGrid({
       return [...filtered].sort((a, b) => (orderMap.get(a.id) ?? 999999) - (orderMap.get(b.id) ?? 999999));
     }
     return filtered;
-  }, [photos, activeScene, faceMatchedIds]);
+  }, [photos, activeScene, faceMatchedIds, isAlbumMode, albumFilter]);
 
   const containerRef = useRef(null);
   const [dimensions, setDimensions] = useState(() => ({
@@ -1117,11 +1185,34 @@ export default function PhotoVirtualGrid({
     });
   }, []);
 
+  const handleToggleAlbumClick = useCallback((photoId) => {
+    if (currentStatus !== 'finalizada' || currentAlbumStatus === 'finalizada') return;
+    setPhotos((prevPhotos) => {
+      const targetPhoto = prevPhotos.find((p) => p.id === photoId);
+      if (!targetPhoto || !targetPhoto.selecionada) return prevPhotos;
+      const nextInAlbum = !targetPhoto.noAlbum;
+      if (onToggleAlbumPhoto) {
+        onToggleAlbumPhoto(photoId, nextInAlbum);
+      }
+      return prevPhotos.map((photo) =>
+        photo.id === photoId ? { ...photo, noAlbum: nextInAlbum } : photo
+      );
+    });
+  }, [currentStatus, currentAlbumStatus, onToggleAlbumPhoto]);
+
   const handleFinalize = () => {
     setCurrentStatus('finalizada');
     setShowConfirmModal(false);
     if (onFinalizeEvent) {
       onFinalizeEvent(eventId);
+    }
+  };
+
+  const handleFinalizeAlbumSelection = () => {
+    setCurrentAlbumStatus('finalizada');
+    setShowAlbumConfirmModal(false);
+    if (onFinalizeAlbum) {
+      onFinalizeAlbum(eventId);
     }
   };
 
@@ -1161,7 +1252,10 @@ export default function PhotoVirtualGrid({
     marcaDaguaOpacidade,
     marcaDaguaMiniaturas,
     marcaDaguaEstilo,
-    isMobile
+    isMobile,
+    isAlbumMode,
+    currentAlbumStatus,
+    handleToggleAlbumClick
   }), [
     visiblePhotos, 
     gridLayout.columns, 
@@ -1177,7 +1271,10 @@ export default function PhotoVirtualGrid({
     marcaDaguaOpacidade, 
     marcaDaguaMiniaturas,
     marcaDaguaEstilo,
-    isMobile
+    isMobile,
+    isAlbumMode,
+    currentAlbumStatus,
+    handleToggleAlbumClick
   ]);
 
   const isLimitReached = !selecaoLivre && (limiteFotos !== null && limiteFotos !== undefined) && selectedCount >= limiteFotos;
@@ -1189,6 +1286,12 @@ export default function PhotoVirtualGrid({
     selectedCount > limiteFotos &&
     (parseFloat(valorFotoExtra) || 0) > 0 &&
     !isPaid;
+  const effectiveAlbumExtraPrice = parseFloat(valorFotoExtraAlbum ?? valorFotoExtra) || 0;
+  const isAlbumPaid = !!pagamentoExtrasAlbumConfirmado || albumPaidLocally;
+  const albumExtrasCount = (limiteFotosAlbum !== null && limiteFotosAlbum !== undefined && limiteFotosAlbum > 0)
+    ? Math.max(0, albumCount - limiteFotosAlbum)
+    : 0;
+  const hasUnpaidAlbumExtras = albumExtrasCount > 0 && effectiveAlbumExtraPrice > 0 && !isAlbumPaid;
   const isDownloadBlocked = hasUnpaidExtras;
   // Download liberado quando o fotógrafo permitiu OU quando o cliente já pagou os extras via PIX
   const canDownload = (permitirDownload || isPaid) && selectedCount > 0;
@@ -1280,6 +1383,59 @@ export default function PhotoVirtualGrid({
         </div>
 
         {/* 2. Scene Navigation Bar */}
+        {isAlbumMode ? (
+          <div className="w-full bg-amber-50/95 border-b border-amber-200 px-4 sm:px-8 py-2.5 sm:py-3 flex flex-col sm:flex-row justify-between items-center gap-2.5 sm:gap-4">
+            <div className="flex items-center gap-2 sm:gap-4 overflow-x-auto scrollbar-none w-full sm:w-auto flex-nowrap">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsAlbumMode(false);
+                  setActiveLightboxIndex(null);
+                }}
+                className="px-2.5 py-1 bg-white hover:bg-stone-100 border border-stone-300 text-stone-700 rounded text-[10px] font-bold uppercase tracking-wider whitespace-nowrap transition-colors"
+              >
+                ← Voltar à Galeria
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAlbumFilter('todas_selecionadas');
+                  setActiveLightboxIndex(null);
+                }}
+                className={`text-xs font-semibold uppercase tracking-wider pb-1 border-b-2 whitespace-nowrap flex items-center gap-1.5 ${
+                  albumFilter === 'todas_selecionadas'
+                    ? 'border-amber-700 text-amber-950 font-bold'
+                    : 'border-transparent text-amber-700/70 hover:text-amber-950'
+                }`}
+              >
+                <span>Minhas Selecionadas</span>
+                <span className="text-[10px] px-1.5 rounded-full bg-amber-200/70 text-amber-950 font-bold">{selectedCount}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAlbumFilter('no_album');
+                  setActiveLightboxIndex(null);
+                }}
+                className={`text-xs font-semibold uppercase tracking-wider pb-1 border-b-2 whitespace-nowrap flex items-center gap-1.5 ${
+                  albumFilter === 'no_album'
+                    ? 'border-amber-700 text-amber-950 font-bold'
+                    : 'border-transparent text-amber-700/70 hover:text-amber-950'
+                }`}
+              >
+                <span>📖 No Álbum</span>
+                <span className="text-[10px] px-1.5 rounded-full bg-amber-600 text-white font-bold">{albumCount}</span>
+              </button>
+            </div>
+            <span className={`text-[10px] font-bold uppercase tracking-widest px-3 py-1 rounded-full border whitespace-nowrap ${
+              currentAlbumStatus === 'finalizada'
+                ? 'bg-emerald-700 border-emerald-700 text-white'
+                : 'bg-amber-100 border-amber-300 text-amber-900'
+            }`}>
+              {currentAlbumStatus === 'finalizada' ? '📖 Álbum finalizado' : '📖 Escolha do Álbum'}
+            </span>
+          </div>
+        ) : (
         <div className="w-full bg-white border-b border-stone-200/80 px-4 sm:px-8 py-2.5 sm:py-3.5 flex flex-col sm:flex-row justify-between items-center gap-2.5 sm:gap-4">
           <div className="flex gap-2 sm:gap-4 overflow-x-auto scrollbar-none py-1 w-full sm:w-auto justify-start sm:justify-start flex-nowrap items-center">
             {availableScenes.map((scene) => {
@@ -1365,6 +1521,7 @@ export default function PhotoVirtualGrid({
             </span>
           </div>
         </div>
+        )}
 
       </div>
 
@@ -1414,7 +1571,67 @@ export default function PhotoVirtualGrid({
       </div>
 
       {/* 4. Barra de Ação Flutuante Editorial (Jateada e Compacta no Mobile) */}
-      <div className="fixed bottom-0 sm:bottom-6 left-0 sm:left-1/2 sm:-translate-x-1/2 w-full sm:w-[90%] sm:max-w-xl bg-white/85 backdrop-blur-md border-t sm:border border-stone-200/50 shadow-[0_-8px_30px_rgb(0,0,0,0.06)] sm:shadow-xl sm:rounded-xl rounded-t-xl py-2.5 sm:py-4 px-4 sm:px-6 z-20 flex flex-row sm:flex-row sm:items-center justify-between gap-3 sm:gap-6 animate-slide-up sm:animate-scale-in">
+      <div className={`fixed bottom-0 sm:bottom-6 left-0 sm:left-1/2 sm:-translate-x-1/2 w-full sm:w-[92%] sm:max-w-2xl backdrop-blur-md border-t sm:border shadow-[0_-8px_30px_rgb(0,0,0,0.06)] sm:shadow-xl sm:rounded-xl rounded-t-xl py-2.5 sm:py-4 px-4 sm:px-6 z-20 flex flex-row sm:flex-row sm:items-center justify-between gap-3 sm:gap-5 animate-slide-up sm:animate-scale-in ${
+        isAlbumMode ? 'bg-amber-50/95 border-amber-300/80' : 'bg-white/85 border-stone-200/50'
+      }`}>
+        {isAlbumMode ? (
+          <>
+            <div className="flex-grow min-w-0">
+              <div className="flex items-center justify-between mb-1 gap-2">
+                <span className="text-[10px] font-extrabold uppercase tracking-widest text-amber-800 whitespace-nowrap">
+                  📖 Fotos do Álbum
+                </span>
+                <span className="text-xs font-extrabold text-stone-950 whitespace-nowrap">
+                  {albumCount}
+                  {limiteFotosAlbum ? <span className="text-stone-400 font-medium"> de {limiteFotosAlbum}</span> : <span className="text-stone-400 font-medium"> escolhidas</span>}
+                  {albumExtrasCount > 0 && (
+                    <span className="text-amber-700 font-extrabold ml-1">
+                      (+{albumExtrasCount} extra{albumExtrasCount === 1 ? '' : 's'}
+                      {effectiveAlbumExtraPrice > 0 && ` : R$ ${(albumExtrasCount * effectiveAlbumExtraPrice).toFixed(2).replace('.', ',')}`})
+                    </span>
+                  )}
+                </span>
+              </div>
+              {limiteFotosAlbum > 0 && (
+                <div className="w-full bg-amber-100 rounded-full h-1.5 overflow-hidden border border-amber-200/70">
+                  <div
+                    className={`h-full transition-all duration-500 ${albumExtrasCount > 0 ? 'bg-amber-600' : 'bg-stone-900'}`}
+                    style={{ width: `${Math.min(100, (albumCount / limiteFotosAlbum) * 100)}%` }}
+                  />
+                </div>
+              )}
+            </div>
+            {currentAlbumStatus !== 'finalizada' ? (
+              <button
+                type="button"
+                onClick={() => albumCount > 0 && setShowAlbumConfirmModal(true)}
+                disabled={albumCount === 0}
+                className={`w-auto flex-shrink-0 px-4 sm:px-5 py-2 sm:py-2.5 rounded text-[10px] sm:text-xs font-bold uppercase tracking-widest transition-all ${
+                  albumCount > 0
+                    ? 'bg-amber-600 hover:bg-amber-700 text-white shadow-sm active:scale-95'
+                    : 'bg-stone-100 text-stone-300 cursor-not-allowed border border-stone-200'
+                }`}
+              >
+                {hasUnpaidAlbumExtras ? '💳 PIX e Finalizar Álbum' : 'Finalizar Álbum'}
+              </button>
+            ) : (
+              <div className="flex items-center gap-2 flex-shrink-0">
+                <span className="text-[10px] font-extrabold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 rounded uppercase tracking-wider">
+                  ✓ Álbum Enviado
+                </span>
+                <a
+                  href={`https://api.whatsapp.com/send?text=${encodeURIComponent(`Oi! Finalizei a escolha das fotos do ÁLBUM da galeria "${tituloEvent}". Foram escolhidas ${albumCount} fotos para o álbum.`)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[10px] font-bold uppercase tracking-widest transition-all flex items-center gap-1 shadow-sm"
+                >
+                  💬 Avisar
+                </a>
+              </div>
+            )}
+          </>
+        ) : (
+        <>
         <div className="flex-grow min-w-0">
           {isMobile ? (
             <div className="flex items-center gap-1.5 min-w-0">
@@ -1544,6 +1761,33 @@ export default function PhotoVirtualGrid({
               </div>
             )}
 
+            {/* Botão para Escolha das Fotos do Álbum (liberado após concluir seleção final) */}
+            {albumHabilitado && selectedCount > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsAlbumMode(true);
+                  setAlbumFilter('todas_selecionadas');
+                  setActiveLightboxIndex(null);
+                }}
+                className={`px-3.5 py-2 sm:py-2.5 rounded text-[10px] sm:text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 shadow-sm active:scale-95 flex-shrink-0 transition-all ${
+                  currentAlbumStatus === 'finalizada'
+                    ? 'bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300'
+                    : 'bg-amber-600 hover:bg-amber-700 text-white'
+                }`}
+                title="Escolher as fotos do álbum dentro das fotos já selecionadas"
+              >
+                <span>📖</span>
+                <span>
+                  {currentAlbumStatus === 'finalizada'
+                    ? `Álbum (${albumCount})`
+                    : albumCount > 0
+                    ? `Álbum (${albumCount}${limiteFotosAlbum ? `/${limiteFotosAlbum}` : ''})`
+                    : 'Escolher Álbum'}
+                </span>
+              </button>
+            )}
+
             {/* Botão de Pagar PIX (se houver extras pendentes de pagamento) */}
             {isDownloadBlocked && (
               <button
@@ -1556,6 +1800,8 @@ export default function PhotoVirtualGrid({
               </button>
             )}
           </div>
+        )}
+        </>
         )}
       </div>
 
@@ -1635,6 +1881,74 @@ export default function PhotoVirtualGrid({
         valorFotoExtra={valorFotoExtra}
         mercadoPagoToken={mercadoPagoToken}
         photographerWhatsapp={photographerWhatsapp}
+      />
+
+      {/* 5.2 Modal de Confirmação da Escolha do Álbum */}
+      {showAlbumConfirmModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/40 backdrop-blur-sm animate-fade-in">
+          <div className="bg-white border border-amber-200 rounded-xl max-w-sm w-full p-6 text-center shadow-2xl animate-scale-in">
+            <div className="text-3xl mb-2">📖</div>
+            <h3 className="font-serif-editorial text-2xl font-light tracking-wide text-stone-900 mb-2">Finalizar Escolha do Álbum</h3>
+            <p className="text-xs text-stone-500 leading-relaxed uppercase tracking-wider mb-6">
+              {limiteFotosAlbum ? (
+                <>Você escolheu <span className="text-stone-900 font-bold">{albumCount}</span> de <span className="text-stone-900 font-bold">{limiteFotosAlbum}</span> fotos para o álbum.</>
+              ) : (
+                <>Você escolheu <span className="text-stone-900 font-bold">{albumCount}</span> fotos para o álbum.</>
+              )}
+              {albumExtrasCount > 0 && (
+                <span className="block mt-1.5 text-amber-700 font-bold">
+                  Você escolheu {albumExtrasCount} foto{albumExtrasCount === 1 ? '' : 's'} extra{albumExtrasCount === 1 ? '' : 's'} no álbum.
+                  {effectiveAlbumExtraPrice > 0 && ` Valor extra a pagar: R$ ${(albumExtrasCount * effectiveAlbumExtraPrice).toFixed(2).replace('.', ',')}`}
+                </span>
+              )}
+              <span className="block mt-2">Após enviar, a escolha do álbum será encaminhada para diagramação.</span>
+            </p>
+            <div className="flex gap-3 justify-center">
+              <button
+                type="button"
+                onClick={() => setShowAlbumConfirmModal(false)}
+                className="px-4 py-2 border border-stone-200 hover:bg-stone-50 rounded text-[10px] font-bold uppercase tracking-widest text-stone-500 transition-colors"
+              >
+                Voltar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (hasUnpaidAlbumExtras) {
+                    setShowAlbumConfirmModal(false);
+                    setIsAlbumPaymentModalOpen(true);
+                  } else {
+                    handleFinalizeAlbumSelection();
+                  }
+                }}
+                className="px-5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded text-[10px] font-bold uppercase tracking-widest transition-all"
+              >
+                {hasUnpaidAlbumExtras ? 'Pagar PIX e Finalizar Álbum' : 'Confirmar Álbum'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 5.3 Modal de Pagamento Automático via PIX para Extras do Álbum */}
+      <PaymentModal
+        isOpen={isAlbumPaymentModalOpen}
+        onClose={() => setIsAlbumPaymentModalOpen(false)}
+        onPaymentSuccess={(paymentRes) => {
+          setAlbumPaidLocally(true);
+          if (onAlbumPaymentSuccess) {
+            onAlbumPaymentSuccess(paymentRes);
+          }
+          handleFinalizeAlbumSelection();
+        }}
+        evento={eventoObj || { id: eventId, titulo: tituloEvent }}
+        cliente={clienteObj}
+        limiteFotos={limiteFotosAlbum || 0}
+        selectedCount={albumCount}
+        valorFotoExtra={effectiveAlbumExtraPrice}
+        mercadoPagoToken={mercadoPagoToken}
+        photographerWhatsapp={photographerWhatsapp}
+        paymentContext="album"
       />
 
       {/* 6. Lightbox Premium de Visualização Ampliada */}
@@ -1776,6 +2090,23 @@ export default function PhotoVirtualGrid({
           {/* Bottom Bar: Heart Selection Toggle, Talvez, Comparar & Comentário */}
           <div className="w-full px-4 sm:px-6 py-4 bg-gradient-to-t from-black/90 via-black/75 to-transparent flex flex-col items-center gap-3">
             <div className="flex items-center justify-center gap-2.5 flex-wrap">
+              {isAlbumMode ? (
+                <button
+                  type="button"
+                  onClick={() => handleToggleAlbumClick(activeLightboxPhoto.id)}
+                  disabled={currentAlbumStatus === 'finalizada'}
+                  className={`px-5 py-2.5 rounded-full text-xs font-bold uppercase tracking-widest flex items-center gap-2 shadow-lg transition-all duration-300 ${
+                    activeLightboxPhoto.noAlbum
+                      ? 'bg-amber-500 hover:bg-amber-400 text-stone-950 font-extrabold ring-2 ring-amber-200'
+                      : currentAlbumStatus === 'finalizada'
+                      ? 'bg-white/20 text-white/60 cursor-not-allowed'
+                      : 'bg-white hover:bg-amber-50 text-stone-900'
+                  }`}
+                >
+                  <span>{activeLightboxPhoto.noAlbum ? '✓' : '📖'}</span>
+                  <span>{activeLightboxPhoto.noAlbum ? 'No Álbum' : 'Incluir no Álbum'}</span>
+                </button>
+              ) : (
               <button
                 onClick={() => handlePhotoClick(activeLightboxPhoto.id)}
                 disabled={currentStatus !== 'ativa'}
@@ -1801,6 +2132,7 @@ export default function PhotoVirtualGrid({
                   </>
                 )}
               </button>
+              )}
 
               {currentStatus === 'ativa' && (
                 <button

@@ -15,8 +15,10 @@ export default function PaymentModal({
   selectedCount,
   valorFotoExtra,
   mercadoPagoToken = '',
-  photographerWhatsapp = ''
+  photographerWhatsapp = '',
+  paymentContext = 'selection'
 }) {
+  const isAlbumPayment = paymentContext === 'album';
   const extraCount = Math.max(0, selectedCount - (limiteFotos ?? 0));
   const valorUnitario = parseFloat(valorFotoExtra) || 0;
   const totalAmount = extraCount * valorUnitario;
@@ -63,11 +65,11 @@ export default function PaymentModal({
 
       const res = await createPixPayment({
         amount: totalAmount,
-        description: `Fotos Extras (${extraCount} fotos) - ${evento?.titulo || 'Galeria'}`,
+        description: `${isAlbumPayment ? 'Fotos Extras do Álbum' : 'Fotos Extras'} (${extraCount} fotos) - ${evento?.titulo || 'Galeria'}`,
         payerEmail: cliente?.email || 'cliente.pagador@gmail.com',
         payerName: cliente?.nome || 'Cliente',
         accessToken: effectiveToken,
-        externalReference: `${evento?.id || 'evt'}_${cliente?.id || 'cli'}_${Date.now()}`
+        externalReference: `${isAlbumPayment ? 'album_' : ''}${evento?.id || 'evt'}_${cliente?.id || 'cli'}_${Date.now()}`
       });
 
       if (!isMounted) return;
@@ -185,7 +187,7 @@ export default function PaymentModal({
       ? `55${cleanPhotographerPhone}`
       : cleanPhotographerPhone;
 
-  const whatsappHelpMsg = `Olá! Sou ${cliente?.nome || 'cliente'} e selecionei ${selectedCount} foto${selectedCount === 1 ? '' : 's'} (+${extraCount} extra${extraCount === 1 ? '' : 's'}, total R$ ${totalAmount.toFixed(2).replace('.', ',')}) na galeria "${evento?.titulo || 'Galeria'}". Não consegui concluir o pagamento online — podemos acertar por aqui?`;
+  const whatsappHelpMsg = `Olá! Sou ${cliente?.nome || 'cliente'} e escolhi ${selectedCount} foto${selectedCount === 1 ? '' : 's'} ${isAlbumPayment ? 'para o álbum ' : ''}(+${extraCount} extra${extraCount === 1 ? '' : 's'}, total R$ ${totalAmount.toFixed(2).replace('.', ',')}) na galeria "${evento?.titulo || 'Galeria'}". Não consegui concluir o pagamento online — podemos acertar por aqui?`;
   const whatsappHelpUrl = formattedPhotographerPhone
     ? `https://api.whatsapp.com/send?phone=${formattedPhotographerPhone}&text=${encodeURIComponent(whatsappHelpMsg)}`
     : `https://api.whatsapp.com/send?text=${encodeURIComponent(whatsappHelpMsg)}`;
@@ -205,7 +207,7 @@ export default function PaymentModal({
             <span className="text-lg sm:text-xl flex-shrink-0">💳</span>
             <div className="min-w-0">
               <h3 className="font-serif-editorial text-base sm:text-lg text-stone-900 leading-tight truncate">
-                Pagamento de Fotos Extras
+                {isAlbumPayment ? 'Pagamento de Extras do Álbum' : 'Pagamento de Fotos Extras'}
               </h3>
               <p className="text-[9.5px] sm:text-[10px] text-stone-400 uppercase tracking-widest font-bold mt-0.5 truncate">
                 PIX Instantâneo Mercado Pago
@@ -246,7 +248,7 @@ export default function PaymentModal({
                   <strong className="text-stone-900">
                     R$ {totalAmount.toFixed(2).replace('.', ',')}
                   </strong>
-                  . Sua seleção de fotos foi finalizada e liberada com sucesso!
+                  . {isAlbumPayment ? 'Sua escolha de fotos do álbum foi finalizada com sucesso!' : 'Sua seleção de fotos foi finalizada e liberada com sucesso!'}
                 </p>
               </div>
 

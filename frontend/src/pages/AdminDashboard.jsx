@@ -158,7 +158,8 @@ export default function AdminDashboard({
   onSaveCategoriasGaleria,
   activityLogs = [],
   onDeleteActivityLog,
-  onClearAllActivityLogs
+  onClearAllActivityLogs,
+  onReopenAlbum
 }) {
   const [activeModule, setActiveModule] = useState('prova'); // 'prova' | 'site'
   const [activeSubTab, setActiveSubTab] = useState('overview'); // 'overview' | 'clients' | 'new-client' | 'new-gallery' | 'history' | 'portfolio' | 'real-weddings' | 'blog'
@@ -328,6 +329,9 @@ export default function AdminDashboard({
   const [permitirAutoCadastro, setPermitirAutoCadastro] = useState(true);
   const [travarFotosFinalizadas, setTravarFotosFinalizadas] = useState(true);
   const [modoTurma, setModoTurma] = useState(false);
+  const [albumHabilitado, setAlbumHabilitado] = useState(false);
+  const [limiteFotosAlbum, setLimiteFotosAlbum] = useState('40');
+  const [valorFotoExtraAlbum, setValorFotoExtraAlbum] = useState('');
   const [turmaModalEventId, setTurmaModalEventId] = useState(null);
   const [showFormaturaImportModal, setShowFormaturaImportModal] = useState(false);
 
@@ -837,6 +841,9 @@ export default function AdminDashboard({
         permitir_auto_cadastro: permitirAutoCadastro,
         travar_fotos_finalizadas: travarFotosFinalizadas,
         modo_turma: modoTurma,
+        album_habilitado: albumHabilitado,
+        limite_fotos_album: albumHabilitado && limiteFotosAlbum !== '' ? Math.max(0, parseInt(limiteFotosAlbum, 10) || 0) : null,
+        valor_foto_extra_album: albumHabilitado && valorFotoExtraAlbum !== '' ? parseFloat(valorFotoExtraAlbum) : null,
         categorias_fotos: categoriasFotos
       };
       onUpdateEvento(editingEventId, updatedFields);
@@ -863,6 +870,9 @@ export default function AdminDashboard({
         permitir_auto_cadastro: permitirAutoCadastro,
         travar_fotos_finalizadas: travarFotosFinalizadas,
         modo_turma: modoTurma,
+        album_habilitado: albumHabilitado,
+        limite_fotos_album: albumHabilitado && limiteFotosAlbum !== '' ? Math.max(0, parseInt(limiteFotosAlbum, 10) || 0) : null,
+        valor_foto_extra_album: albumHabilitado && valorFotoExtraAlbum !== '' ? parseFloat(valorFotoExtraAlbum) : null,
         ...(modoTurma ? { fotos_gerais_turma: [] } : {}),
         clientes_permitidos: targetClientId ? [targetClientId] : [],
         categorias_fotos: categoriasFotos
@@ -887,6 +897,9 @@ export default function AdminDashboard({
     setPermitirAutoCadastro(true);
     setTravarFotosFinalizadas(true);
     setModoTurma(false);
+    setAlbumHabilitado(false);
+    setLimiteFotosAlbum('40');
+    setValorFotoExtraAlbum('');
     setCategoriasFotos(['Destaques', 'Preparativos', 'Cerimônia', 'Recepção']);
     setActiveSubTab('overview');
   };
@@ -919,6 +932,9 @@ export default function AdminDashboard({
     setPermitirAutoCadastro(evento.permitir_auto_cadastro !== undefined ? !!evento.permitir_auto_cadastro : true);
     setTravarFotosFinalizadas(evento.travar_fotos_finalizadas !== undefined ? !!evento.travar_fotos_finalizadas : true);
     setModoTurma(!!evento.modo_turma);
+    setAlbumHabilitado(!!evento.album_habilitado);
+    setLimiteFotosAlbum(evento.limite_fotos_album !== undefined && evento.limite_fotos_album !== null ? String(evento.limite_fotos_album) : '40');
+    setValorFotoExtraAlbum(evento.valor_foto_extra_album !== undefined && evento.valor_foto_extra_album !== null ? String(evento.valor_foto_extra_album) : '');
     setCategoriasFotos(evento.categorias_fotos || ['Destaques', 'Preparativos', 'Cerimônia', 'Recepção']);
 
     setEditingEventId(evento.id);
@@ -2369,6 +2385,20 @@ export default function AdminDashboard({
                                         const lrNames = targetPhotos.map(f => (f.name || '').replace(/\.[^/.]+$/, "")).join(', ');
                                         const winNames = targetPhotos.map(f => f.name || '').join(' OR ');
 
+                                        const albumPhotoIds = Array.isArray(activeSel?.fotos_album)
+                                          ? activeSel.fotos_album
+                                          : (Array.isArray(evento.selecoes_clientes?.[c.id]?.fotos_album) ? evento.selecoes_clientes[c.id].fotos_album : []);
+                                        const albumCount = albumPhotoIds.length;
+                                        const albumStatus = activeSel?.status_album || evento.selecoes_clientes?.[c.id]?.status_album || 'nao_iniciado';
+                                        const albumPaid = Boolean(
+                                          activeSel?.pagamento_extras_album_confirmado ||
+                                          evento.selecoes_clientes?.[c.id]?.pagamento_extras_album_confirmado
+                                        );
+                                        const albumExtrasCount = evento.limite_fotos_album > 0 ? Math.max(0, albumCount - evento.limite_fotos_album) : 0;
+                                        const albumTargetPhotos = targetPhotos.filter((f) => albumPhotoIds.includes(f.id));
+                                        const albumLrNames = albumTargetPhotos.map((f) => (f.name || '').replace(/\.[^/.]+$/, "")).join(', ');
+                                        const albumWinNames = albumTargetPhotos.map((f) => f.name || '').join(' OR ');
+
                                         return (
                                           <div
                                             key={c.id}
@@ -2429,6 +2459,20 @@ export default function AdminDashboard({
                                                           : 'bg-amber-50 border-amber-250 text-amber-800'
                                                       }`}>
                                                         +{clientExtrasCount} {clientExtrasPaid ? '✓ Pago' : 'Pendente'}
+                                                      </span>
+                                                    )}
+                                                    {(evento.album_habilitado || albumCount > 0) && (
+                                                      <span
+                                                        className={`text-[7.5px] font-extrabold uppercase px-1.5 py-0.2 rounded border ${
+                                                          albumStatus === 'finalizada'
+                                                            ? 'bg-amber-100 border-amber-300 text-amber-950'
+                                                            : albumCount > 0
+                                                            ? 'bg-amber-50 border-amber-200 text-amber-800'
+                                                            : 'bg-stone-50 border-stone-200 text-stone-500'
+                                                        }`}
+                                                        title="Status da escolha de fotos do Álbum"
+                                                      >
+                                                        📖 Álbum: {albumCount}{evento.limite_fotos_album ? `/${evento.limite_fotos_album}` : ''}{albumStatus === 'finalizada' ? ' ✓' : ''}
                                                       </span>
                                                     )}
                                                     {clientDownloadInfo.hasDownloaded ? (
@@ -2758,6 +2802,58 @@ export default function AdminDashboard({
                                                     >
                                                       Windows
                                                     </button>
+                                                  </div>
+                                                )}
+
+                                                {/* Ações da Escolha do Álbum (Exportar Álbum Lightroom / Windows e Reabrir Álbum) */}
+                                                {(evento.album_habilitado || albumCount > 0) && (
+                                                  <div className="flex items-center gap-1.5 pt-2 border-t border-amber-100 flex-wrap">
+                                                    <span className="text-[8.5px] font-extrabold uppercase tracking-wider text-amber-900 bg-amber-50 border border-amber-200 px-2 py-1 rounded">
+                                                      📖 Álbum: {albumCount}{evento.limite_fotos_album ? `/${evento.limite_fotos_album}` : ''} {albumStatus === 'finalizada' ? '(Finalizado)' : albumCount > 0 ? '(Em escolha)' : '(Aguardando)'}
+                                                    </span>
+                                                    {albumExtrasCount > 0 && (
+                                                      <span className={`text-[8px] font-extrabold uppercase px-1.5 py-1 rounded border ${albumPaid ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-amber-100 border-amber-300 text-amber-900'}`}>
+                                                        +{albumExtrasCount} extra{albumExtrasCount === 1 ? '' : 's'} {albumPaid ? '✓ PIX Pago' : 'Pendente'}
+                                                      </span>
+                                                    )}
+                                                    {albumCount > 0 && (
+                                                      <>
+                                                        <button
+                                                          type="button"
+                                                          onClick={() => {
+                                                            navigator.clipboard.writeText(albumLrNames);
+                                                            showAdminToast(`Álbum (Lightroom) de ${c.nome} copiado (${albumCount} fotos)!`, 'success');
+                                                          }}
+                                                          className="px-2 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded text-[8.5px] font-bold uppercase tracking-wider transition-colors"
+                                                          title={`Copiar Álbum para Lightroom:\n${albumLrNames}`}
+                                                        >
+                                                          📖 Exportar Álbum (Lightroom)
+                                                        </button>
+                                                        <button
+                                                          type="button"
+                                                          onClick={() => {
+                                                            navigator.clipboard.writeText(albumWinNames);
+                                                            showAdminToast(`Álbum (Windows) de ${c.nome} copiado (${albumCount} fotos)!`, 'success');
+                                                          }}
+                                                          className="px-2 py-1 bg-white hover:bg-amber-50 border border-amber-300 text-amber-900 rounded text-[8.5px] font-bold uppercase tracking-wider transition-colors"
+                                                          title={`Copiar Álbum para Windows:\n${albumWinNames}`}
+                                                        >
+                                                          Álbum (Windows)
+                                                        </button>
+                                                      </>
+                                                    )}
+                                                    {albumStatus === 'finalizada' && onReopenAlbum && (
+                                                      <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                          onReopenAlbum(evento.id, c.id);
+                                                          showAdminToast(`Escolha do álbum reaberta para ${c.nome}!`, 'success');
+                                                        }}
+                                                        className="px-2 py-1 bg-white hover:bg-stone-100 border border-stone-300 text-stone-700 rounded text-[8.5px] font-bold uppercase tracking-wider transition-colors"
+                                                      >
+                                                        🔄 Reabrir Álbum
+                                                      </button>
+                                                    )}
                                                   </div>
                                                 )}
                                               </div>
@@ -4048,6 +4144,56 @@ export default function AdminDashboard({
                   Ideal para formaturas e escolas: cada pai vê apenas as fotos do seu filho (+ fotos marcadas como gerais da turma), com carômetro facial, importação segura de galerias antigas e distribuição automática em lote.
                 </span>
               </div>
+
+              <div className="flex flex-col gap-2 pt-2 border-t border-stone-200/70 sm:col-span-3">
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={albumHabilitado}
+                    onChange={(e) => setAlbumHabilitado(e.target.checked)}
+                    className="sr-only peer"
+                  />
+                  <div className="w-8 h-4 bg-stone-200 border border-stone-300 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[3px] after:left-[3px] after:bg-stone-400 after:rounded-full after:h-2.5 after:w-2.5 after:transition-all peer-checked:bg-amber-600 peer-checked:after:bg-white"></div>
+                  <span className="ml-2 text-xs font-bold text-amber-900 uppercase tracking-widest">📖 Incluir Escolha de Álbum (2ª Etapa)</span>
+                </label>
+                <span className="text-[10px] text-stone-500 pl-10 leading-tight">
+                  Após o cliente concluir a seleção final, libera o botão para escolher as fotos do álbum exclusivamente dentro das fotos selecionadas. Excedentes do álbum são cobrados automaticamente via PIX.
+                </span>
+
+                {albumHabilitado && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pl-10 pt-2 animate-fade-in">
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase tracking-widest text-stone-400 mb-1">
+                        Limite de Fotos do Álbum
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        onWheel={(e) => e.currentTarget.blur()}
+                        value={limiteFotosAlbum}
+                        onChange={(e) => setLimiteFotosAlbum(e.target.value)}
+                        placeholder="Ex: 60"
+                        className="w-full px-3.5 py-2 border border-amber-200 rounded text-sm focus:outline-none focus:border-amber-600 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase tracking-widest text-stone-400 mb-1">
+                        Valor por Foto Extra do Álbum (R$ - Opcional)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        onWheel={(e) => e.currentTarget.blur()}
+                        value={valorFotoExtraAlbum}
+                        onChange={(e) => setValorFotoExtraAlbum(e.target.value)}
+                        placeholder={valorFotoExtra ? `Padrão da galeria: R$ ${valorFotoExtra}` : 'Ex: 15.00'}
+                        className="w-full px-3.5 py-2 border border-amber-200 rounded text-sm focus:outline-none focus:border-amber-600 bg-white"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 
@@ -4284,6 +4430,9 @@ export default function AdminDashboard({
                 setTipoGaleria(categoriasGaleria[0] || 'Ensaios');
                 setPermitirDownload(true);
                 setAcessoRestrito(false);
+                setAlbumHabilitado(false);
+                setLimiteFotosAlbum('40');
+                setValorFotoExtraAlbum('');
                 setActiveSubTab('overview');
               }}
               className="w-1/2 py-2 border border-stone-200 text-stone-500 rounded text-xs font-bold uppercase tracking-widest hover:bg-stone-50"

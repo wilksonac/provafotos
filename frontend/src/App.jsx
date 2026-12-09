@@ -1385,6 +1385,187 @@ export default function App() {
     }
   };
 
+  // Marcar / desmarcar foto para o Álbum (apenas dentro das fotos selecionadas após finalização)
+  const handleToggleAlbumPhoto = (eventId, photoId, isInAlbum, clientId) => {
+    if (!clientId || !eventId || !photoId) return;
+    let targetEvent = eventos.find(e => e.id === eventId);
+    if (!targetEvent && magicEvent && magicEvent.id === eventId) {
+      targetEvent = magicEvent;
+    }
+    if (!targetEvent) return;
+
+    const eventSelections = targetEvent.selecoes_clientes || {};
+    const clientSelection = eventSelections[clientId] || {};
+    const currentAlbum = Array.isArray(clientSelection.fotos_album) ? clientSelection.fotos_album : [];
+    const updatedAlbum = isInAlbum
+      ? (currentAlbum.includes(photoId) ? currentAlbum : [...currentAlbum, photoId])
+      : currentAlbum.filter((id) => id !== photoId);
+
+    const nextStatusAlbum = clientSelection.status_album === 'finalizada' ? 'finalizada' : 'em_progresso';
+
+    if (db) {
+      updateDoc(doc(db, "eventos", eventId), {
+        [`selecoes_clientes.${clientId}.fotos_album`]: updatedAlbum,
+        [`selecoes_clientes.${clientId}.status_album`]: nextStatusAlbum
+      }).catch((err) => console.error("[FIREBASE] Erro ao atualizar fotos do álbum:", err));
+    } else {
+      const applyLocal = (e) => {
+        if (e.id !== eventId) return e;
+        return {
+          ...e,
+          selecoes_clientes: {
+            ...(e.selecoes_clientes || {}),
+            [clientId]: {
+              ...(e.selecoes_clientes?.[clientId] || {}),
+              fotos_album: updatedAlbum,
+              status_album: nextStatusAlbum
+            }
+          }
+        };
+      };
+      setEventos((prev) => prev.map(applyLocal));
+      if (magicEvent && magicEvent.id === eventId) {
+        setMagicEvent((prev) => (prev ? applyLocal(prev) : null));
+      }
+    }
+  };
+
+  // Finalizar escolha de fotos do Álbum
+  const handleFinalizeAlbum = (eventId, clientId) => {
+    if (!clientId || !eventId) return;
+    let targetEvent = eventos.find(e => e.id === eventId);
+    if (!targetEvent && magicEvent && magicEvent.id === eventId) {
+      targetEvent = magicEvent;
+    }
+    if (!targetEvent) return;
+
+    const dateStr = new Date().toISOString();
+    const clientSelection = (targetEvent.selecoes_clientes || {})[clientId] || {};
+    const albumCount = (clientSelection.fotos_album || []).length;
+
+    if (db) {
+      updateDoc(doc(db, "eventos", eventId), {
+        [`selecoes_clientes.${clientId}.status_album`]: 'finalizada',
+        [`selecoes_clientes.${clientId}.data_finalizacao_album`]: dateStr
+      }).catch((err) => console.error("[FIREBASE] Erro ao finalizar escolha do álbum:", err));
+    } else {
+      const applyLocal = (e) => {
+        if (e.id !== eventId) return e;
+        return {
+          ...e,
+          selecoes_clientes: {
+            ...(e.selecoes_clientes || {}),
+            [clientId]: {
+              ...(e.selecoes_clientes?.[clientId] || {}),
+              status_album: 'finalizada',
+              data_finalizacao_album: dateStr
+            }
+          }
+        };
+      };
+      setEventos((prev) => prev.map(applyLocal));
+      if (magicEvent && magicEvent.id === eventId) {
+        setMagicEvent((prev) => (prev ? applyLocal(prev) : null));
+      }
+    }
+
+    let finalizedClient = clientes.find((c) => c.id === clientId);
+    if (!finalizedClient && magicClient && magicClient.id === clientId) {
+      finalizedClient = magicClient;
+    }
+    recordActivity({
+      type: ACTIVITY_TYPES.GALLERY_FINALIZED,
+      actorType: 'client',
+      clientId,
+      clientName: finalizedClient?.nome || 'Cliente',
+      clientEmail: finalizedClient?.email || null,
+      eventId: targetEvent.id,
+      eventTitle: targetEvent.titulo,
+      message: `${finalizedClient?.nome || 'Cliente'} finalizou a escolha do ÁLBUM na galeria ${targetEvent.titulo}`,
+      details: `${albumCount} fotos escolhidas para o álbum`,
+      meta: { albumCount }
+    });
+  };
+
+  // Reabrir apenas a escolha de fotos do Álbum (Admin)
+  const handleReopenAlbum = (eventId, clientId) => {
+    if (!eventId || !clientId) return;
+    if (db) {
+      updateDoc(doc(db, "eventos", eventId), {
+        [`selecoes_clientes.${clientId}.status_album`]: 'em_progresso',
+        [`selecoes_clientes.${clientId}.data_finalizacao_album`]: null
+      }).catch((err) => console.error("[FIREBASE] Erro ao reabrir escolha do álbum:", err));
+    } else {
+      setEventos((prev) =>
+        prev.map((e) => {
+          if (e.id !== eventId) return e;
+          return {
+            ...e,
+            selecoes_clientes: {
+              ...(e.selecoes_clientes || {}),
+              [clientId]: {
+                ...(e.selecoes_clientes?.[clientId] || {}),
+                status_album: 'em_progresso',
+                data_finalizacao_album: null
+              }
+            }
+          };
+        })
+      );
+    }
+  };
+
+  // Registrar pagamento PIX aprovado para fotos extras do Álbum
+  const handleAlbumPaymentSuccess = (eventId, clientId, paymentData) => {
+    if (!eventId || !clientId) return;
+    const evtObj = eventos.find((e) => e.id === eventId) || (magicEvent && magicEvent.id === eventId ? magicEvent : null);
+    const cliObj = clientes.find((c) => c.id === clientId) || (magicClient && magicClient.id === clientId ? magicClient : null);
+    const amountVal = Number(paymentData?.amount || 0);
+    const amountStr = amountVal > 0 ? `R$ ${amountVal.toFixed(2).replace('.', ',')}` : '';
+
+    recordActivity({
+      type: ACTIVITY_TYPES.PAYMENT_PIX,
+      actorType: 'client',
+      clientId,
+      clientName: cliObj?.nome || 'Cliente',
+      clientEmail: cliObj?.email || null,
+      eventId,
+      eventTitle: evtObj?.titulo || null,
+      message: `${cliObj?.nome || 'Cliente'} pagou fotos extras do ÁLBUM via PIX${amountStr ? ` (${amountStr})` : ''} na galeria ${evtObj?.titulo || ''}`,
+      details: paymentData?.paymentId ? `PIX Álbum ID: ${paymentData.paymentId}` : 'Mercado Pago PIX Álbum aprovado',
+      meta: { amount: amountVal, paymentId: paymentData?.paymentId || null, isAlbum: true }
+    });
+
+    const pixPayload = {
+      paymentId: paymentData?.paymentId || null,
+      amount: paymentData?.amount || null,
+      dateApproved: paymentData?.dateApproved || new Date().toISOString(),
+      metodo: 'pix_album'
+    };
+
+    const applyLocal = (e) => {
+      if (e.id !== eventId) return e;
+      const sc = { ...(e.selecoes_clientes || {}) };
+      sc[clientId] = {
+        ...(sc[clientId] || {}),
+        pagamento_extras_album_confirmado: true,
+        transacao_pix_album: pixPayload
+      };
+      return { ...e, selecoes_clientes: sc };
+    };
+    setEventos((prev) => prev.map(applyLocal));
+    if (magicEvent && magicEvent.id === eventId) {
+      setMagicEvent((prev) => (prev ? applyLocal(prev) : null));
+    }
+
+    if (db) {
+      updateDoc(doc(db, "eventos", eventId), {
+        [`selecoes_clientes.${clientId}.pagamento_extras_album_confirmado`]: true,
+        [`selecoes_clientes.${clientId}.transacao_pix_album`]: pixPayload
+      }).catch((err) => console.error("[FIREBASE] Erro ao salvar PIX do álbum:", err));
+    }
+  };
+
   // Finalizar evento / seleção
   const handleFinalizeEvent = (eventId, clientId) => {
     if (!clientId) return;
@@ -4129,6 +4310,11 @@ export default function App() {
     const directClientSel = matchedEvent.selecoes_clientes ? matchedEvent.selecoes_clientes[currentClient.id] : null;
     const selectedPhotoIds = activeSelection ? (activeSelection.fotos_selecionadas || []) : (directClientSel?.fotos_selecionadas || []);
     const lockedPhotoIds = activeSelection ? (activeSelection.fotos_travadas || []) : (directClientSel?.fotos_travadas || []);
+    const albumPhotoIds = directClientSel?.fotos_album || activeSelection?.fotos_album || [];
+    const statusAlbum = directClientSel?.status_album || activeSelection?.status_album || 'nao_iniciado';
+    const pagamentoExtrasAlbumConfirmado = Boolean(
+      directClientSel?.pagamento_extras_album_confirmado || activeSelection?.pagamento_extras_album_confirmado
+    );
     const maybePhotoIds = (directClientSel?.fotos_talvez || activeSelection?.fotos_talvez || []);
     const photoCommentsMap = (directClientSel?.comentarios_fotos || activeSelection?.comentarios_fotos || {});
 
@@ -4164,6 +4350,7 @@ export default function App() {
           ...photoObj,
           selecionada: isSelected,
           travada: isSelected && lockedPhotoIds.includes(photoObj.id),
+          noAlbum: isSelected && albumPhotoIds.includes(photoObj.id),
           talvez: maybePhotoIds.includes(photoObj.id),
           comentario: photoCommentsMap[photoObj.id] || '',
           isTurmaIndividual: isPrivateTurmaMode ? clientVisibleSet.has(photoObj.id) : false,
@@ -4278,6 +4465,18 @@ export default function App() {
               onFinalizeEvent={(eventId) => handleFinalizeEvent(eventId, currentClient.id)}
               onPaymentSuccess={(paymentData) => handlePaymentSuccess(matchedEvent.id, currentClient.id, paymentData)}
               onPixCreated={(pixRes) => handlePixCreated(matchedEvent.id, currentClient.id, pixRes)}
+              albumHabilitado={Boolean(matchedEvent.album_habilitado)}
+              limiteFotosAlbum={matchedEvent.limite_fotos_album !== undefined ? matchedEvent.limite_fotos_album : null}
+              valorFotoExtraAlbum={
+                matchedEvent.valor_foto_extra_album !== undefined && matchedEvent.valor_foto_extra_album !== null
+                  ? matchedEvent.valor_foto_extra_album
+                  : matchedEvent.valor_foto_extra
+              }
+              statusAlbum={statusAlbum}
+              pagamentoExtrasAlbumConfirmado={pagamentoExtrasAlbumConfirmado}
+              onToggleAlbumPhoto={(photoId, isInAlbum) => handleToggleAlbumPhoto(matchedEvent.id, photoId, isInAlbum, currentClient.id)}
+              onFinalizeAlbum={(eventId) => handleFinalizeAlbum(eventId, currentClient.id)}
+              onAlbumPaymentSuccess={(paymentData) => handleAlbumPaymentSuccess(matchedEvent.id, currentClient.id, paymentData)}
               onDownloadPhotos={(count) => {
                 handleDownloadPhotos(matchedEvent.id, currentClient.id, count, currentClient, matchedEvent);
               }}
@@ -5113,6 +5312,7 @@ export default function App() {
                 onUpdateTurmaGeneralPhotos={handleUpdateTurmaGeneralPhotos}
                 onSaveTurmaDistribution={handleSaveTurmaDistribution}
                 onReopenEvento={handleReopenEvento}
+                onReopenAlbum={handleReopenAlbum}
                 onToggleClientLockedPhotos={handleToggleClientLockedPhotos}
                 onAddPortfolioPhoto={handleAddPortfolioPhoto}
                 onDeletePortfolioPhoto={handleDeletePortfolioPhoto}

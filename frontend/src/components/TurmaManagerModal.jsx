@@ -38,8 +38,17 @@ export default function TurmaManagerModal({
   // Estado de seleção parcial dentro do modal "👁️ Fotos (X)" de um aluno
   const [manageSelectedIds, setManageSelectedIds] = useState(new Set());
   const [manageMoveTargetId, setManageMoveTargetId] = useState('');
+  const [manageTargetCategory, setManageTargetCategory] = useState('');
   const [managePage, setManagePage] = useState(1);
   const [isMovingPartial, setIsMovingPartial] = useState(false);
+
+  // Refs para Shift+Clique e Arrastar (pintar seleção) na Conferência e no modal 👁️ Fotos
+  const lastConfClickedIdRef = useRef(null);
+  const isDraggingConfRef = useRef(false);
+  const dragConfValueRef = useRef(true);
+  const lastManageClickedIdRef = useRef(null);
+  const isDraggingManageRef = useRef(false);
+  const dragManageValueRef = useRef(true);
 
   // Estado da Aba 1 (Alunos & Carômetro)
   const [studentSearch, setStudentSearch] = useState('');
@@ -399,13 +408,29 @@ export default function TurmaManagerModal({
     return confFilteredPhotos.slice(start, start + CONF_PAGE_SIZE);
   }, [confFilteredPhotos, safeConfPage]);
 
-  const toggleSelectConfPhoto = (pid) => {
+  const toggleSelectConfPhoto = (pid, e = null, orderedList = null) => {
+    const isShift = Boolean(e && e.shiftKey);
     setSelectedConfPhotoIds((prev) => {
       const next = new Set(prev);
-      if (next.has(pid)) next.delete(pid);
-      else next.add(pid);
+      const willSelect = !next.has(pid);
+      if (isShift && lastConfClickedIdRef.current && Array.isArray(orderedList)) {
+        const idxA = orderedList.findIndex((x) => x.id === lastConfClickedIdRef.current);
+        const idxB = orderedList.findIndex((x) => x.id === pid);
+        if (idxA !== -1 && idxB !== -1) {
+          const start = Math.min(idxA, idxB);
+          const end = Math.max(idxA, idxB);
+          for (let i = start; i <= end; i += 1) {
+            if (willSelect) next.add(orderedList[i].id);
+            else next.delete(orderedList[i].id);
+          }
+          return next;
+        }
+      }
+      if (willSelect) next.add(pid);
+      else next.delete(pid);
       return next;
     });
+    lastConfClickedIdRef.current = pid;
   };
 
   const handleMarkSelectedAsGeneral = async (shouldBeGeneral = true) => {
@@ -1451,13 +1476,44 @@ export default function TurmaManagerModal({
                       return (
                         <div
                           key={p.id}
-                          onClick={() => toggleSelectConfPhoto(p.id)}
-                          className={`relative rounded-lg overflow-hidden border-2 cursor-pointer transition-all bg-stone-100 aspect-square group ${
+                          onMouseDown={(e) => {
+                            if (e.button !== 0) return;
+                            if (e.shiftKey) {
+                              e.preventDefault();
+                              toggleSelectConfPhoto(p.id, e, confPageItems);
+                              return;
+                            }
+                            const willSelect = !selectedConfPhotoIds.has(p.id);
+                            isDraggingConfRef.current = true;
+                            dragConfValueRef.current = willSelect;
+                            lastConfClickedIdRef.current = p.id;
+                            setSelectedConfPhotoIds((prev) => {
+                              const next = new Set(prev);
+                              if (willSelect) next.add(p.id);
+                              else next.delete(p.id);
+                              return next;
+                            });
+                          }}
+                          onMouseEnter={() => {
+                            if (!isDraggingConfRef.current) return;
+                            setSelectedConfPhotoIds((prev) => {
+                              const next = new Set(prev);
+                              if (dragConfValueRef.current) next.add(p.id);
+                              else next.delete(p.id);
+                              return next;
+                            });
+                            lastConfClickedIdRef.current = p.id;
+                          }}
+                          onMouseUp={() => {
+                            isDraggingConfRef.current = false;
+                          }}
+                          className={`relative rounded-lg overflow-hidden border-2 cursor-pointer transition-all bg-stone-100 aspect-square group select-none ${
                             isSel ? 'border-indigo-600 ring-2 ring-indigo-300' : 'border-stone-200 hover:border-stone-400'
                           }`}
                         >
                           <img
                             src={p.url_thumb || p.url_storage}
+                            draggable={false}
                             alt={p.name}
                             loading="lazy"
                             className="w-full h-full object-cover"
@@ -1637,13 +1693,49 @@ export default function TurmaManagerModal({
         const safePage = Math.min(managePage, totalPages);
         const pagePhotos = ownPhotos.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
-        const toggleManagePhoto = (pid) => {
+        const toggleManagePhoto = (pid, e = null) => {
+          const isShift = Boolean(e && e.shiftKey);
           setManageSelectedIds((prev) => {
             const next = new Set(prev);
-            if (next.has(pid)) next.delete(pid);
-            else next.add(pid);
+            const willSelect = !next.has(pid);
+            if (isShift && lastManageClickedIdRef.current) {
+              const idxA = pagePhotos.findIndex((x) => x.id === lastManageClickedIdRef.current);
+              const idxB = pagePhotos.findIndex((x) => x.id === pid);
+              if (idxA !== -1 && idxB !== -1) {
+                const start = Math.min(idxA, idxB);
+                const end = Math.max(idxA, idxB);
+                for (let i = start; i <= end; i += 1) {
+                  const itemId = pagePhotos[i].id;
+                  if (!selectedSet.has(itemId)) {
+                    if (willSelect) next.add(itemId);
+                    else next.delete(itemId);
+                  }
+                }
+                return next;
+              }
+            }
+            if (willSelect) next.add(pid);
+            else next.delete(pid);
             return next;
           });
+          lastManageClickedIdRef.current = pid;
+        };
+
+        const handleBulkCategoryManage = async () => {
+          const cleanCat = manageTargetCategory.trim();
+          if (!cleanCat || manageSelectedIds.size === 0 || isMovingPartial || !onBulkUpdatePhotosCategory) return;
+          setIsMovingPartial(true);
+          try {
+            const ids = Array.from(manageSelectedIds);
+            await onBulkUpdatePhotosCategory(evento.id, ids, cleanCat);
+            setManageSelectedIds(new Set());
+            notify(`${ids.length} foto(s) movida(s) para a categoria "${cleanCat}"!`, 'success');
+          } catch (err) {
+            console.error('[MANAGE CAT] Erro:', err);
+            notify('Erro ao mudar categoria das fotos.', 'error');
+          } finally {
+            setIsMovingPartial(false);
+          }
         };
 
         const handleMoveSelectedPhotos = async () => {
@@ -1706,7 +1798,7 @@ export default function TurmaManagerModal({
                     Fotos liberadas para {managePhotosClient.clientName} ({ownPhotos.length})
                   </h3>
                   <p className="text-[11px] text-stone-500">
-                    Clique nas fotos para selecionar e mover apenas as escolhidas para outro pai/aluno, ou clique no ✕ para desvincular.
+                    Clique, segure <strong>Shift + Clique</strong> (intervalo) ou <strong>clique e arraste</strong> para selecionar várias fotos — depois mova de aluno, mude a categoria ou desvincule.
                   </p>
                 </div>
                 <button
@@ -1778,6 +1870,32 @@ export default function TurmaManagerModal({
                     >
                       {isMovingPartial ? 'Movendo...' : `⇄ Mover (${manageSelectedIds.size})`}
                     </button>
+                    {onBulkUpdatePhotosCategory && (
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="text"
+                          list="manage-bulk-categories"
+                          value={manageTargetCategory}
+                          onChange={(e) => setManageTargetCategory(e.target.value)}
+                          placeholder="Categoria (ex: BECA)"
+                          style={{ color: '#1c1917', backgroundColor: '#ffffff' }}
+                          className="px-2.5 py-1.5 bg-white text-stone-900 border border-stone-300 rounded-lg text-xs w-[150px]"
+                        />
+                        <datalist id="manage-bulk-categories">
+                          {(Array.isArray(evento?.categorias_fotos) ? evento.categorias_fotos : []).map((cat) => (
+                            <option key={cat} value={cat} />
+                          ))}
+                        </datalist>
+                        <button
+                          type="button"
+                          disabled={!manageTargetCategory.trim() || isMovingPartial}
+                          onClick={handleBulkCategoryManage}
+                          className="px-2.5 py-1.5 bg-stone-900 hover:bg-stone-800 disabled:opacity-40 text-white rounded-lg text-[10px] font-bold uppercase tracking-wider cursor-pointer"
+                        >
+                          🏷️ Categoria
+                        </button>
+                      </div>
+                    )}
                     <button
                       type="button"
                       disabled={isMovingPartial}
@@ -1791,7 +1909,15 @@ export default function TurmaManagerModal({
               </div>
 
               {/* Grade de Fotos (scroll próprio, sem sobreposição) */}
-              <div className="flex-1 min-h-0 overflow-y-auto p-4 bg-stone-100/60">
+              <div
+                className="flex-1 min-h-0 overflow-y-auto p-4 bg-stone-100/60 select-none"
+                onMouseUp={() => {
+                  isDraggingManageRef.current = false;
+                }}
+                onMouseLeave={() => {
+                  isDraggingManageRef.current = false;
+                }}
+              >
                 {ownPhotos.length === 0 ? (
                   <p className="text-center text-xs text-stone-400 py-12">
                     Nenhuma foto individual vinculada ainda.
@@ -1804,10 +1930,35 @@ export default function TurmaManagerModal({
                       return (
                         <div
                           key={p.id}
-                          onClick={() => {
-                            if (!isSelectedByParent) toggleManagePhoto(p.id);
+                          onMouseDown={(e) => {
+                            if (e.button !== 0 || isSelectedByParent) return;
+                            if (e.shiftKey) {
+                              e.preventDefault();
+                              toggleManagePhoto(p.id, e);
+                              return;
+                            }
+                            const willSelect = !manageSelectedIds.has(p.id);
+                            isDraggingManageRef.current = true;
+                            dragManageValueRef.current = willSelect;
+                            lastManageClickedIdRef.current = p.id;
+                            setManageSelectedIds((prev) => {
+                              const next = new Set(prev);
+                              if (willSelect) next.add(p.id);
+                              else next.delete(p.id);
+                              return next;
+                            });
                           }}
-                          className={`relative rounded-xl overflow-hidden border-2 bg-stone-200 aspect-square transition-all ${
+                          onMouseEnter={() => {
+                            if (!isDraggingManageRef.current || isSelectedByParent) return;
+                            setManageSelectedIds((prev) => {
+                              const next = new Set(prev);
+                              if (dragManageValueRef.current) next.add(p.id);
+                              else next.delete(p.id);
+                              return next;
+                            });
+                            lastManageClickedIdRef.current = p.id;
+                          }}
+                          className={`relative rounded-xl overflow-hidden border-2 bg-stone-200 aspect-square transition-all select-none ${
                             isChecked
                               ? 'border-indigo-600 ring-2 ring-indigo-400/50'
                               : 'border-white hover:border-stone-400'
@@ -1817,7 +1968,8 @@ export default function TurmaManagerModal({
                             src={p.url_thumb || p.url_storage}
                             alt={p.name}
                             loading="lazy"
-                            className="w-full h-full object-cover block"
+                            draggable={false}
+                            className="w-full h-full object-cover block pointer-events-none"
                           />
                           {!isSelectedByParent && (
                             <div

@@ -2059,15 +2059,15 @@ export default function AdminDashboard({
 
                           {/* Painel Expansível de Detalhes da Galeria */}
                           {isExpanded && (
-                            <div className="border-t border-stone-200/80 p-4 sm:p-6 bg-stone-50/40 space-y-5 animate-fade-in">
-                              {/* Resumo da Galeria (Metadados e Tags exibidos ao abrir o card) */}
-                              <div className="p-3 bg-white border border-stone-200/80 rounded-xl space-y-2.5 shadow-2xs">
-                                <div className="flex items-center flex-wrap gap-1.5">
-                                  <span className="text-[8.5px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-stone-100 text-stone-700 border border-stone-200/70">
+                            <div className="border-t border-stone-200/80 p-3 sm:p-5 bg-stone-50/40 space-y-3 sm:space-y-4 animate-fade-in">
+                              {/* Resumo Compacto da Galeria (Metadados e Tags em 2 linhas enxutas) */}
+                              <div className="px-2.5 py-2 bg-white border border-stone-200/80 rounded-lg space-y-1.5 shadow-2xs">
+                                <div className="flex items-center gap-1 overflow-x-auto scrollbar-none whitespace-nowrap">
+                                  <span className="text-[8px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded bg-stone-100 text-stone-700 border border-stone-200/70 flex-shrink-0">
                                     {getGalleryCategoryLabel(evento.tipo_galeria)}
                                   </span>
 
-                                  <span className={`text-[8.5px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded border ${
+                                  <span className={`text-[8px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded border flex-shrink-0 ${
                                     evento.acesso_restrito
                                       ? 'bg-blue-50 border-blue-200 text-blue-700'
                                       : 'bg-stone-50 border-stone-250 text-stone-600'
@@ -2075,51 +2075,51 @@ export default function AdminDashboard({
                                     {evento.acesso_restrito ? 'Login + Senha' : 'Link Direto'}
                                   </span>
 
-                                  <span className={`text-[8.5px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded border ${
+                                  <span className={`text-[8px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded border flex-shrink-0 ${
                                     evento.permitir_auto_cadastro !== false
                                       ? 'bg-purple-50 border-purple-200 text-purple-700'
                                       : 'bg-stone-50 border-stone-200 text-stone-600'
                                   }`}>
-                                    {evento.permitir_auto_cadastro !== false ? 'Auto-Cadastro Ativo' : 'Cadastro Manual'}
+                                    {evento.permitir_auto_cadastro !== false ? 'Auto-Cadastro' : 'Manual'}
                                   </span>
 
                                   {isStoragePurged && (
                                     <span
-                                      className="text-[8.5px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded border bg-teal-50 border-teal-200 text-teal-800"
+                                      className="text-[8px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded border bg-teal-50 border-teal-200 text-teal-800 flex-shrink-0"
                                       title="Imagens removidas do Firebase Storage para liberar espaço; histórico e nomes das fotos mantidos"
                                     >
-                                      🧹 Storage Liberado
+                                      🧹 Storage Limpo
                                     </span>
                                   )}
 
                                   {evento.fotos_em_lotes ? (
                                     <span
-                                      className="text-[8.5px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded border bg-sky-50 border-sky-200 text-sky-800"
+                                      className="text-[8px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded border bg-sky-50 border-sky-200 text-sky-800 flex-shrink-0"
                                       title="Galeria otimizada em lotes no Firestore — sem limite de 1 MB para fotos ou clientes"
                                     >
                                       ⚡ Lotes
                                     </span>
                                   ) : photosCount >= 800 && (
                                     <span
-                                      className="text-[8.5px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded border bg-amber-100 border-amber-300 text-amber-900"
+                                      className="text-[8px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded border bg-amber-100 border-amber-300 text-amber-900 flex-shrink-0"
                                       title="Galeria grande no formato antigo — clique em Otimizar Galeria para liberar novos clientes"
                                     >
-                                      ⚠️ Otimizar ({photosCount} fotos)
+                                      ⚠️ Otimizar
                                     </span>
                                   )}
 
                                   {evento.modo_turma && (
                                     <span
-                                      className="text-[8.5px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded border bg-indigo-50 border-indigo-200 text-indigo-800"
+                                      className="text-[8px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded border bg-indigo-50 border-indigo-200 text-indigo-800 flex-shrink-0"
                                       title="Modo Turma / Formatura: cada pai vê apenas as fotos do próprio filho + fotos gerais da turma"
                                     >
-                                      🎓 Turma (Privado)
+                                      🎓 Turma
                                     </span>
                                   )}
 
                                   {(evento.reconhecimento_facial_ativo || (evento.rostos_indexados_count || 0) > 0) && (
                                     <span
-                                      className="text-[8.5px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded border bg-emerald-50 border-emerald-200 text-emerald-800"
+                                      className="text-[8px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded border bg-emerald-50 border-emerald-200 text-emerald-800 flex-shrink-0"
                                       title={`Busca por selfie ativa (${evento.rostos_indexados_count || 0} fotos indexadas)`}
                                     >
                                       🤳 Facial ({evento.rostos_indexados_count || 0})
@@ -2129,23 +2129,30 @@ export default function AdminDashboard({
 
                                 {(() => {
                                   const cTime = getEventCreationTime(evento);
-                                  const cDateStr = cTime ? new Date(cTime).toLocaleDateString('pt-BR') : null;
+                                  const cDateStr = cTime ? new Date(cTime).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' }) : '—';
+                                  const prazoStr = evento.data
+                                    ? (evento.data.includes('-')
+                                        ? evento.data.split('-').reverse().map((p, i) => (i === 2 ? p.slice(-2) : p)).join('/')
+                                        : evento.data)
+                                    : 'Sem prazo';
                                   return (
-                                    <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px] text-stone-600 font-sans pt-1 border-t border-stone-100">
-                                      {cDateStr && (
-                                        <span title="Data em que a galeria foi criada">
-                                          🕒 Criada em: <strong className="text-stone-800 font-semibold">{cDateStr}</strong>
-                                        </span>
-                                      )}
-                                      <span title="Data de expiração da galeria">
-                                        📅 Prazo: <strong className="text-stone-800 font-semibold">{evento.data || 'Sem data'}</strong>
-                                      </span>
-                                      <span>
-                                        📷 <strong className="text-stone-800 font-semibold">{photosCount}</strong> {photosCount === 1 ? 'foto' : 'fotos'}
-                                      </span>
-                                      <span>
-                                        👥 <strong className="text-stone-800 font-semibold">{associatedClients.length}</strong> {associatedClients.length === 1 ? 'cliente' : 'clientes'}
-                                      </span>
+                                    <div className="grid grid-cols-4 divide-x divide-stone-100 pt-1.5 border-t border-stone-100 text-center font-sans">
+                                      <div className="px-1" title="Data em que a galeria foi criada">
+                                        <span className="block text-[7.5px] uppercase tracking-wider text-stone-400 font-bold">Criada</span>
+                                        <span className="text-[10px] font-semibold text-stone-800">{cDateStr}</span>
+                                      </div>
+                                      <div className="px-1" title="Data de expiração da galeria">
+                                        <span className="block text-[7.5px] uppercase tracking-wider text-stone-400 font-bold">Prazo</span>
+                                        <span className="text-[10px] font-semibold text-stone-800">{prazoStr}</span>
+                                      </div>
+                                      <div className="px-1" title="Total de fotos na galeria">
+                                        <span className="block text-[7.5px] uppercase tracking-wider text-stone-400 font-bold">Fotos</span>
+                                        <span className="text-[10px] font-semibold text-stone-800">{photosCount}</span>
+                                      </div>
+                                      <div className="px-1" title="Total de clientes vinculados">
+                                        <span className="block text-[7.5px] uppercase tracking-wider text-stone-400 font-bold">Clientes</span>
+                                        <span className="text-[10px] font-semibold text-stone-800">{associatedClients.length}</span>
+                                      </div>
                                     </div>
                                   );
                                 })()}

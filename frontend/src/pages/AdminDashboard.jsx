@@ -1326,82 +1326,144 @@ export default function AdminDashboard({
         )}
       </div>
       {/* Sub-tab 1: Overview (Galerias) */}
-      {activeSubTab === 'overview' && (
+      {activeSubTab === 'overview' && (() => {
+        const getEventStorageBytesTop = (evt) => (evt.fotos || []).reduce((acc, p) => {
+          if (p && (p.storagePath || p.url_storage || p.url)) {
+            return acc + (Number(p?.size) || 150 * 1024);
+          }
+          return acc;
+        }, 0);
+        const isGalleryReadyToPurgeTop = (evt) => {
+          const st = getEventStatus(evt);
+          return (st === 'finalizada' || st === 'expirada') && getEventStorageBytesTop(evt) > 0;
+        };
+        const totalStorageBytesAllTop = eventos.reduce((acc, evt) => acc + getEventStorageBytesTop(evt), 0);
+        const totalStorageMBTop = totalStorageBytesAllTop / (1024 * 1024);
+        const totalStorageDisplayTop = totalStorageMBTop >= 1024
+          ? `${(totalStorageMBTop / 1024).toFixed(2)} GB`
+          : `${totalStorageMBTop.toFixed(1)} MB`;
+        const storageFreeQuotaPctTop = Math.min(100, (totalStorageMBTop / 5120) * 100);
+        const readyToPurgeCountTop = eventos.filter(isGalleryReadyToPurgeTop).length;
+
+        const formatBytesCompact = (bytes) => {
+          if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+          if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+          return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+        };
+
+        return (
         <div className="animate-scale-in">
-          {/* Dashboard de Monitoramento do Firebase (Cotas Gratuitas) */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
-            {/* Card 1: Storage */}
-            <div className="bg-white border border-stone-200/80 rounded-xl p-5 shadow-sm">
-              <div className="flex items-center justify-between mb-3">
-                <div>
-                  <h4 className="text-[10px] font-bold uppercase tracking-widest text-stone-400">Armazenamento (Storage)</h4>
-                  <p className="text-xl font-serif-editorial text-stone-900 mt-1 font-light">
-                    {totalStorageBytes < 1024 * 1024
-                      ? `${(totalStorageBytes / 1024).toFixed(1)} KB`
-                      : totalStorageBytes < 1024 * 1024 * 1024
-                        ? `${(totalStorageBytes / (1024 * 1024)).toFixed(1)} MB`
-                        : `${(totalStorageBytes / (1024 * 1024 * 1024)).toFixed(2)} GB`}
-                    <span className="text-xs text-stone-450 font-sans ml-1.5 font-normal">de 5.0 GB</span>
-                  </p>
+          {/* Painel Unificado e Compacto: Armazenamento + Tráfego + Uso Estimado do Storage */}
+          <div className="bg-white border border-stone-200/80 rounded-xl p-2.5 sm:p-3 shadow-2xs mb-4 space-y-2">
+            <div className="grid grid-cols-3 divide-x divide-stone-100">
+              {/* 1. Armazenamento */}
+              <div className="pr-2 sm:pr-3 space-y-1 min-w-0">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[8px] sm:text-[9px] font-bold uppercase tracking-wider text-stone-500 truncate">
+                    Armazen.
+                  </span>
+                  <span className="text-[8px] sm:text-[9px] font-mono font-bold text-stone-700">
+                    {storagePercentage}%
+                  </span>
                 </div>
-                <span className="text-xs font-mono font-bold text-stone-900 bg-stone-50 border border-stone-200 px-2 py-0.5 rounded">
-                  {storagePercentage}%
+                <p className="text-xs sm:text-sm font-serif-editorial font-semibold text-stone-900 leading-tight truncate">
+                  {formatBytesCompact(totalStorageBytes)}
+                </p>
+                <div className="w-full bg-stone-100 rounded-full h-1.5 overflow-hidden">
+                  <div
+                    className={`h-full transition-all duration-700 ${
+                      parseFloat(storagePercentage) > 80 ? 'bg-red-500' : parseFloat(storagePercentage) > 50 ? 'bg-amber-500' : 'bg-stone-900'
+                    }`}
+                    style={{ width: `${Math.max(1.5, parseFloat(storagePercentage) || 0)}%` }}
+                  />
+                </div>
+                <span className="block text-[7.5px] sm:text-[8px] text-stone-400 truncate">
+                  de 5 GB total
                 </span>
               </div>
-              <div className="w-full bg-stone-100 rounded-full h-2 overflow-hidden border border-stone-200/30">
-                <div 
-                  className={`h-full transition-all duration-1000 ${
-                    parseFloat(storagePercentage) > 80 ? 'bg-red-500' : parseFloat(storagePercentage) > 50 ? 'bg-amber-500' : 'bg-stone-900'
-                  }`}
-                  style={{ width: `${storagePercentage}%` }}
-                ></div>
+
+              {/* 2. Tráfego */}
+              <div className="px-2 sm:px-3 space-y-1 min-w-0">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[8px] sm:text-[9px] font-bold uppercase tracking-wider text-stone-500 truncate">
+                    Tráfego
+                  </span>
+                  <span className="text-[8px] sm:text-[9px] font-mono font-bold text-stone-700">
+                    {bandwidthPercentage}%
+                  </span>
+                </div>
+                <p className="text-xs sm:text-sm font-serif-editorial font-semibold text-stone-900 leading-tight truncate">
+                  {formatBytesCompact(totalBandwidthBytes)}
+                </p>
+                <div className="w-full bg-stone-100 rounded-full h-1.5 overflow-hidden">
+                  <div
+                    className={`h-full transition-all duration-700 ${
+                      parseFloat(bandwidthPercentage) > 80 ? 'bg-red-500' : parseFloat(bandwidthPercentage) > 50 ? 'bg-amber-500' : 'bg-stone-900'
+                    }`}
+                    style={{ width: `${Math.max(1.5, parseFloat(bandwidthPercentage) || 0)}%` }}
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-1 text-[7.5px] sm:text-[8px] text-stone-400">
+                  <span className="truncate">{totalDailyViews} hoje</span>
+                  <a
+                    href="https://console.firebase.google.com/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-bold text-stone-500 hover:text-stone-900 underline flex-shrink-0"
+                    title="Abrir Firebase Console para medição oficial"
+                  >
+                    Oficial↗
+                  </a>
+                </div>
               </div>
-              <p className="text-[8px] text-stone-400 uppercase tracking-wider mt-2.5">
-                Espaço em disco ocupado pelas miniaturas no Firebase Storage.
-              </p>
+
+              {/* 3. Uso Estimado do Storage (Galerias) */}
+              <div className="pl-2 sm:pl-3 space-y-1 min-w-0">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[8px] sm:text-[9px] font-bold uppercase tracking-wider text-stone-500 truncate">
+                    Storage Est.
+                  </span>
+                  <span className="text-[8px] sm:text-[9px] font-mono font-bold text-stone-700">
+                    {storageFreeQuotaPctTop.toFixed(1)}%
+                  </span>
+                </div>
+                <p className="text-xs sm:text-sm font-serif-editorial font-semibold text-stone-900 leading-tight truncate">
+                  {totalStorageDisplayTop}
+                </p>
+                <div className="w-full bg-stone-100 rounded-full h-1.5 overflow-hidden">
+                  <div
+                    className={`h-full transition-all duration-700 ${
+                      storageFreeQuotaPctTop >= 85
+                        ? 'bg-red-500'
+                        : storageFreeQuotaPctTop >= 65
+                          ? 'bg-amber-500'
+                          : 'bg-emerald-500'
+                    }`}
+                    style={{ width: `${Math.max(1.5, storageFreeQuotaPctTop)}%` }}
+                  />
+                </div>
+                <span className="block text-[7.5px] sm:text-[8px] text-stone-400 truncate">
+                  de 5 GB galerias
+                </span>
+              </div>
             </div>
 
-            {/* Card 2: Bandwidth */}
-            <div className="bg-white border border-stone-200/80 rounded-xl p-5 shadow-sm">
-              <div className="flex items-center justify-between mb-3">
-                <div>
-                  <h4 className="text-[10px] font-bold uppercase tracking-widest text-stone-400">Tráfego de Banda Estimado</h4>
-                  <p className="text-xl font-serif-editorial text-stone-900 mt-1 font-light">
-                    {totalBandwidthBytes < 1024 * 1024
-                      ? `${(totalBandwidthBytes / 1024).toFixed(1)} KB`
-                      : totalBandwidthBytes < 1024 * 1024 * 1024
-                        ? `${(totalBandwidthBytes / (1024 * 1024)).toFixed(1)} MB`
-                        : `${(totalBandwidthBytes / (1024 * 1024 * 1024)).toFixed(2)} GB`}
-                    <span className="text-xs text-stone-450 font-sans ml-1.5 font-normal">de 1.0 GB/dia (Storage)</span>
-                  </p>
-                </div>
-                <span className="text-xs font-mono font-bold text-stone-900 bg-stone-50 border border-stone-200 px-2 py-0.5 rounded">
-                  {bandwidthPercentage}%
-                </span>
-              </div>
-              <div className="w-full bg-stone-100 rounded-full h-2 overflow-hidden border border-stone-200/30">
-                <div 
-                  className={`h-full transition-all duration-1000 ${
-                    parseFloat(bandwidthPercentage) > 80 ? 'bg-red-500' : parseFloat(bandwidthPercentage) > 50 ? 'bg-amber-500' : 'bg-stone-900'
+            {readyToPurgeCountTop > 0 && (
+              <div className="pt-2 border-t border-stone-100 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setStatusFilter(statusFilter === 'prontas_liberar' ? 'all' : 'prontas_liberar')}
+                  className={`w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-[9px] font-bold uppercase tracking-wider transition-all border cursor-pointer ${
+                    statusFilter === 'prontas_liberar'
+                      ? 'bg-orange-700 text-white border-orange-800 shadow-xs'
+                      : 'bg-orange-50 hover:bg-orange-100 text-orange-800 border-orange-250'
                   }`}
-                  style={{ width: `${bandwidthPercentage}%` }}
-                ></div>
-              </div>
-              <div className="flex items-center justify-between gap-2 mt-2.5">
-                <p className="text-[8px] text-stone-400 uppercase tracking-wider">
-                  Estimativa com miniaturas + cache ({totalDailyViews} {totalDailyViews === 1 ? 'acesso' : 'acessos'} hoje).
-                </p>
-                <a
-                  href="https://console.firebase.google.com/"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-[8px] font-bold uppercase tracking-wider text-stone-500 hover:text-stone-900 underline whitespace-nowrap"
-                  title="Abrir o Firebase Console para ver a medição oficial do Google"
+                  title="Ver galerias já concluídas ou expiradas que ainda possuem imagens ocupando espaço no Storage"
                 >
-                  Uso oficial ↗
-                </a>
+                  <span>🧹 Prontas p/ Liberar ({readyToPurgeCountTop})</span>
+                </button>
               </div>
-            </div>
+            )}
           </div>
 
           {eventos.length === 0 ? (
@@ -1757,47 +1819,6 @@ export default function AdminDashboard({
                         Gerenciar Categorias
                       </button>
                     </div>
-                  )}
-                </div>
-
-                {/* Medidor Compacto de Uso do Firebase Storage */}
-                <div className="p-3 bg-white border border-stone-200/90 rounded-xl shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex-1 min-w-0 space-y-1.5">
-                    <div className="flex items-center justify-between gap-2 text-[10px]">
-                      <span className="font-bold uppercase tracking-widest text-stone-500 flex items-center gap-1.5">
-                        <span>💾</span> Uso Estimado do Storage
-                      </span>
-                      <span className="font-mono font-bold text-stone-800">
-                        {totalStorageDisplay} <span className="text-stone-400 font-normal">/ 5 GB ({storageFreeQuotaPct.toFixed(1)}%)</span>
-                      </span>
-                    </div>
-                    <div className="w-full h-1.5 bg-stone-100 rounded-full overflow-hidden">
-                      <div
-                        className={`h-full rounded-full transition-all duration-500 ${
-                          storageFreeQuotaPct >= 85
-                            ? 'bg-red-500'
-                            : storageFreeQuotaPct >= 65
-                              ? 'bg-amber-500'
-                              : 'bg-emerald-500'
-                        }`}
-                        style={{ width: `${Math.max(1.5, storageFreeQuotaPct)}%` }}
-                      />
-                    </div>
-                  </div>
-
-                  {readyToPurgeCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setStatusFilter(statusFilter === 'prontas_liberar' ? 'all' : 'prontas_liberar')}
-                      className={`px-3 py-1.5 rounded-lg text-[9.5px] font-bold uppercase tracking-wider transition-all border flex items-center gap-1.5 flex-shrink-0 cursor-pointer ${
-                        statusFilter === 'prontas_liberar'
-                          ? 'bg-orange-700 text-white border-orange-800 shadow-xs'
-                          : 'bg-orange-50 hover:bg-orange-100 text-orange-800 border-orange-250'
-                      }`}
-                      title="Ver galerias já concluídas ou expiradas que ainda possuem imagens ocupando espaço no Storage"
-                    >
-                      <span>🧹 Prontas p/ Liberar ({readyToPurgeCount})</span>
-                    </button>
                   )}
                 </div>
 
@@ -3492,7 +3513,8 @@ export default function AdminDashboard({
             );
           })()}
         </div>
-      )}
+        );
+      })()}
 
       {/* Sub-tab 2: Clientes */}
       {activeSubTab === 'clients' && (() => {

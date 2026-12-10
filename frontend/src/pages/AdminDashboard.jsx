@@ -164,6 +164,7 @@ export default function AdminDashboard({
 }) {
   const [activeModule, setActiveModule] = useState('prova'); // 'prova' | 'site'
   const [activeSubTab, setActiveSubTab] = useState('overview'); // 'overview' | 'clients' | 'new-client' | 'new-gallery' | 'history' | 'portfolio' | 'real-weddings' | 'blog'
+  const [isCategoriesOpen, setIsCategoriesOpen] = useState(false);
 
   // Controle de atividades não vistas desde a última visita à aba Histórico
   const [lastSeenLogTs, setLastSeenLogTs] = useState(() => {
@@ -1130,26 +1131,26 @@ export default function AdminDashboard({
       </div>
 
       {/* Sub-tab Switchers baseados no Módulo Ativo */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-stone-150 pb-4 mb-6">
-        <div className="flex flex-wrap gap-1.5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 border-b border-stone-150 pb-4 mb-6">
+        <div className="grid grid-cols-2 gap-2 w-full sm:flex sm:flex-wrap sm:w-auto sm:gap-1.5">
           {activeModule === 'prova' ? (
             <>
               <button
                 onClick={() => setActiveSubTab('overview')}
-                className={`px-3.5 py-1.5 text-[9px] font-bold uppercase tracking-widest transition-all rounded ${
+                className={`inline-flex items-center justify-center text-center min-h-[38px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-[9px] font-bold uppercase tracking-wider sm:tracking-widest transition-all rounded-lg sm:rounded border ${
                   activeSubTab === 'overview'
-                    ? 'bg-stone-900 text-white shadow-sm'
-                    : 'bg-stone-100 hover:bg-stone-200/70 text-stone-500 hover:text-stone-800'
+                    ? 'bg-stone-900 text-white border-stone-900 shadow-sm'
+                    : 'bg-stone-100 hover:bg-stone-200/70 text-stone-600 hover:text-stone-900 border-stone-200/70'
                 }`}
               >
                 Galerias
               </button>
               <button
                 onClick={() => setActiveSubTab('clients')}
-                className={`px-3.5 py-1.5 text-[9px] font-bold uppercase tracking-widest transition-all rounded ${
+                className={`inline-flex items-center justify-center text-center min-h-[38px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-[9px] font-bold uppercase tracking-wider sm:tracking-widest transition-all rounded-lg sm:rounded border ${
                   activeSubTab === 'clients'
-                    ? 'bg-stone-900 text-white shadow-sm'
-                    : 'bg-stone-100 hover:bg-stone-200/70 text-stone-500 hover:text-stone-800'
+                    ? 'bg-stone-900 text-white border-stone-900 shadow-sm'
+                    : 'bg-stone-100 hover:bg-stone-200/70 text-stone-600 hover:text-stone-900 border-stone-200/70'
                 }`}
               >
                 Clientes
@@ -1160,20 +1161,20 @@ export default function AdminDashboard({
                   setEditingClientId(null);
                   setActiveSubTab('new-client');
                 }}
-                className={`px-3.5 py-1.5 text-[9px] font-bold uppercase tracking-widest transition-all rounded ${
+                className={`inline-flex items-center justify-center text-center min-h-[38px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-[9px] font-bold uppercase tracking-wider sm:tracking-widest transition-all rounded-lg sm:rounded border ${
                   activeSubTab === 'new-client'
-                    ? 'bg-stone-900 text-white shadow-sm'
-                    : 'bg-stone-100 hover:bg-stone-200/70 text-stone-500 hover:text-stone-800'
+                    ? 'bg-stone-900 text-white border-stone-900 shadow-sm'
+                    : 'bg-stone-100 hover:bg-stone-200/70 text-stone-600 hover:text-stone-900 border-stone-200/70'
                 }`}
               >
                 + Novo Cliente
               </button>
               <button
                 onClick={() => setActiveSubTab('new-gallery')}
-                className={`px-3.5 py-1.5 text-[9px] font-bold uppercase tracking-widest transition-all rounded ${
+                className={`inline-flex items-center justify-center text-center min-h-[38px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-[9px] font-bold uppercase tracking-wider sm:tracking-widest transition-all rounded-lg sm:rounded border ${
                   activeSubTab === 'new-gallery'
-                    ? 'bg-stone-900 text-white shadow-sm'
-                    : 'bg-stone-100 hover:bg-stone-200/70 text-stone-500 hover:text-stone-800'
+                    ? 'bg-stone-900 text-white border-stone-900 shadow-sm'
+                    : 'bg-stone-100 hover:bg-stone-200/70 text-stone-600 hover:text-stone-900 border-stone-200/70'
                 }`}
               >
                 + Nova Galeria
@@ -1183,30 +1184,20 @@ export default function AdminDashboard({
                   setTempTemplate(templateMensagem || DEFAULT_SYSTEM_TEMPLATE);
                   setActiveSubTab('template');
                 }}
-                className={`px-3.5 py-1.5 text-[9px] font-bold uppercase tracking-widest transition-all rounded ${
+                className={`inline-flex items-center justify-center gap-1 text-center min-h-[38px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-[9px] font-bold uppercase tracking-wider sm:tracking-widest transition-all rounded-lg sm:rounded border ${
                   activeSubTab === 'template'
-                    ? 'bg-stone-900 text-white shadow-sm'
-                    : 'bg-stone-100 hover:bg-stone-200/70 text-stone-500 hover:text-stone-800'
+                    ? 'bg-stone-900 text-white border-stone-900 shadow-sm'
+                    : 'bg-stone-100 hover:bg-stone-200/70 text-stone-600 hover:text-stone-900 border-stone-200/70'
                 }`}
               >
-                ⚙️ Mensagem Padrão
-              </button>
-              <button
-                onClick={() => setActiveSubTab('pagamento')}
-                className={`px-3.5 py-1.5 text-[9px] font-bold uppercase tracking-widest transition-all rounded flex items-center gap-1.5 ${
-                  activeSubTab === 'pagamento'
-                    ? 'bg-stone-900 text-white shadow-sm'
-                    : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200/70'
-                }`}
-              >
-                <span>💳</span> Pagamentos & Relatórios
+                <span>⚙️</span> Mensagem Padrão
               </button>
               <button
                 onClick={() => setActiveSubTab('history')}
-                className={`px-3.5 py-1.5 text-[9px] font-bold uppercase tracking-widest transition-all rounded flex items-center gap-1.5 ${
+                className={`inline-flex items-center justify-center gap-1.5 text-center min-h-[38px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-[9px] font-bold uppercase tracking-wider sm:tracking-widest transition-all rounded-lg sm:rounded border ${
                   activeSubTab === 'history'
-                    ? 'bg-stone-900 text-white shadow-sm'
-                    : 'bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200/70'
+                    ? 'bg-stone-900 text-white border-stone-900 shadow-sm'
+                    : 'bg-sky-50 hover:bg-sky-100 text-sky-800 border-sky-200/70'
                 }`}
               >
                 <span>🕒</span> Histórico
@@ -1216,55 +1207,65 @@ export default function AdminDashboard({
                   </span>
                 )}
               </button>
+              <button
+                onClick={() => setActiveSubTab('pagamento')}
+                className={`col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1.5 text-center min-h-[38px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-[9px] font-bold uppercase tracking-wider sm:tracking-widest transition-all rounded-lg sm:rounded border ${
+                  activeSubTab === 'pagamento'
+                    ? 'bg-stone-900 text-white border-stone-900 shadow-sm'
+                    : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200/70'
+                }`}
+              >
+                <span>💳</span> Pagamentos & Relatórios
+              </button>
             </>
           ) : (
             <>
               <button
                 onClick={() => setActiveSubTab('portfolio')}
-                className={`px-3.5 py-1.5 text-[9px] font-bold uppercase tracking-widest transition-all rounded ${
+                className={`inline-flex items-center justify-center text-center min-h-[38px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-[9px] font-bold uppercase tracking-wider sm:tracking-widest transition-all rounded-lg sm:rounded border ${
                   activeSubTab === 'portfolio'
-                    ? 'bg-stone-900 text-white shadow-sm'
-                    : 'bg-stone-100 hover:bg-stone-200/70 text-stone-500 hover:text-stone-800'
+                    ? 'bg-stone-900 text-white border-stone-900 shadow-sm'
+                    : 'bg-stone-100 hover:bg-stone-200/70 text-stone-600 hover:text-stone-900 border-stone-200/70'
                 }`}
               >
                 Portfólio Geral
               </button>
               <button
                 onClick={() => setActiveSubTab('real-weddings')}
-                className={`px-3.5 py-1.5 text-[9px] font-bold uppercase tracking-widest transition-all rounded ${
+                className={`inline-flex items-center justify-center text-center min-h-[38px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-[9px] font-bold uppercase tracking-wider sm:tracking-widest transition-all rounded-lg sm:rounded border ${
                   activeSubTab === 'real-weddings'
-                    ? 'bg-stone-900 text-white shadow-sm'
-                    : 'bg-stone-100 hover:bg-stone-200/70 text-stone-500 hover:text-stone-800'
+                    ? 'bg-stone-900 text-white border-stone-900 shadow-sm'
+                    : 'bg-stone-100 hover:bg-stone-200/70 text-stone-600 hover:text-stone-900 border-stone-200/70'
                 }`}
               >
-                Casamentos Reais (Histórias)
+                Casamentos Reais
               </button>
               <button
                 onClick={() => setActiveSubTab('blog')}
-                className={`px-3.5 py-1.5 text-[9px] font-bold uppercase tracking-widest transition-all rounded ${
+                className={`inline-flex items-center justify-center text-center min-h-[38px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-[9px] font-bold uppercase tracking-wider sm:tracking-widest transition-all rounded-lg sm:rounded border ${
                   activeSubTab === 'blog'
-                    ? 'bg-stone-900 text-white shadow-sm'
-                    : 'bg-stone-100 hover:bg-stone-200/70 text-stone-500 hover:text-stone-800'
+                    ? 'bg-stone-900 text-white border-stone-900 shadow-sm'
+                    : 'bg-stone-100 hover:bg-stone-200/70 text-stone-600 hover:text-stone-900 border-stone-200/70'
                 }`}
               >
                 Dicas / Blog
               </button>
               <button
                 onClick={() => setActiveSubTab('fornecedores')}
-                className={`px-3.5 py-1.5 text-[9px] font-bold uppercase tracking-widest transition-all rounded ${
+                className={`inline-flex items-center justify-center text-center min-h-[38px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-[9px] font-bold uppercase tracking-wider sm:tracking-widest transition-all rounded-lg sm:rounded border ${
                   activeSubTab === 'fornecedores'
-                    ? 'bg-stone-900 text-white shadow-sm'
-                    : 'bg-stone-100 hover:bg-stone-200/70 text-stone-500 hover:text-stone-800'
+                    ? 'bg-stone-900 text-white border-stone-900 shadow-sm'
+                    : 'bg-stone-100 hover:bg-stone-200/70 text-stone-600 hover:text-stone-900 border-stone-200/70'
                 }`}
               >
                 Fornecedores
               </button>
               <button
                 onClick={() => setActiveSubTab('contato')}
-                className={`px-3.5 py-1.5 text-[9px] font-bold uppercase tracking-widest transition-all rounded ${
+                className={`col-span-2 sm:col-span-1 inline-flex items-center justify-center text-center min-h-[38px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-[9px] font-bold uppercase tracking-wider sm:tracking-widest transition-all rounded-lg sm:rounded border ${
                   activeSubTab === 'contato'
-                    ? 'bg-stone-900 text-white shadow-sm'
-                    : 'bg-stone-100 hover:bg-stone-200/70 text-stone-500 hover:text-stone-800'
+                    ? 'bg-stone-900 text-white border-stone-900 shadow-sm'
+                    : 'bg-stone-100 hover:bg-stone-200/70 text-stone-600 hover:text-stone-900 border-stone-200/70'
                 }`}
               >
                 Fale Conosco
@@ -1276,7 +1277,7 @@ export default function AdminDashboard({
         {onLogout && (
           <button
             onClick={onLogout}
-            className="px-3.5 py-1.5 text-[9px] font-bold uppercase tracking-widest transition-all rounded bg-red-50 hover:bg-red-100/80 text-red-650 hover:text-red-700 border border-red-200 self-start sm:self-auto"
+            className="w-full sm:w-auto inline-flex items-center justify-center min-h-[36px] sm:min-h-0 px-3.5 py-1.5 text-[9px] font-bold uppercase tracking-widest transition-all rounded-lg sm:rounded bg-red-50 hover:bg-red-100/80 text-red-700 border border-red-200 flex-shrink-0"
           >
             Sair do Painel
           </button>
@@ -1576,63 +1577,92 @@ export default function AdminDashboard({
                   </div>
                 )}
 
-                {/* Filtros de Categoria Dinâmica */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 bg-stone-50/70 border border-stone-200/80 rounded-xl">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-[10px] font-bold uppercase tracking-widest text-stone-500 flex items-center gap-1.5 mr-1">
-                      <svg className="w-3.5 h-3.5 text-stone-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
-                      </svg>
-                      Categorias:
-                    </span>
-                    <div className="flex bg-stone-100 p-0.5 rounded-lg border border-stone-200/60 text-[9px] font-bold flex-wrap gap-1">
-                      <button
-                        type="button"
-                        onClick={() => setCategoryFilter('all')}
-                        className={`px-3 py-1 rounded transition-all uppercase ${
-                          categoryFilter === 'all'
-                            ? 'bg-stone-900 text-white shadow-sm'
-                            : 'text-stone-500 hover:text-stone-800'
-                        }`}
-                      >
-                        Todas ({eventos.length})
-                      </button>
-                      {categoriasGaleria.map((cat) => {
-                        const count = eventos.filter((e) => matchesGalleryCategory(e, cat)).length;
-                        const isActive = categoryFilter.toLowerCase() === cat.toLowerCase();
-                        return (
-                          <button
-                            key={cat}
-                            type="button"
-                            onClick={() => setCategoryFilter(isActive ? 'all' : cat)}
-                            className={`px-2.5 py-1 rounded transition-all uppercase flex items-center gap-1.5 ${
-                              isActive
-                                ? 'bg-stone-900 text-white shadow-sm'
-                                : 'text-stone-500 hover:text-stone-800'
-                            }`}
-                          >
-                            <span>{cat}</span>
-                            <span className={`text-[8px] px-1 py-0.2 rounded font-mono ${isActive ? 'bg-stone-800 text-stone-200' : 'bg-stone-200/80 text-stone-600'}`}>
-                              {count}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
+                {/* Filtros de Categoria Dinâmica (Expansível — inicia fechado) */}
+                <div className="bg-stone-50/70 border border-stone-200/80 rounded-xl overflow-hidden">
                   <button
                     type="button"
-                    onClick={() => setShowGalleryCategoryModal(true)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[9px] font-bold uppercase tracking-wider text-stone-700 bg-white border border-stone-250 rounded-lg hover:bg-stone-50 hover:border-stone-400 transition-colors shadow-2xs self-start sm:self-auto flex-shrink-0 cursor-pointer"
-                    title="Adicionar, editar ou apagar categorias de galerias"
+                    onClick={() => setIsCategoriesOpen((prev) => !prev)}
+                    aria-expanded={isCategoriesOpen}
+                    className="w-full flex items-center justify-between gap-2 px-3 py-2.5 text-left hover:bg-stone-100/70 transition-colors cursor-pointer"
                   >
-                    <svg className="w-3.5 h-3.5 text-stone-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                    <div className="flex items-center gap-2 min-w-0">
+                      <svg className="w-3.5 h-3.5 text-stone-500 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
+                      </svg>
+                      <span className="text-[10px] font-bold uppercase tracking-widest text-stone-600">
+                        Categorias
+                      </span>
+                      <span
+                        className={`text-[9px] font-bold uppercase px-2 py-0.5 rounded-full truncate ${
+                          categoryFilter === 'all'
+                            ? 'bg-stone-200/80 text-stone-700'
+                            : 'bg-stone-900 text-white'
+                        }`}
+                      >
+                        {categoryFilter === 'all' ? `Todas (${eventos.length})` : categoryFilter}
+                      </span>
+                    </div>
+                    <svg
+                      className={`w-4 h-4 text-stone-500 flex-shrink-0 transition-transform duration-200 ${isCategoriesOpen ? 'rotate-180' : ''}`}
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                    >
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
                     </svg>
-                    Gerenciar Categorias
                   </button>
+
+                  {isCategoriesOpen && (
+                    <div className="px-3 pb-3 pt-2 border-t border-stone-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex bg-stone-100 p-1 rounded-lg border border-stone-200/60 text-[9px] font-bold flex-wrap gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setCategoryFilter('all')}
+                          className={`px-3 py-1.5 sm:py-1 rounded transition-all uppercase ${
+                            categoryFilter === 'all'
+                              ? 'bg-stone-900 text-white shadow-sm'
+                              : 'text-stone-600 hover:text-stone-900'
+                          }`}
+                        >
+                          Todas ({eventos.length})
+                        </button>
+                        {categoriasGaleria.map((cat) => {
+                          const count = eventos.filter((e) => matchesGalleryCategory(e, cat)).length;
+                          const isActive = categoryFilter.toLowerCase() === cat.toLowerCase();
+                          return (
+                            <button
+                              key={cat}
+                              type="button"
+                              onClick={() => setCategoryFilter(isActive ? 'all' : cat)}
+                              className={`px-2.5 py-1.5 sm:py-1 rounded transition-all uppercase flex items-center gap-1.5 ${
+                                isActive
+                                  ? 'bg-stone-900 text-white shadow-sm'
+                                  : 'text-stone-600 hover:text-stone-900'
+                              }`}
+                            >
+                              <span>{cat}</span>
+                              <span className={`text-[8px] px-1 py-0.2 rounded font-mono ${isActive ? 'bg-stone-800 text-stone-200' : 'bg-stone-200/80 text-stone-600'}`}>
+                                {count}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setShowGalleryCategoryModal(true)}
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 text-[9px] font-bold uppercase tracking-wider text-stone-700 bg-white border border-stone-250 rounded-lg hover:bg-stone-50 hover:border-stone-400 transition-colors shadow-2xs w-full sm:w-auto flex-shrink-0 cursor-pointer"
+                        title="Adicionar, editar ou apagar categorias de galerias"
+                      >
+                        <svg className="w-3.5 h-3.5 text-stone-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                        </svg>
+                        Gerenciar Categorias
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {/* Medidor Compacto de Uso do Firebase Storage */}

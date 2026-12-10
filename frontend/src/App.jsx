@@ -4270,7 +4270,9 @@ export default function App() {
     : portfolio.filter((p) => p.category === portfolioCategory);
 
   const coverPortfolioPhoto = portfolio.find((p) => p.banner === true) || portfolio.find((p) => p.destaque === true);
-  const coverPortfolioUrl = coverPortfolioPhoto ? coverPortfolioPhoto.url : 'https://images.unsplash.com/photo-1519741497674-611481863552?auto=format&fit=crop&w=1200&q=75&fm=webp';
+  const coverPortfolioUrl = coverPortfolioPhoto
+    ? coverPortfolioPhoto.url
+    : (!isLoading ? 'https://images.unsplash.com/photo-1519741497674-611481863552?auto=format&fit=crop&w=1200&q=75&fm=webp' : '');
 
   // Renderização do Estado de Carregamento Editorial (apenas quando não está na home pública, para não bloquear o First Paint / Speed Index)
   if (isLoading && activeTab !== 'client') {
@@ -4731,16 +4733,18 @@ export default function App() {
             
             {/* Seção de Destaque - Hero Portfolio */}
             <div className="text-center py-12 sm:py-16 px-4 sm:px-6 rounded-xl shadow-sm relative overflow-hidden bg-stone-950">
-              <img
-                src={coverPortfolioUrl}
-                alt=""
-                aria-hidden="true"
-                width={1200}
-                height={600}
-                fetchPriority="high"
-                decoding="async"
-                className="absolute inset-0 w-full h-full object-cover object-center"
-              />
+              {coverPortfolioUrl && (
+                <img
+                  src={coverPortfolioUrl}
+                  alt=""
+                  aria-hidden="true"
+                  width={1200}
+                  height={600}
+                  fetchPriority="high"
+                  decoding="async"
+                  className="absolute inset-0 w-full h-full object-cover object-center"
+                />
+              )}
               <div className="absolute inset-0 bg-black/60 backdrop-blur-[1px]"></div>
               <div className="relative z-10 max-w-2xl mx-auto space-y-4">
                 <h2 className="font-serif-editorial text-3xl sm:text-5xl text-white font-light tracking-wide px-2">
@@ -4812,7 +4816,7 @@ export default function App() {
                         width={800}
                         height={600}
                         className="w-full h-auto object-cover group-hover:scale-[1.02] transition-all duration-500 ease-out"
-                        loading={index < 2 ? 'eager' : 'lazy'}
+                        loading="lazy"
                         decoding="async"
                       />
                       <div className="absolute inset-0 bg-black/10 opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>

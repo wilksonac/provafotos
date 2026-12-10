@@ -94,6 +94,18 @@ Senha: {senha}
 
 Qualquer dúvida estou à disposição!`;
 
+const DEFAULT_AUTOREGISTER_TEMPLATE = `Olá! 📸 As fotos da {titulo} já estão disponíveis!
+
+{link}
+
+Como acessar:
+* Já tem cadastro? É só inserir seu e-mail.
+* Primeiro acesso? Faça um cadastro rápido (nome, e-mail e telefone).
+
+💡 Dica: Dentro da galeria, clique em "🤳 Encontrar minhas fotos" e envie uma selfie que o sistema separa todas as suas fotos automaticamente!
+
+Qualquer dúvida, estou à disposição!`;
+
 export default function AdminDashboard({
   clientes = [],
   eventos = [],
@@ -146,6 +158,8 @@ export default function AdminDashboard({
   onSaveContato,
   templateMensagem,
   onSaveTemplateMensagem,
+  templateAutocadastro,
+  onSaveTemplateAutocadastro,
   categoriasFornecedores = [],
   fornecedores = [],
   onSaveCategoryExplanation,
@@ -382,6 +396,8 @@ export default function AdminDashboard({
     });
   };
   const [tempTemplate, setTempTemplate] = useState(templateMensagem || DEFAULT_SYSTEM_TEMPLATE);
+  const [tempAutoTemplate, setTempAutoTemplate] = useState(templateAutocadastro || DEFAULT_AUTOREGISTER_TEMPLATE);
+  const [templateEditorTab, setTemplateEditorTab] = useState('cliente'); // 'cliente' | 'autocadastro'
   const [galleryClientSearch, setGalleryClientSearch] = useState({}); // { [eventId]: string }
   const [galleryClientFilter, setGalleryClientFilter] = useState({}); // { [eventId]: 'all' | 'finalizada' | 'aberto' | 'pago' | 'pendente_pgto' }
   const [clientSearchQuery, setClientSearchQuery] = useState('');
@@ -393,6 +409,12 @@ export default function AdminDashboard({
       setTempTemplate(templateMensagem);
     }
   }, [templateMensagem]);
+
+  useEffect(() => {
+    if (templateAutocadastro) {
+      setTempAutoTemplate(templateAutocadastro);
+    }
+  }, [templateAutocadastro]);
 
   const toggleExpandEvent = (eventId) => {
     setExpandedEventIds((prev) => {
@@ -1019,30 +1041,34 @@ export default function AdminDashboard({
     return template;
   };
 
-  const handleOpenShareModal = (evento, targetClient = null) => {
-    const getClientsForEvent = (evt) => {
-      const list = [];
-      const clientIds = new Set(evt.clientes_permitidos || []);
-      if (evt.id_cliente) clientIds.add(evt.id_cliente);
-      (selecoes || []).forEach(s => {
-        if (s.id_evento === evt.id) {
-          clientIds.add(s.id_cliente);
-        }
-      });
-      clientIds.forEach(id => {
-        const c = clientes.find(client => client.id === id);
-        if (c && !list.some(item => item.id === c.id)) list.push(c);
-      });
-      return list;
-    };
+  const getCompiledAutoRegisterMessage = (event, form = {}, customTemplate = null) => {
+    if (!event) return '';
+    const link = getShareLink(event.token);
+    const dateFormatted = formatEventDate(form?.prazo || event.data);
+    const isValidTpl = (t) => typeof t === 'string' && t.trim().length > 0;
+    let template = isValidTpl(customTemplate)
+      ? customTemplate
+      : (isValidTpl(templateAutocadastro) ? templateAutocadastro : DEFAULT_AUTOREGISTER_TEMPLATE);
 
-    const associated = getClientsForEvent(evento);
-    const selectedClient = targetClient || associated[0] || null;
+    let obsText = form?.observacoes?.trim() ? `${form.observacoes.trim()}\n\n` : '';
+
+    template = template
+      .replace(/{titulo}/g, event.titulo || '')
+      .replace(/{link}/g, link || '')
+      .replace(/{prazo}/g, dateFormatted || '')
+      .replace(/{observacoes}/g, obsText);
+
+    return template;
+  };
+
+  const handleOpenShareModal = (evento, targetClient = null) => {
+    const selectedClient = targetClient || null;
 
     setSharingEvent(evento);
     setSharingClient(selectedClient);
     setIsCustomMessageEdited(false);
     setTempTemplate((typeof templateMensagem === 'string' && templateMensagem.trim()) ? templateMensagem : DEFAULT_SYSTEM_TEMPLATE);
+    setTempAutoTemplate((typeof templateAutocadastro === 'string' && templateAutocadastro.trim()) ? templateAutocadastro : DEFAULT_AUTOREGISTER_TEMPLATE);
     
     const initialForm = {
       observacoes: '',
@@ -1052,7 +1078,9 @@ export default function AdminDashboard({
       customMessage: ''
     };
     
-    initialForm.customMessage = getCompiledMessage(evento, selectedClient, initialForm, templateMensagem || null);
+    initialForm.customMessage = selectedClient
+      ? getCompiledMessage(evento, selectedClient, initialForm, templateMensagem || null)
+      : getCompiledAutoRegisterMessage(evento, initialForm, templateAutocadastro || null);
     setShareForm(initialForm);
     setIsShareModalOpen(true);
   };
@@ -1061,7 +1089,9 @@ export default function AdminDashboard({
     const newForm = { ...shareForm, [field]: value };
     
     if (!isCustomMessageEdited) {
-      newForm.customMessage = getCompiledMessage(sharingEvent, sharingClient, newForm, tempTemplate || null);
+      newForm.customMessage = sharingClient
+        ? getCompiledMessage(sharingEvent, sharingClient, newForm, tempTemplate || null)
+        : getCompiledAutoRegisterMessage(sharingEvent, newForm, tempAutoTemplate || null);
     }
     
     setShareForm(newForm);
@@ -1076,7 +1106,9 @@ export default function AdminDashboard({
     setIsCustomMessageEdited(false);
     setShareForm({
       ...shareForm,
-      customMessage: getCompiledMessage(sharingEvent, sharingClient, shareForm, tempTemplate || null)
+      customMessage: sharingClient
+        ? getCompiledMessage(sharingEvent, sharingClient, shareForm, tempTemplate || null)
+        : getCompiledAutoRegisterMessage(sharingEvent, shareForm, tempAutoTemplate || null)
     });
   };
 
@@ -1191,6 +1223,7 @@ export default function AdminDashboard({
               <button
                 onClick={() => {
                   setTempTemplate(templateMensagem || DEFAULT_SYSTEM_TEMPLATE);
+                  setTempAutoTemplate(templateAutocadastro || DEFAULT_AUTOREGISTER_TEMPLATE);
                   setActiveSubTab('template');
                 }}
                 className={`inline-flex items-center justify-center gap-1 text-center min-h-[38px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-[9px] font-bold uppercase tracking-wider sm:tracking-widest transition-all rounded-lg sm:rounded border ${
@@ -2220,12 +2253,25 @@ export default function AdminDashboard({
                                                 <button
                                                   type="button"
                                                   onClick={() => openWhatsAppSmart({
-                                                    text: `Olá! Acesse a galeria "${evento.titulo}" para visualizar e escolher suas fotos: ${getShareLink(evento.token)}`
+                                                    text: getCompiledAutoRegisterMessage(evento)
                                                   })}
                                                   className="inline-flex items-center justify-center gap-1 min-h-[36px] sm:min-h-0 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg sm:rounded text-[10px] sm:text-xs font-bold uppercase tracking-wider transition-all shadow-2xs cursor-pointer"
-                                                  title="Compartilhar link geral no WhatsApp (reutiliza a mesma aba no navegador)"
+                                                  title="Enviar mensagem padrão de autocadastro no WhatsApp"
                                                 >
                                                   <span>💬 WhatsApp</span>
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  onClick={() => {
+                                                    const msg = getCompiledAutoRegisterMessage(evento);
+                                                    navigator.clipboard.writeText(msg).then(() => {
+                                                      showAdminToast('Mensagem de autocadastro copiada!', 'success');
+                                                    });
+                                                  }}
+                                                  className="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1 min-h-[36px] sm:min-h-0 px-3 py-1.5 bg-white hover:bg-purple-50 text-purple-900 border border-purple-300 rounded-lg sm:rounded text-[10px] sm:text-xs font-bold uppercase tracking-wider transition-all shadow-2xs cursor-pointer"
+                                                  title="Copiar a mensagem completa de autocadastro pronta para colar"
+                                                >
+                                                  <span>📝 Copiar Mensagem</span>
                                                 </button>
                                               </div>
                                             </div>
@@ -4637,20 +4683,60 @@ export default function AdminDashboard({
 
       {/* Sub-tab: Configuração de Mensagem Padrão */}
       {activeSubTab === 'template' && (
-        <div className="animate-scale-in space-y-6">
+        <div className="animate-scale-in space-y-5">
+          {/* Seletor entre Mensagem Individual e Mensagem de Autocadastro */}
+          <div className="grid grid-cols-2 sm:inline-flex gap-1.5 bg-stone-100 p-1 rounded-xl border border-stone-200/80 w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={() => setTemplateEditorTab('cliente')}
+              className={`inline-flex items-center justify-center gap-1.5 min-h-[36px] sm:min-h-0 px-3.5 py-2 sm:py-1.5 rounded-lg text-[9.5px] font-bold uppercase tracking-wider transition-all cursor-pointer ${
+                templateEditorTab === 'cliente'
+                  ? 'bg-stone-900 text-white shadow-sm'
+                  : 'text-stone-600 hover:text-stone-900'
+              }`}
+            >
+              <span>👤 Individual (Cliente)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTemplateEditorTab('autocadastro')}
+              className={`inline-flex items-center justify-center gap-1.5 min-h-[36px] sm:min-h-0 px-3.5 py-2 sm:py-1.5 rounded-lg text-[9.5px] font-bold uppercase tracking-wider transition-all cursor-pointer ${
+                templateEditorTab === 'autocadastro'
+                  ? 'bg-purple-700 text-white shadow-sm'
+                  : 'text-stone-600 hover:text-stone-900'
+              }`}
+            >
+              <span>🔗 Autocadastro (Link Geral)</span>
+            </button>
+          </div>
+
           <div className="flex flex-col md:flex-row items-start md:items-center justify-between border-b border-stone-150 pb-4 gap-4">
             <div>
-              <span className="text-[10px] font-bold uppercase tracking-widest text-stone-400">Comunicação com Clientes</span>
-              <h3 className="font-serif-editorial text-lg text-stone-900 mt-0.5">Mensagem Padrão de Envio</h3>
+              <span className="text-[10px] font-bold uppercase tracking-widest text-stone-400">
+                {templateEditorTab === 'autocadastro' ? 'Link Geral de Autocadastro' : 'Comunicação com Clientes'}
+              </span>
+              <h3 className="font-serif-editorial text-lg text-stone-900 mt-0.5">
+                {templateEditorTab === 'autocadastro'
+                  ? 'Mensagem Padrão — Link de Autocadastro'
+                  : 'Mensagem Padrão — Cliente Individual'}
+              </h3>
               <p className="text-[11px] text-stone-500 mt-1">
-                Configure o texto padrão utilizado ao compartilhar galerias de prova por WhatsApp ou e-mail.
+                {templateEditorTab === 'autocadastro'
+                  ? 'Texto padrão enviado ao compartilhar o Link Geral da Galeria (grupos, convidados e autocadastro).'
+                  : 'Configure o texto padrão utilizado ao compartilhar galerias de prova diretamente para um cliente.'}
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
               <button
                 type="button"
-                onClick={() => setTempTemplate(DEFAULT_SYSTEM_TEMPLATE)}
-                className="px-3.5 py-2 border border-stone-200 text-stone-600 hover:text-stone-900 hover:bg-stone-50 rounded text-[9.5px] font-bold uppercase tracking-widest transition-all"
+                onClick={() => {
+                  if (templateEditorTab === 'autocadastro') {
+                    setTempAutoTemplate(DEFAULT_AUTOREGISTER_TEMPLATE);
+                  } else {
+                    setTempTemplate(DEFAULT_SYSTEM_TEMPLATE);
+                  }
+                }}
+                className="px-3.5 py-2 border border-stone-200 text-stone-600 hover:text-stone-900 hover:bg-stone-50 rounded-lg sm:rounded text-[9.5px] font-bold uppercase tracking-widest transition-all text-center"
                 title="Restaurar o modelo original de fábrica"
               >
                 Restaurar Padrão
@@ -4658,18 +4744,23 @@ export default function AdminDashboard({
               <button
                 type="button"
                 onClick={async () => {
-                  if (onSaveTemplateMensagem) {
-                    try {
+                  try {
+                    if (templateEditorTab === 'autocadastro') {
+                      if (onSaveTemplateAutocadastro) {
+                        await onSaveTemplateAutocadastro(tempAutoTemplate);
+                        showAdminToast('Mensagem de autocadastro salva na nuvem!', 'success');
+                      }
+                    } else if (onSaveTemplateMensagem) {
                       await onSaveTemplateMensagem(tempTemplate);
-                      alert("✓ Modelo de mensagem padrão salvo com sucesso na nuvem!");
-                    } catch (err) {
-                      alert("Erro ao salvar modelo: " + err.message);
+                      showAdminToast('Mensagem padrão salva na nuvem!', 'success');
                     }
+                  } catch (err) {
+                    alert("Erro ao salvar modelo: " + err.message);
                   }
                 }}
-                className="px-4 py-2 bg-stone-900 hover:bg-stone-850 text-white rounded text-[9.5px] font-bold uppercase tracking-widest transition-all shadow-sm flex items-center gap-1.5"
+                className="px-4 py-2 bg-stone-900 hover:bg-stone-850 text-white rounded-lg sm:rounded text-[9.5px] font-bold uppercase tracking-widest transition-all shadow-sm flex items-center justify-center gap-1.5"
               >
-                <span>💾 Salvar Mensagem Padrão</span>
+                <span>💾 Salvar Mensagem</span>
               </button>
             </div>
           </div>
@@ -4680,7 +4771,7 @@ export default function AdminDashboard({
               <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-2xs space-y-4">
                 <div className="flex items-center justify-between">
                   <label className="block text-[10px] font-bold uppercase tracking-widest text-stone-500">
-                    Texto do Modelo (Template)
+                    {templateEditorTab === 'autocadastro' ? 'Texto do Modelo (Autocadastro)' : 'Texto do Modelo (Template)'}
                   </label>
                   <span className="text-[9px] text-stone-400 font-medium">
                     Salvo no Firebase e sincronizado
@@ -4689,8 +4780,14 @@ export default function AdminDashboard({
 
                 <textarea
                   rows="12"
-                  value={tempTemplate}
-                  onChange={(e) => setTempTemplate(e.target.value)}
+                  value={templateEditorTab === 'autocadastro' ? tempAutoTemplate : tempTemplate}
+                  onChange={(e) => {
+                    if (templateEditorTab === 'autocadastro') {
+                      setTempAutoTemplate(e.target.value);
+                    } else {
+                      setTempTemplate(e.target.value);
+                    }
+                  }}
                   placeholder="Escreva a mensagem aqui..."
                   className="w-full p-3.5 border border-stone-250 rounded-lg text-xs font-mono focus:outline-none focus:border-stone-900 bg-stone-50/20 resize-y leading-relaxed text-stone-800"
                 />
@@ -4701,20 +4798,29 @@ export default function AdminDashboard({
                     Clique em uma tag para inseri-la no modelo:
                   </span>
                   <div className="flex flex-wrap gap-1.5">
-                    {[
-                      { tag: '{nome}', desc: 'Nome do Cliente' },
-                      { tag: '{titulo}', desc: 'Título da Galeria' },
-                      { tag: '{prazo}', desc: 'Data Limite' },
-                      { tag: '{link}', desc: 'Link de Acesso Individual' },
-                      { tag: '{email}', desc: 'E-mail do Cliente' },
-                      { tag: '{senha}', desc: 'Senha de Acesso' },
-                      { tag: '{observacoes}', desc: 'Observações Opcionais' }
-                    ].map(({ tag, desc }) => (
+                    {(templateEditorTab === 'autocadastro'
+                      ? [
+                          { tag: '{titulo}', desc: 'Título da Galeria' },
+                          { tag: '{link}', desc: 'Link Geral (Autocadastro)' },
+                          { tag: '{prazo}', desc: 'Data Limite' },
+                          { tag: '{observacoes}', desc: 'Observações Opcionais' }
+                        ]
+                      : [
+                          { tag: '{nome}', desc: 'Nome do Cliente' },
+                          { tag: '{titulo}', desc: 'Título da Galeria' },
+                          { tag: '{prazo}', desc: 'Data Limite' },
+                          { tag: '{link}', desc: 'Link de Acesso Individual' },
+                          { tag: '{email}', desc: 'E-mail do Cliente' },
+                          { tag: '{senha}', desc: 'Senha de Acesso' },
+                          { tag: '{observacoes}', desc: 'Observações Opcionais' }
+                        ]
+                    ).map(({ tag, desc }) => (
                       <button
                         key={tag}
                         type="button"
                         onClick={() => {
-                          setTempTemplate(prev => prev + (prev.endsWith('\n') || prev.endsWith(' ') || prev.length === 0 ? '' : ' ') + tag);
+                          const setter = templateEditorTab === 'autocadastro' ? setTempAutoTemplate : setTempTemplate;
+                          setter(prev => prev + (prev.endsWith('\n') || prev.endsWith(' ') || prev.length === 0 ? '' : ' ') + tag);
                         }}
                         className="group flex items-center gap-1 px-2.5 py-1.5 bg-stone-100 hover:bg-stone-200/80 border border-stone-200 rounded text-left transition-all"
                         title={`Inserir ${tag} (${desc})`}
@@ -4727,9 +4833,13 @@ export default function AdminDashboard({
                 </div>
 
                 <div className="p-3 bg-stone-50 border border-stone-200/60 rounded-lg text-[10px] text-stone-500 space-y-1">
-                  <p className="font-bold uppercase tracking-wider text-[8px] text-stone-600">💡 Links Independentes de Clientes:</p>
+                  <p className="font-bold uppercase tracking-wider text-[8px] text-stone-600">
+                    {templateEditorTab === 'autocadastro' ? '🔗 Link Geral (Autocadastro):' : '💡 Links Independentes de Clientes:'}
+                  </p>
                   <p>
-                    A tag <code className="text-stone-800 font-mono font-bold">{`{link}`}</code> gera o link exclusivo com os parâmetros do cliente selecionado, garantindo acesso direto e independente aos clientes vinculados à mesma galeria.
+                    {templateEditorTab === 'autocadastro'
+                      ? <>A tag <code className="text-stone-800 font-mono font-bold">{`{link}`}</code> gera o link geral da galeria (sem cliente fixo), ideal para grupos de WhatsApp ou envio em massa com autocadastro.</>
+                      : <>A tag <code className="text-stone-800 font-mono font-bold">{`{link}`}</code> gera o link exclusivo com os parâmetros do cliente selecionado, garantindo acesso direto e independente aos clientes vinculados à mesma galeria.</>}
                   </p>
                 </div>
               </div>
@@ -4741,7 +4851,7 @@ export default function AdminDashboard({
                 <div className="flex items-center gap-2 pb-3 mb-3 border-b border-stone-300/60">
                   <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block animate-pulse"></span>
                   <span className="text-[10px] font-bold uppercase tracking-widest text-stone-700">
-                    Pré-visualização do Cliente
+                    {templateEditorTab === 'autocadastro' ? 'Pré-visualização (Autocadastro)' : 'Pré-visualização do Cliente'}
                   </span>
                   <span className="ml-auto text-[9px] font-semibold text-stone-500 bg-white/70 px-2 py-0.5 rounded border border-stone-200">
                     Simulação WhatsApp
@@ -4751,12 +4861,18 @@ export default function AdminDashboard({
                 <div className="flex-1 flex flex-col justify-start">
                   <div className="bg-white rounded-lg p-4 shadow-xs border border-stone-200/50 max-w-full space-y-2 relative">
                     <div className="text-xs text-stone-800 font-sans whitespace-pre-wrap leading-relaxed break-words">
-                      {getCompiledMessage(
-                        { titulo: 'Casamento Marina & Lucas', data: '2026-12-15', token: 'exemplo-galeria', acesso_restrito: true },
-                        { id: 'cli_123', nome: 'Marina Silva', email: 'marina@email.com', senha: '123' },
-                        { prazo: '2026-12-15', observacoes: '' },
-                        tempTemplate || null
-                      )}
+                      {templateEditorTab === 'autocadastro'
+                        ? getCompiledAutoRegisterMessage(
+                            { titulo: 'PREMIAÇÃO COC 2026', data: '2026-12-15', token: 'premiacao-coc-2026-5098' },
+                            { prazo: '2026-12-15', observacoes: '' },
+                            tempAutoTemplate || null
+                          )
+                        : getCompiledMessage(
+                            { titulo: 'Casamento Marina & Lucas', data: '2026-12-15', token: 'exemplo-galeria', acesso_restrito: true },
+                            { id: 'cli_123', nome: 'Marina Silva', email: 'marina@email.com', senha: '123' },
+                            { prazo: '2026-12-15', observacoes: '' },
+                            tempTemplate || null
+                          )}
                     </div>
                     <div className="flex justify-end pt-1">
                       <span className="text-[9px] text-stone-400 font-mono">14:30 ✓✓</span>
@@ -6125,43 +6241,59 @@ export default function AdminDashboard({
 
                   return (
                     <div className="space-y-3">
-                      {associatedClients.length > 1 && (
-                        <div className="p-3 bg-amber-50/70 border border-amber-200/80 rounded-xl space-y-2">
-                          <div className="flex items-center justify-between">
-                            <span className="text-[9.5px] font-extrabold uppercase tracking-wider text-amber-900 flex items-center gap-1.5">
-                              👥 Destinatário Ativo ({associatedClients.length} clientes vinculados):
-                            </span>
-                            <span className="text-[8px] text-amber-700 font-bold uppercase tracking-wider">Clique para alternar</span>
-                          </div>
-                          <div className="flex flex-wrap gap-1.5">
-                            {associatedClients.map((c) => {
-                              const isSelected = sharingClient?.id === c.id;
-                              return (
-                                <button
-                                  key={c.id}
-                                  type="button"
-                                  onClick={() => {
-                                    setSharingClient(c);
-                                    setIsCustomMessageEdited(false);
-                                    setShareForm(prev => ({
-                                      ...prev,
-                                      customMessage: getCompiledMessage(sharingEvent, c, prev, tempTemplate || null)
-                                    }));
-                                  }}
-                                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-                                    isSelected
-                                      ? 'bg-stone-900 text-white shadow-xs scale-[1.02]'
-                                      : 'bg-white hover:bg-stone-100 text-stone-700 border border-stone-250'
-                                  }`}
-                                >
-                                  <span>👤 {c.nome}</span>
-                                  {c.telefone && <span className="text-[9px] opacity-75">({c.telefone})</span>}
-                                </button>
-                              );
-                            })}
-                          </div>
+                      <div className="p-3 bg-amber-50/70 border border-amber-200/80 rounded-xl space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[9.5px] font-extrabold uppercase tracking-wider text-amber-900 flex items-center gap-1.5">
+                            👥 Modo de Envio ({associatedClients.length} {associatedClients.length === 1 ? 'cliente' : 'clientes'}):
+                          </span>
+                          <span className="text-[8px] text-amber-700 font-bold uppercase tracking-wider">Clique para alternar</span>
                         </div>
-                      )}
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSharingClient(null);
+                              setIsCustomMessageEdited(false);
+                              setShareForm(prev => ({
+                                ...prev,
+                                customMessage: getCompiledAutoRegisterMessage(sharingEvent, prev, tempAutoTemplate || null)
+                              }));
+                            }}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                              !sharingClient
+                                ? 'bg-purple-700 text-white shadow-xs scale-[1.02]'
+                                : 'bg-white hover:bg-purple-50 text-purple-800 border border-purple-200'
+                            }`}
+                          >
+                            <span>🔗 Link Geral (Autocadastro)</span>
+                          </button>
+                          {associatedClients.map((c) => {
+                            const isSelected = sharingClient?.id === c.id;
+                            return (
+                              <button
+                                key={c.id}
+                                type="button"
+                                onClick={() => {
+                                  setSharingClient(c);
+                                  setIsCustomMessageEdited(false);
+                                  setShareForm(prev => ({
+                                    ...prev,
+                                    customMessage: getCompiledMessage(sharingEvent, c, prev, tempTemplate || null)
+                                  }));
+                                }}
+                                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                                  isSelected
+                                    ? 'bg-stone-900 text-white shadow-xs scale-[1.02]'
+                                    : 'bg-white hover:bg-stone-100 text-stone-700 border border-stone-250'
+                                }`}
+                              >
+                                <span>👤 {c.nome}</span>
+                                {c.telefone && <span className="text-[9px] opacity-75">({c.telefone})</span>}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
 
                       {/* Box com Link Exclusivo do Cliente (quando houver cliente específico) */}
                       {sharingClient && (
@@ -6274,46 +6406,69 @@ export default function AdminDashboard({
                 <div className="border-t border-stone-150 pt-4 mt-3 space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="text-[10px] font-extrabold uppercase tracking-widest text-stone-500">
-                      Editar Modelo Padrão (Template)
+                      {sharingClient ? 'Editar Modelo Padrão (Cliente)' : 'Editar Modelo Padrão (Autocadastro)'}
                     </span>
                   </div>
                   
                   <textarea
                     rows="5"
-                    value={tempTemplate}
+                    value={sharingClient ? tempTemplate : tempAutoTemplate}
                     onChange={(e) => {
-                      setTempTemplate(e.target.value);
-                      if (!isCustomMessageEdited) {
-                        setShareForm(prev => ({
-                          ...prev,
-                          customMessage: getCompiledMessage(sharingEvent, sharingClient, prev, e.target.value)
-                        }));
+                      if (sharingClient) {
+                        setTempTemplate(e.target.value);
+                        if (!isCustomMessageEdited) {
+                          setShareForm(prev => ({
+                            ...prev,
+                            customMessage: getCompiledMessage(sharingEvent, sharingClient, prev, e.target.value)
+                          }));
+                        }
+                      } else {
+                        setTempAutoTemplate(e.target.value);
+                        if (!isCustomMessageEdited) {
+                          setShareForm(prev => ({
+                            ...prev,
+                            customMessage: getCompiledAutoRegisterMessage(sharingEvent, prev, e.target.value)
+                          }));
+                        }
                       }
                     }}
-                    placeholder="Olá {nome}, acesse {link}..."
+                    placeholder={sharingClient ? 'Olá {nome}, acesse {link}...' : 'Olá! As fotos da {titulo} já estão disponíveis! {link}'}
                     className="w-full p-2 border border-stone-200 rounded text-[10px] font-mono focus:outline-none focus:border-stone-900 bg-stone-50/10 resize-none leading-relaxed"
                   />
                   <div className="text-[8px] text-stone-400 font-medium leading-relaxed bg-stone-50 p-2 rounded border border-stone-150">
                     <span className="block font-bold uppercase tracking-wider text-[7px] text-stone-500 mb-0.5">Tags disponíveis (Substituídas no envio):</span>
                     <span className="block">
-                      <code className="text-stone-700 bg-white px-1 py-0.5 rounded border border-stone-150 font-bold">{`{nome}`}</code>, <code className="text-stone-700 bg-white px-1 py-0.5 rounded border border-stone-150 font-bold">{`{titulo}`}</code>, <code className="text-stone-700 bg-white px-1 py-0.5 rounded border border-stone-150 font-bold">{`{prazo}`}</code>, <code className="text-stone-700 bg-white px-1 py-0.5 rounded border border-stone-150 font-bold">{`{link}`}</code>, <code className="text-stone-700 bg-white px-1 py-0.5 rounded border border-stone-150 font-bold">{`{email}`}</code>, <code className="text-stone-700 bg-white px-1 py-0.5 rounded border border-stone-150 font-bold">{`{senha}`}</code>
+                      {sharingClient ? (
+                        <>
+                          <code className="text-stone-700 bg-white px-1 py-0.5 rounded border border-stone-150 font-bold">{`{nome}`}</code>, <code className="text-stone-700 bg-white px-1 py-0.5 rounded border border-stone-150 font-bold">{`{titulo}`}</code>, <code className="text-stone-700 bg-white px-1 py-0.5 rounded border border-stone-150 font-bold">{`{prazo}`}</code>, <code className="text-stone-700 bg-white px-1 py-0.5 rounded border border-stone-150 font-bold">{`{link}`}</code>, <code className="text-stone-700 bg-white px-1 py-0.5 rounded border border-stone-150 font-bold">{`{email}`}</code>, <code className="text-stone-700 bg-white px-1 py-0.5 rounded border border-stone-150 font-bold">{`{senha}`}</code>
+                        </>
+                      ) : (
+                        <>
+                          <code className="text-stone-700 bg-white px-1 py-0.5 rounded border border-stone-150 font-bold">{`{titulo}`}</code>, <code className="text-stone-700 bg-white px-1 py-0.5 rounded border border-stone-150 font-bold">{`{link}`}</code>, <code className="text-stone-700 bg-white px-1 py-0.5 rounded border border-stone-150 font-bold">{`{prazo}`}</code>, <code className="text-stone-700 bg-white px-1 py-0.5 rounded border border-stone-150 font-bold">{`{observacoes}`}</code>
+                        </>
+                      )}
                     </span>
                   </div>
                   <button
                     type="button"
                     onClick={async () => {
-                      if (onSaveTemplateMensagem) {
-                        try {
-                          await onSaveTemplateMensagem(tempTemplate);
-                          alert("Modelo de mensagem padrão atualizado e salvo com sucesso!");
-                        } catch (err) {
-                          alert("Erro ao salvar modelo: " + err.message);
+                      try {
+                        if (sharingClient) {
+                          if (onSaveTemplateMensagem) {
+                            await onSaveTemplateMensagem(tempTemplate);
+                            showAdminToast('Modelo padrão de cliente salvo!', 'success');
+                          }
+                        } else if (onSaveTemplateAutocadastro) {
+                          await onSaveTemplateAutocadastro(tempAutoTemplate);
+                          showAdminToast('Modelo padrão de autocadastro salvo!', 'success');
                         }
+                      } catch (err) {
+                        alert("Erro ao salvar modelo: " + err.message);
                       }
                     }}
                     className="w-full py-2 bg-stone-850 hover:bg-stone-900 text-white rounded text-[9.5px] font-bold uppercase tracking-widest transition-all shadow-2xs"
                   >
-                    Salvar Modelo Padrão
+                    {sharingClient ? 'Salvar Modelo Padrão (Cliente)' : 'Salvar Modelo Padrão (Autocadastro)'}
                   </button>
                 </div>
                 

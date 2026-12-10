@@ -203,6 +203,9 @@ export default function App() {
   const [templateMensagem, setTemplateMensagem] = useState(
     "Oi, {nome}. Tudo bem?\n\nA galeria {titulo} já está disponível.\nO prazo para a seleção das fotos é dia {prazo}.\n\n{observacoes}Para acessar a galeria use os dados abaixo:\n\nLink de acesso: {link}\nE-mail: {email}\nSenha: {senha}\n\nQualquer dúvida estou à disposição!"
   );
+  const [templateAutocadastro, setTemplateAutocadastro] = useState(
+    'Olá! 📸 As fotos da {titulo} já estão disponíveis!\n\n{link}\n\nComo acessar:\n* Já tem cadastro? É só inserir seu e-mail.\n* Primeiro acesso? Faça um cadastro rápido (nome, e-mail e telefone).\n\n💡 Dica: Dentro da galeria, clique em "🤳 Encontrar minhas fotos" e envie uma selfie que o sistema separa todas as suas fotos automaticamente!\n\nQualquer dúvida, estou à disposição!'
+  );
   const [categoriasGaleria, setCategoriasGaleria] = useState([
     'Formaturas',
     'Casamentos',
@@ -297,8 +300,14 @@ export default function App() {
     });
 
     const unsubscribeTemplate = onSnapshot(doc(db, "configuracoes", "template_mensagem"), (docSnap) => {
-      if (docSnap.exists() && typeof docSnap.data().texto === 'string' && docSnap.data().texto.trim()) {
-        setTemplateMensagem(docSnap.data().texto);
+      if (docSnap.exists()) {
+        const data = docSnap.data();
+        if (typeof data.texto === 'string' && data.texto.trim()) {
+          setTemplateMensagem(data.texto);
+        }
+        if (typeof data.texto_autocadastro === 'string' && data.texto_autocadastro.trim()) {
+          setTemplateAutocadastro(data.texto_autocadastro);
+        }
       }
     }, (error) => {
       console.error("[FIREBASE] Erro ao sincronizar template de mensagem:", error);
@@ -3849,9 +3858,19 @@ export default function App() {
   const handleSaveTemplateMensagem = async (novoTexto) => {
     console.log("[FIREBASE] Salvando template de mensagem:", novoTexto);
     if (db) {
-      await setDoc(doc(db, "configuracoes", "template_mensagem"), { texto: novoTexto });
+      await setDoc(doc(db, "configuracoes", "template_mensagem"), { texto: novoTexto }, { merge: true });
     } else {
       setTemplateMensagem(novoTexto);
+    }
+  };
+
+  // Callback para salvar o template de mensagem padrão do link de autocadastro
+  const handleSaveTemplateAutocadastro = async (novoTexto) => {
+    console.log("[FIREBASE] Salvando template de autocadastro:", novoTexto);
+    if (db) {
+      await setDoc(doc(db, "configuracoes", "template_mensagem"), { texto_autocadastro: novoTexto }, { merge: true });
+    } else {
+      setTemplateAutocadastro(novoTexto);
     }
   };
 
@@ -5450,6 +5469,8 @@ export default function App() {
                 onSaveContato={handleSaveContato}
                 templateMensagem={templateMensagem}
                 onSaveTemplateMensagem={handleSaveTemplateMensagem}
+                templateAutocadastro={templateAutocadastro}
+                onSaveTemplateAutocadastro={handleSaveTemplateAutocadastro}
                 categoriasFornecedores={categoriasFornecedores}
                 fornecedores={fornecedores}
                 onSaveCategoryExplanation={handleSaveCategoryExplanation}

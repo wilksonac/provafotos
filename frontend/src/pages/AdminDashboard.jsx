@@ -1407,6 +1407,52 @@ export default function AdminDashboard({
               return 0;
             };
 
+            const parseTimestampMs = (val) => {
+              if (!val) return 0;
+              if (typeof val === 'number') return val;
+              if (typeof val?.toMillis === 'function') return val.toMillis();
+              if (val?.seconds) return val.seconds * 1000;
+              const t = Date.parse(val);
+              return !isNaN(t) ? t : 0;
+            };
+
+            const latestActivityByEventId = {};
+            (activityLogs || []).forEach((log) => {
+              const eid = log?.eventId || log?.eventoId;
+              if (!eid) return;
+              const ts = parseTimestampMs(log.timestamp || log.createdAt || log.data);
+              if (ts > (latestActivityByEventId[eid] || 0)) {
+                latestActivityByEventId[eid] = ts;
+              }
+            });
+
+            const getEventLastModifiedTime = (evt) => {
+              let latest = Math.max(
+                parseTimestampMs(evt.updatedAt),
+                parseTimestampMs(evt.ultima_modificacao),
+                parseTimestampMs(evt.updated_at),
+                parseTimestampMs(evt.ultimo_upload_em),
+                parseTimestampMs(evt.data_ultima_modificacao),
+                latestActivityByEventId[evt.id] || 0,
+                getEventCreationTime(evt)
+              );
+
+              if (evt.selecoes_clientes && typeof evt.selecoes_clientes === 'object') {
+                Object.values(evt.selecoes_clientes).forEach((sel) => {
+                  if (!sel) return;
+                  const selTs = Math.max(
+                    parseTimestampMs(sel.updatedAt),
+                    parseTimestampMs(sel.data_atualizacao),
+                    parseTimestampMs(sel.data_finalizacao),
+                    parseTimestampMs(sel.ultimo_acesso)
+                  );
+                  if (selTs > latest) latest = selTs;
+                });
+              }
+
+              return latest;
+            };
+
             const getEventStorageBytes = (evt) => {
               return (evt.fotos || []).reduce((acc, p) => {
                 if (p && (p.storagePath || p.url_storage || p.url)) {
@@ -1464,6 +1510,13 @@ export default function AdminDashboard({
                 return statusMatch && categoryMatch && searchMatch;
               })
               .sort((a, b) => {
+                if (gallerySortBy === 'ultima_modificada') {
+                  const modA = getEventLastModifiedTime(a);
+                  const modB = getEventLastModifiedTime(b);
+                  if (modA !== modB) return modB - modA;
+                  return (b.id || '').localeCompare(a.id || '');
+                }
+
                 if (gallerySortBy === 'maior_storage') {
                   return getEventStorageBytes(b) - getEventStorageBytes(a);
                 }
@@ -1731,17 +1784,18 @@ export default function AdminDashboard({
                     )}
                   </div>
 
-                  <div className="flex items-center gap-2 flex-wrap justify-end">
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-2 w-full sm:w-auto sm:justify-end">
                     {/* Seletor de Ordenação */}
-                    <div className="flex items-center gap-1.5 bg-white px-2.5 py-1 rounded border border-stone-200/90 shadow-2xs">
-                      <span className="text-[9px] font-bold uppercase tracking-widest text-stone-400">Ordem:</span>
+                    <div className="flex items-center justify-between sm:justify-start gap-2 bg-white px-3 sm:px-2.5 py-2 sm:py-1 rounded-lg sm:rounded border border-stone-200/90 shadow-2xs w-full sm:w-auto">
+                      <span className="text-[9px] font-bold uppercase tracking-widest text-stone-500 flex-shrink-0">Ordem:</span>
                       <select
                         value={gallerySortBy}
                         onChange={(e) => setGallerySortBy(e.target.value)}
-                        className="bg-transparent text-[9px] font-bold uppercase tracking-wider text-stone-800 focus:outline-none cursor-pointer"
+                        className="flex-1 sm:flex-initial min-w-0 bg-transparent text-[10px] sm:text-[9px] font-bold uppercase tracking-wider text-stone-800 focus:outline-none cursor-pointer"
                         title="Critério de ordenação das galerias"
                       >
                         <option value="data_criacao">🕒 Mais Recentes (Criação)</option>
+                        <option value="ultima_modificada">✏️ Última Modificada</option>
                         <option value="data_criacao_antiga">🕒 Mais Antigas (Criação)</option>
                         <option value="data_evento">📅 Mais Recente (Expiração / Data)</option>
                         <option value="data_antiga">📅 Mais Antiga (Expiração / Data)</option>
@@ -1749,12 +1803,14 @@ export default function AdminDashboard({
                       </select>
                     </div>
 
-                    <div className="flex bg-stone-100 p-0.5 rounded border border-stone-200/60 text-[9px] font-bold flex-wrap">
+                    <div className="grid grid-cols-2 gap-1.5 w-full sm:w-auto sm:flex sm:bg-stone-100 sm:p-0.5 sm:rounded sm:border sm:border-stone-200/60 text-[9px] font-bold">
                       <button
                         type="button"
                         onClick={() => setStatusFilter('all')}
-                        className={`px-3 py-1 rounded transition-all uppercase ${
-                          statusFilter === 'all' ? 'bg-stone-900 text-white shadow-sm' : 'text-stone-400 hover:text-stone-700'
+                        className={`inline-flex items-center justify-center text-center min-h-[36px] sm:min-h-0 px-2.5 sm:px-3 py-1.5 sm:py-1 rounded-lg sm:rounded transition-all uppercase border sm:border-0 ${
+                          statusFilter === 'all'
+                            ? 'bg-stone-900 text-white border-stone-900 shadow-sm'
+                            : 'bg-white sm:bg-transparent text-stone-600 hover:text-stone-900 border-stone-200/80'
                         }`}
                       >
                         Todas ({eventosNaCategoria.length})
@@ -1762,8 +1818,10 @@ export default function AdminDashboard({
                       <button
                         type="button"
                         onClick={() => setStatusFilter('aberta')}
-                        className={`px-3 py-1 rounded transition-all uppercase ${
-                          statusFilter === 'aberta' ? 'bg-stone-900 text-white shadow-sm' : 'text-stone-400 hover:text-stone-700'
+                        className={`inline-flex items-center justify-center text-center min-h-[36px] sm:min-h-0 px-2.5 sm:px-3 py-1.5 sm:py-1 rounded-lg sm:rounded transition-all uppercase border sm:border-0 ${
+                          statusFilter === 'aberta'
+                            ? 'bg-stone-900 text-white border-stone-900 shadow-sm'
+                            : 'bg-white sm:bg-transparent text-stone-600 hover:text-stone-900 border-stone-200/80'
                         }`}
                       >
                         Abertas ({eventosNaCategoria.filter(e => getEventStatus(e) === 'ativa').length})
@@ -1771,8 +1829,10 @@ export default function AdminDashboard({
                       <button
                         type="button"
                         onClick={() => setStatusFilter('expirada')}
-                        className={`px-3 py-1 rounded transition-all uppercase ${
-                          statusFilter === 'expirada' ? 'bg-stone-900 text-white shadow-sm' : 'text-stone-400 hover:text-stone-700'
+                        className={`inline-flex items-center justify-center text-center min-h-[36px] sm:min-h-0 px-2.5 sm:px-3 py-1.5 sm:py-1 rounded-lg sm:rounded transition-all uppercase border sm:border-0 ${
+                          statusFilter === 'expirada'
+                            ? 'bg-stone-900 text-white border-stone-900 shadow-sm'
+                            : 'bg-white sm:bg-transparent text-stone-600 hover:text-stone-900 border-stone-200/80'
                         }`}
                       >
                         Expiradas ({eventosNaCategoria.filter(e => getEventStatus(e) === 'expirada').length})
@@ -1780,8 +1840,10 @@ export default function AdminDashboard({
                       <button
                         type="button"
                         onClick={() => setStatusFilter('concluida')}
-                        className={`px-3 py-1 rounded transition-all uppercase ${
-                          statusFilter === 'concluida' ? 'bg-stone-900 text-white shadow-sm' : 'text-stone-400 hover:text-stone-700'
+                        className={`inline-flex items-center justify-center text-center min-h-[36px] sm:min-h-0 px-2.5 sm:px-3 py-1.5 sm:py-1 rounded-lg sm:rounded transition-all uppercase border sm:border-0 ${
+                          statusFilter === 'concluida'
+                            ? 'bg-stone-900 text-white border-stone-900 shadow-sm'
+                            : 'bg-white sm:bg-transparent text-stone-600 hover:text-stone-900 border-stone-200/80'
                         }`}
                       >
                         Concluídas ({eventosNaCategoria.filter(e => getEventStatus(e) === 'finalizada').length})

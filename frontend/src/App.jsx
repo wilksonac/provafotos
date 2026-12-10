@@ -1124,16 +1124,20 @@ export default function App() {
   };
 
   const handleUpdateEvento = (eventId, updatedEventData) => {
+    const payloadWithTimestamp = {
+      ...updatedEventData,
+      updatedAt: new Date().toISOString()
+    };
     if (db) {
-      updateDoc(doc(db, "eventos", eventId), updatedEventData)
+      updateDoc(doc(db, "eventos", eventId), payloadWithTimestamp)
         .then(() => console.log("[FIREBASE] Evento atualizado com sucesso:", eventId))
         .catch(err => console.error("[FIREBASE] Erro ao atualizar evento no Firebase:", err));
     } else {
       setEventos((prev) =>
-        prev.map((evt) => (evt.id === eventId ? { ...evt, ...updatedEventData } : evt))
+        prev.map((evt) => (evt.id === eventId ? { ...evt, ...payloadWithTimestamp } : evt))
       );
     }
-    console.log("[ADMIN] Galeria de evento atualizada:", eventId, updatedEventData);
+    console.log("[ADMIN] Galeria de evento atualizada:", eventId, payloadWithTimestamp);
   };
 
   // Vincular upload de fotos ao evento selecionado no painel

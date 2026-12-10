@@ -74,7 +74,16 @@ export default function App() {
   // Firestore é a única fonte de dados — estados iniciam vazios
   const [clientes, setClientes] = useState([]);
   const [eventos, setEventos] = useState([]);
-  const [portfolio, setPortfolio] = useState([]);
+  const [portfolio, setPortfolio] = useState(() => {
+    try {
+      const cached = localStorage.getItem('wilkson_portfolio_destaques_v1');
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch (e) {}
+    return [];
+  });
   const [realWeddings, setRealWeddings] = useState([]);
   const [blogPosts, setBlogPosts] = useState([]);
   const [categoriasFornecedores, setCategoriasFornecedores] = useState([]);
@@ -226,11 +235,11 @@ export default function App() {
     } catch (e) {}
   }, [authenticatedGalleries]);
 
-  // Dispara o carregamento dos previews em segundo plano (atraso de 1.5s) após o site ser montado
+  // Dispara o carregamento dos previews em segundo plano após o carregamento principal (evita competir com o Hero/LCP)
   useEffect(() => {
     const timer = setTimeout(() => {
       setLoadPreviews(true);
-    }, 1500);
+    }, 3500);
     return () => clearTimeout(timer);
   }, []);
 
@@ -267,6 +276,12 @@ export default function App() {
         docs.push({ id: doc.id, ...doc.data() });
       });
       setPortfolio(docs);
+      try {
+        const lightweight = docs.slice(0, 24).map(({ id, name, url, category, destaque, banner }) => ({
+          id, name, url, category, destaque, banner
+        }));
+        localStorage.setItem('wilkson_portfolio_destaques_v1', JSON.stringify(lightweight));
+      } catch (e) {}
       checkAllLoaded('portfolioDestaques');
     }, (error) => {
       console.error("[FIREBASE] Erro ao sincronizar portfólio destacado:", error);
@@ -4255,10 +4270,10 @@ export default function App() {
     : portfolio.filter((p) => p.category === portfolioCategory);
 
   const coverPortfolioPhoto = portfolio.find((p) => p.banner === true) || portfolio.find((p) => p.destaque === true);
-  const coverPortfolioUrl = coverPortfolioPhoto ? coverPortfolioPhoto.url : 'https://images.unsplash.com/photo-1519741497674-611481863552?auto=format&fit=crop&w=1920&q=80';
+  const coverPortfolioUrl = coverPortfolioPhoto ? coverPortfolioPhoto.url : 'https://images.unsplash.com/photo-1519741497674-611481863552?auto=format&fit=crop&w=1200&q=75&fm=webp';
 
-  // Renderização do Estado de Carregamento Editorial (Spinner)
-  if (isLoading) {
+  // Renderização do Estado de Carregamento Editorial (apenas quando não está na home pública, para não bloquear o First Paint / Speed Index)
+  if (isLoading && activeTab !== 'client') {
     return (
       <div className="min-h-screen bg-[#FAF9F6] flex flex-col items-center justify-center font-sans text-stone-900 animate-fade-in">
         <div className="text-center space-y-4">
@@ -4620,7 +4635,7 @@ export default function App() {
               className={`flex-grow sm:flex-grow-0 text-center px-1 sm:px-2.5 py-1.5 sm:py-1 rounded text-[7.5px] sm:text-[9px] font-bold uppercase tracking-normal sm:tracking-widest whitespace-nowrap transition-all ${
                 activeTab === 'client'
                   ? 'bg-stone-900 text-white shadow-xs'
-                  : 'text-stone-400 hover:text-stone-700'
+                  : 'text-stone-600 hover:text-stone-900'
               }`}
             >
               Portfólio
@@ -4637,7 +4652,7 @@ export default function App() {
               className={`flex-grow sm:flex-grow-0 text-center px-1 sm:px-2.5 py-1.5 sm:py-1 rounded text-[7.5px] sm:text-[9px] font-bold uppercase tracking-normal sm:tracking-widest whitespace-nowrap transition-all ${
                 activeTab === 'real-weddings'
                   ? 'bg-stone-900 text-white shadow-xs'
-                  : 'text-stone-400 hover:text-stone-700'
+                  : 'text-stone-600 hover:text-stone-900'
               }`}
             >
               Histórias
@@ -4654,7 +4669,7 @@ export default function App() {
               className={`flex-grow sm:flex-grow-0 text-center px-1 sm:px-2.5 py-1.5 sm:py-1 rounded text-[7.5px] sm:text-[9px] font-bold uppercase tracking-normal sm:tracking-widest whitespace-nowrap transition-all ${
                 activeTab === 'blog'
                   ? 'bg-stone-900 text-white shadow-xs'
-                  : 'text-stone-400 hover:text-stone-700'
+                  : 'text-stone-600 hover:text-stone-900'
               }`}
             >
               Dicas
@@ -4671,7 +4686,7 @@ export default function App() {
               className={`flex-grow sm:flex-grow-0 text-center px-1 sm:px-2.5 py-1.5 sm:py-1 rounded text-[7.5px] sm:text-[9px] font-bold uppercase tracking-normal sm:tracking-widest whitespace-nowrap transition-all ${
                 activeTab === 'fornecedores'
                   ? 'bg-stone-900 text-white shadow-xs'
-                  : 'text-stone-400 hover:text-stone-700'
+                  : 'text-stone-600 hover:text-stone-900'
               }`}
             >
               Fornecedores
@@ -4683,7 +4698,7 @@ export default function App() {
               className={`flex-grow sm:flex-grow-0 text-center px-1 sm:px-2.5 py-1.5 sm:py-1 rounded text-[7.5px] sm:text-[9px] font-bold uppercase tracking-normal sm:tracking-widest whitespace-nowrap transition-all ${
                 activeTab === 'magic-client' || showClientLogin
                   ? 'bg-stone-900 text-white shadow-xs'
-                  : 'text-stone-400 hover:text-stone-700'
+                  : 'text-stone-600 hover:text-stone-900'
               }`}
             >
               Seleção
@@ -4698,7 +4713,7 @@ export default function App() {
               className={`flex-grow sm:flex-grow-0 text-center px-1 sm:px-2.5 py-1.5 sm:py-1 rounded text-[7.5px] sm:text-[9px] font-bold uppercase tracking-normal sm:tracking-widest whitespace-nowrap transition-all ${
                 activeTab === 'admin' || activeTab === 'uploader'
                   ? 'bg-stone-900 text-white shadow-xs'
-                  : 'text-stone-400 hover:text-stone-700'
+                  : 'text-stone-600 hover:text-stone-900'
               }`}
             >
               Admin
@@ -4716,9 +4731,15 @@ export default function App() {
             
             {/* Seção de Destaque - Hero Portfolio */}
             <div className="text-center py-12 sm:py-16 px-4 sm:px-6 rounded-xl shadow-sm relative overflow-hidden bg-stone-950">
-              <div 
-                className="absolute inset-0 bg-cover bg-center animate-fade-in"
-                style={{ backgroundImage: `url('${coverPortfolioUrl}')` }}
+              <img
+                src={coverPortfolioUrl}
+                alt=""
+                aria-hidden="true"
+                width={1200}
+                height={600}
+                fetchPriority="high"
+                decoding="async"
+                className="absolute inset-0 w-full h-full object-cover object-center"
               />
               <div className="absolute inset-0 bg-black/60 backdrop-blur-[1px]"></div>
               <div className="relative z-10 max-w-2xl mx-auto space-y-4">
@@ -4755,7 +4776,7 @@ export default function App() {
                     className={`px-3 py-1.5 text-[9px] sm:text-[10px] font-bold uppercase tracking-widest transition-all rounded ${
                       portfolioCategory === cat.id
                         ? 'bg-stone-900 text-white shadow-sm'
-                        : 'text-stone-400 hover:text-stone-700 hover:bg-stone-100'
+                        : 'text-stone-600 hover:text-stone-900 hover:bg-stone-100'
                     }`}
                   >
                     {cat.label}
@@ -4765,8 +4786,14 @@ export default function App() {
             </div>
 
             {/* Grid de Portfólio */}
-            {filteredPortfolio.length === 0 ? (
-              <div className="text-center py-20 border border-dashed border-stone-200 rounded-xl bg-white text-stone-450 font-serif-editorial">
+            {isLoading && filteredPortfolio.length === 0 ? (
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-4 sm:gap-6">
+                {[0, 1, 2, 3, 4, 5].map((n) => (
+                  <div key={n} className="w-full aspect-[4/3] bg-stone-200/70 rounded-xl animate-pulse" />
+                ))}
+              </div>
+            ) : filteredPortfolio.length === 0 ? (
+              <div className="text-center py-20 border border-dashed border-stone-200 rounded-xl bg-white text-stone-600 font-serif-editorial">
                 <p className="text-sm">Nenhuma foto cadastrada nesta categoria de portfólio.</p>
               </div>
             ) : (
@@ -4775,15 +4802,18 @@ export default function App() {
                   <div
                     key={photo.id}
                     onClick={() => setLightboxIndex(index)}
-                    className="break-inside-avoid inline-block w-full group cursor-pointer bg-white border border-stone-200/60 rounded-xl overflow-hidden shadow-xs hover:shadow-md transition-all duration-300 animate-reveal"
-                    style={{ animationDelay: `${index * 80}ms` }}
+                    className={`break-inside-avoid inline-block w-full group cursor-pointer bg-white border border-stone-200/60 rounded-xl overflow-hidden shadow-xs hover:shadow-md transition-all duration-300 ${index >= 4 ? 'animate-reveal' : ''}`}
+                    style={index >= 4 ? { animationDelay: `${Math.min((index - 4) * 60, 300)}ms` } : undefined}
                   >
                     <div className="w-full bg-stone-50 overflow-hidden relative">
                       <img
                         src={photo.url}
-                        alt={photo.name}
+                        alt={photo.name || 'Foto do portfólio Wilkson Fotografias'}
+                        width={800}
+                        height={600}
                         className="w-full h-auto object-cover group-hover:scale-[1.02] transition-all duration-500 ease-out"
-                        loading="lazy"
+                        loading={index < 2 ? 'eager' : 'lazy'}
+                        decoding="async"
                       />
                       <div className="absolute inset-0 bg-black/10 opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
                     </div>
@@ -4811,9 +4841,9 @@ export default function App() {
             {realWeddings.length > 0 && (
               <div className="pt-12 border-t border-stone-200/60 mt-12 space-y-8 animate-reveal">
                 <div className="text-center space-y-1">
-                  <span className="text-[9px] font-extrabold tracking-widest uppercase text-stone-400">Histórias de Amor</span>
+                  <span className="text-[9px] font-extrabold tracking-widest uppercase text-stone-600">Histórias de Amor</span>
                   <h3 className="font-serif-editorial text-2xl sm:text-4xl text-stone-900 font-light tracking-wide mt-1">Casamentos & Ensaios Reais</h3>
-                  <p className="text-[10px] text-stone-450 uppercase tracking-widest leading-relaxed">Nossos últimos trabalhos contados em histórias e fotos</p>
+                  <p className="text-[10px] text-stone-600 uppercase tracking-widest leading-relaxed">Nossos últimos trabalhos contados em histórias e fotos</p>
                 </div>
                 
                 <div className="columns-1 md:columns-3 gap-6 space-y-6">
@@ -4830,20 +4860,23 @@ export default function App() {
                         <img
                           src={wed.capa}
                           alt={wed.titulo}
+                          width={800}
+                          height={600}
                           className="w-full h-auto object-cover group-hover:scale-[1.02] transition-all duration-500"
                           loading="lazy"
+                          decoding="async"
                         />
                       </div>
                       <div className="p-5 space-y-3 flex-grow flex flex-col justify-between">
                         <div>
                           <div className="flex items-center gap-2">
-                            <span className="text-[8px] font-bold uppercase tracking-wider text-stone-400 bg-stone-100 px-1.5 py-0.5 rounded">{wed.local}</span>
-                            <span className="text-[8px] text-stone-400 font-mono">{wed.data}</span>
+                            <span className="text-[8px] font-bold uppercase tracking-wider text-stone-600 bg-stone-100 px-1.5 py-0.5 rounded">{wed.local}</span>
+                            <span className="text-[8px] text-stone-600 font-mono">{wed.data}</span>
                           </div>
                           <h4 className="font-serif-editorial text-base text-stone-900 mt-2 font-light leading-snug group-hover:text-stone-700 transition-colors line-clamp-2">
                             {wed.titulo}
                           </h4>
-                          <p className="text-stone-450 text-[11px] line-clamp-2 mt-1 leading-relaxed font-light">{wed.descricao}</p>
+                          <p className="text-stone-600 text-[11px] line-clamp-2 mt-1 leading-relaxed font-light">{wed.descricao}</p>
                         </div>
                         <span className="text-[8.5px] font-bold uppercase tracking-widest text-stone-900 group-hover:translate-x-1 transition-transform inline-flex items-center gap-1 pt-3 border-t border-stone-100 mt-2">
                           Ler História Completa →
@@ -4859,9 +4892,9 @@ export default function App() {
             {blogPosts.length > 0 && (
               <div className="pt-12 border-t border-stone-200/60 mt-12 space-y-8 animate-reveal">
                 <div className="text-center space-y-1">
-                  <span className="text-[9px] font-extrabold tracking-widest uppercase text-stone-400">Dicas & Conteúdo</span>
+                  <span className="text-[9px] font-extrabold tracking-widest uppercase text-stone-600">Dicas & Conteúdo</span>
                   <h3 className="font-serif-editorial text-2xl sm:text-4xl text-stone-900 font-light tracking-wide mt-1">Dicas & Inspirações Recentes</h3>
-                  <p className="text-[10px] text-stone-450 uppercase tracking-widest leading-relaxed">Guia completo para ajudar no planejamento do seu grande dia</p>
+                  <p className="text-[10px] text-stone-600 uppercase tracking-widest leading-relaxed">Guia completo para ajudar no planejamento do seu grande dia</p>
                 </div>
 
                 <div className="columns-1 md:columns-3 gap-6 space-y-6">
@@ -4878,8 +4911,11 @@ export default function App() {
                         <img
                           src={post.capa}
                           alt={post.titulo}
+                          width={800}
+                          height={600}
                           className="w-full h-auto object-cover group-hover:scale-[1.02] transition-all duration-500"
                           loading="lazy"
+                          decoding="async"
                         />
                       </div>
                       <div className="p-5 space-y-3 flex-grow flex flex-col justify-between">
@@ -4888,7 +4924,7 @@ export default function App() {
                           <h4 className="font-serif-editorial text-base text-stone-900 mt-2.5 font-light leading-snug group-hover:text-stone-700 transition-colors line-clamp-2">
                             {post.titulo}
                           </h4>
-                          <p className="text-stone-450 text-[11px] line-clamp-2 mt-1 leading-relaxed font-light">{post.conteudo}</p>
+                          <p className="text-stone-600 text-[11px] line-clamp-2 mt-1 leading-relaxed font-light">{post.conteudo}</p>
                         </div>
                         <span className="text-[8.5px] font-bold uppercase tracking-widest text-stone-900 group-hover:translate-x-1 transition-transform inline-flex items-center gap-1 pt-3 border-t border-stone-100 mt-2">
                           Ler Artigo Completo →
@@ -5475,6 +5511,7 @@ export default function App() {
         >
           {/* Botão Fechar */}
           <button
+            aria-label="Fechar visualização"
             onClick={() => setLightboxIndex(null)}
             className="absolute top-2 sm:top-4 right-2 sm:right-4 text-white hover:text-stone-300 focus:outline-none p-1.5 sm:p-2 bg-stone-900/30 hover:bg-stone-900/60 rounded-full transition-all z-10"
           >
@@ -5493,6 +5530,7 @@ export default function App() {
             
             {/* Botão Anterior */}
             <button
+              aria-label="Foto anterior"
               onClick={(e) => {
                 e.stopPropagation();
                 setLightboxIndex((prev) => (prev > 0 ? prev - 1 : filteredPortfolio.length - 1));
@@ -5506,6 +5544,7 @@ export default function App() {
 
             {/* Botão Próximo */}
             <button
+              aria-label="Próxima foto"
               onClick={(e) => {
                 e.stopPropagation();
                 setLightboxIndex((prev) => (prev < filteredPortfolio.length - 1 ? prev + 1 : 0));
@@ -5745,7 +5784,7 @@ export default function App() {
             </div>
           </div>
 
-          <div className="max-w-6xl mx-auto border-t border-stone-900 mt-8 pt-6 text-center text-[9px] text-stone-500 uppercase tracking-widest">
+          <div className="max-w-6xl mx-auto border-t border-stone-900 mt-8 pt-6 text-center text-[9px] text-stone-400 uppercase tracking-widest">
             &copy; {new Date().getFullYear()} Wilkson Fotografias. Todos os direitos reservados.
           </div>
         </footer>

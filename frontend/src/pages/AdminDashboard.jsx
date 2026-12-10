@@ -179,6 +179,7 @@ export default function AdminDashboard({
   const [activeModule, setActiveModule] = useState('prova'); // 'prova' | 'site'
   const [activeSubTab, setActiveSubTab] = useState('overview'); // 'overview' | 'clients' | 'new-client' | 'new-gallery' | 'history' | 'portfolio' | 'real-weddings' | 'blog'
   const [isCategoriesOpen, setIsCategoriesOpen] = useState(false);
+  const [showAutoRegisterInfo, setShowAutoRegisterInfo] = useState(false);
   const [expandedShareLinks, setExpandedShareLinks] = useState(() => new Set());
   const toggleExpandShareLink = (eventId) => {
     setExpandedShareLinks((prev) => {
@@ -4116,19 +4117,40 @@ export default function AdminDashboard({
               </div>
             </div>
 
-            {/* Modo 0: Sem Cliente Inicial (Autocadastro) */}
+            {/* Modo 0: Sem Cliente Inicial (Autocadastro) — resumo compacto + popup ao passar o mouse / tocar */}
             {clientMode === 'none' && (
-              <div className="p-3.5 bg-purple-50/80 border border-purple-200 rounded-lg animate-fade-in space-y-1.5">
-                <div className="flex items-center gap-1.5 text-purple-900 font-bold text-xs">
+              <div className="relative flex items-center justify-between gap-2 px-3 py-2 bg-purple-50/70 border border-purple-200/80 rounded-lg">
+                <span className="text-[11px] font-semibold text-purple-900 flex items-center gap-1.5">
                   <span>✨</span>
-                  <span>Galeria Aberta para Autocadastro de Clientes</span>
+                  <span>Galeria aberta para autocadastro</span>
+                </span>
+                <div
+                  className="relative group flex-shrink-0"
+                  onMouseEnter={() => setShowAutoRegisterInfo(true)}
+                  onMouseLeave={() => setShowAutoRegisterInfo(false)}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setShowAutoRegisterInfo((prev) => !prev)}
+                    aria-label="Como funciona o autocadastro"
+                    className="w-5 h-5 rounded-full bg-purple-200/80 hover:bg-purple-300 text-purple-900 text-[10px] font-extrabold flex items-center justify-center transition-colors cursor-pointer"
+                  >
+                    ?
+                  </button>
+                  {showAutoRegisterInfo && (
+                    <div className="absolute right-0 bottom-full mb-2 z-30 w-72 sm:w-80 p-3 bg-stone-900 text-stone-100 rounded-xl shadow-xl border border-stone-700 text-[10.5px] leading-relaxed space-y-1.5 animate-fade-in">
+                      <div className="font-bold text-purple-300 text-[11px]">
+                        ✨ Galeria Aberta para Autocadastro de Clientes
+                      </div>
+                      <p>
+                        Nenhum cliente precisa ser vinculado agora. Ao salvar esta galeria, você receberá um <strong className="text-white">Link Geral da Galeria</strong> para compartilhar com seus clientes ou convidados (via WhatsApp, grupos ou redes sociais).
+                      </p>
+                      <p className="text-stone-300">
+                        Cada pessoa que acessar o link poderá fazer um <strong className="text-white">autocadastro rápido</strong> (Nome, E-mail e WhatsApp) e escolher suas fotos de forma totalmente individual e segura.
+                      </p>
+                    </div>
+                  )}
                 </div>
-                <p className="text-[11px] text-purple-800 leading-relaxed">
-                  Nenhum cliente precisa ser vinculado agora. Ao salvar esta galeria, você receberá um <strong>Link Geral da Galeria</strong> para compartilhar com seus clientes ou convidados (via WhatsApp, grupos ou redes sociais).
-                </p>
-                <p className="text-[10px] text-purple-700 leading-relaxed">
-                  Cada pessoa que acessar o link poderá fazer um <strong>autocadastro rápido</strong> (Nome, E-mail e WhatsApp) e escolher suas fotos de forma totalmente individual e segura.
-                </p>
               </div>
             )}
 

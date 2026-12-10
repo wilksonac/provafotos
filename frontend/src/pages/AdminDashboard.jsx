@@ -165,6 +165,15 @@ export default function AdminDashboard({
   const [activeModule, setActiveModule] = useState('prova'); // 'prova' | 'site'
   const [activeSubTab, setActiveSubTab] = useState('overview'); // 'overview' | 'clients' | 'new-client' | 'new-gallery' | 'history' | 'portfolio' | 'real-weddings' | 'blog'
   const [isCategoriesOpen, setIsCategoriesOpen] = useState(false);
+  const [expandedShareLinks, setExpandedShareLinks] = useState(() => new Set());
+  const toggleExpandShareLink = (eventId) => {
+    setExpandedShareLinks((prev) => {
+      const next = new Set(prev);
+      if (next.has(eventId)) next.delete(eventId);
+      else next.add(eventId);
+      return next;
+    });
+  };
 
   // Controle de atividades não vistas desde a última visita à aba Histórico
   const [lastSeenLogTs, setLastSeenLogTs] = useState(() => {
@@ -2146,55 +2155,78 @@ export default function AdminDashboard({
                                 
                                 {/* Coluna 1 (7 cols): Clientes Vinculados & Suas Seleções */}
                                 <div className="lg:col-span-7 space-y-3">
-                                  {/* Card Prominente: Link Geral da Galeria */}
-                                  <div className="p-3.5 bg-gradient-to-r from-purple-50 via-indigo-50/50 to-purple-50/30 border border-purple-200/90 rounded-xl space-y-2 shadow-2xs">
-                                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                                      <div className="flex items-center gap-1.5">
-                                        <span className="text-base">🔗</span>
-                                        <div>
-                                          <h4 className="text-[11px] font-extrabold uppercase tracking-wider text-purple-900">
-                                            Link Geral da Galeria (Autocadastro)
-                                          </h4>
-                                        </div>
+                                  {/* Card Expansível: Link Geral da Galeria (inicia fechado) */}
+                                  {(() => {
+                                    const isShareLinkOpen = expandedShareLinks.has(evento.id);
+                                    return (
+                                      <div className="bg-gradient-to-r from-purple-50 via-indigo-50/50 to-purple-50/30 border border-purple-200/90 rounded-xl shadow-2xs overflow-hidden">
+                                        <button
+                                          type="button"
+                                          onClick={() => toggleExpandShareLink(evento.id)}
+                                          aria-expanded={isShareLinkOpen}
+                                          className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-purple-100/40 transition-colors cursor-pointer"
+                                        >
+                                          <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                                            <span className="text-sm flex-shrink-0">🔗</span>
+                                            <h4 className="text-[10.5px] font-extrabold uppercase tracking-wider text-purple-900">
+                                              Link Geral da Galeria
+                                            </h4>
+                                            <span className="text-[8px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-purple-100 text-purple-800 border border-purple-200">
+                                              {evento.permitir_auto_cadastro !== false ? '✨ Autocadastro' : '🔒 Restrito'}
+                                            </span>
+                                          </div>
+                                          <svg
+                                            className={`w-4 h-4 text-purple-700 flex-shrink-0 transition-transform duration-200 ${isShareLinkOpen ? 'rotate-180' : ''}`}
+                                            fill="none"
+                                            stroke="currentColor"
+                                            viewBox="0 0 24 24"
+                                          >
+                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
+                                          </svg>
+                                        </button>
+
+                                        {isShareLinkOpen && (
+                                          <div className="px-3.5 pb-3.5 pt-2 border-t border-purple-200/70 space-y-2.5">
+                                            <p className="text-[10.5px] text-purple-900/80 leading-relaxed">
+                                              Envie este link direto para seus clientes ou convidados. Cada pessoa poderá se cadastrar com Nome, E-mail e WhatsApp para selecionar suas fotos:
+                                            </p>
+                                            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                                              <input
+                                                type="text"
+                                                readOnly
+                                                value={getShareLink(evento.token)}
+                                                className="w-full sm:flex-grow px-2.5 py-2 sm:py-1.5 bg-white border border-purple-200 rounded-lg sm:rounded text-xs font-mono text-purple-950 select-all shadow-2xs"
+                                                onClick={(e) => e.target.select()}
+                                              />
+                                              <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center sm:gap-1.5 flex-shrink-0">
+                                                <button
+                                                  type="button"
+                                                  onClick={() => copyToClipboard(evento.token)}
+                                                  className={`inline-flex items-center justify-center gap-1 min-h-[36px] sm:min-h-0 px-3 py-1.5 rounded-lg sm:rounded text-[10px] sm:text-xs font-bold uppercase tracking-wider transition-all cursor-pointer shadow-2xs ${
+                                                    copySuccess === evento.token
+                                                      ? 'bg-emerald-600 text-white'
+                                                      : 'bg-purple-700 hover:bg-purple-850 text-white'
+                                                  }`}
+                                                >
+                                                  <span>{copySuccess === evento.token ? '✓ Copiado!' : '📋 Copiar Link'}</span>
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  onClick={() => openWhatsAppSmart({
+                                                    text: `Olá! Acesse a galeria "${evento.titulo}" para visualizar e escolher suas fotos: ${getShareLink(evento.token)}`
+                                                  })}
+                                                  className="inline-flex items-center justify-center gap-1 min-h-[36px] sm:min-h-0 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg sm:rounded text-[10px] sm:text-xs font-bold uppercase tracking-wider transition-all shadow-2xs cursor-pointer"
+                                                  title="Compartilhar link geral no WhatsApp (reutiliza a mesma aba no navegador)"
+                                                >
+                                                  <span>💬 WhatsApp</span>
+                                                </button>
+                                              </div>
+                                            </div>
+                                          </div>
+                                        )}
                                       </div>
-                                      <span className="text-[8.5px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-purple-100 text-purple-800 border border-purple-200">
-                                        {evento.permitir_auto_cadastro !== false ? '✨ Autocadastro Ativo' : '🔒 Acesso Restrito'}
-                                      </span>
-                                    </div>
-                                    <p className="text-[10.5px] text-purple-900/80 leading-relaxed">
-                                      Envie este link direto para seus clientes ou convidados. Cada pessoa poderá se cadastrar com Nome, E-mail e WhatsApp para selecionar suas fotos:
-                                    </p>
-                                    <div className="flex items-center gap-1.5 flex-wrap sm:flex-nowrap">
-                                      <input
-                                        type="text"
-                                        readOnly
-                                        value={getShareLink(evento.token)}
-                                        className="w-full sm:flex-grow px-2.5 py-1.5 bg-white border border-purple-200 rounded text-xs font-mono text-purple-950 select-all shadow-2xs"
-                                        onClick={(e) => e.target.select()}
-                                      />
-                                      <button
-                                        type="button"
-                                        onClick={() => copyToClipboard(evento.token)}
-                                        className={`px-3 py-1.5 rounded text-xs font-bold uppercase tracking-wider transition-all flex items-center justify-center gap-1 flex-shrink-0 cursor-pointer shadow-2xs ${
-                                          copySuccess === evento.token
-                                            ? 'bg-emerald-600 text-white'
-                                            : 'bg-purple-700 hover:bg-purple-850 text-white'
-                                        }`}
-                                      >
-                                        <span>{copySuccess === evento.token ? '✓ Copiado!' : '📋 Copiar Link'}</span>
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => openWhatsAppSmart({
-                                          text: `Olá! Acesse a galeria "${evento.titulo}" para visualizar e escolher suas fotos: ${getShareLink(evento.token)}`
-                                        })}
-                                        className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-xs font-bold uppercase tracking-wider transition-all flex items-center justify-center gap-1 flex-shrink-0 shadow-2xs cursor-pointer"
-                                        title="Compartilhar link geral no WhatsApp (reutiliza a mesma aba no navegador)"
-                                      >
-                                        <span>💬 WhatsApp</span>
-                                      </button>
-                                    </div>
-                                  </div>
+                                    );
+                                  })()}
 
                                   <div className="flex items-center justify-between pb-1 border-b border-stone-200/60 pt-1">
                                     <span className="text-[10px] font-bold uppercase tracking-widest text-stone-500">
@@ -2313,8 +2345,8 @@ export default function AdminDashboard({
                                     });
 
                                     const filterChips = associatedClients.length > 0 ? (
-                                      <div className="flex items-center justify-between gap-2 flex-wrap mb-2.5">
-                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2.5">
+                                        <div className="grid grid-cols-2 sm:flex sm:items-center gap-1.5 sm:flex-wrap w-full sm:w-auto">
                                           {[
                                             { id: 'all', label: `Todos (${associatedClients.length})`, activeCls: 'bg-stone-900 text-white border-stone-900' },
                                             { id: 'finalizada', label: `Finalizados (${countFinalizados})`, activeCls: 'bg-emerald-700 text-white border-emerald-700' },
@@ -2347,7 +2379,7 @@ export default function AdminDashboard({
                                                     [evento.id]: chip.id
                                                   }))
                                                 }
-                                                className={`px-2 py-0.5 rounded-md text-[8.5px] font-bold uppercase tracking-wider border transition-colors cursor-pointer ${
+                                                className={`inline-flex items-center justify-center text-center min-h-[32px] sm:min-h-0 px-2 py-1 sm:py-0.5 rounded-lg sm:rounded-md text-[8.5px] font-bold uppercase tracking-wider border transition-colors cursor-pointer ${
                                                   isActive
                                                     ? chip.activeCls
                                                     : 'bg-white text-stone-600 border-stone-200 hover:border-stone-400 hover:text-stone-900'
@@ -2386,7 +2418,7 @@ export default function AdminDashboard({
                                                 naoConcluidos: naoConcluidosList
                                               });
                                             }}
-                                            className="px-2.5 py-1 rounded-md text-[9px] font-bold uppercase tracking-wider bg-emerald-700 hover:bg-emerald-800 text-white shadow-2xs transition-colors flex items-center gap-1 cursor-pointer"
+                                            className="w-full sm:w-auto inline-flex items-center justify-center gap-1 min-h-[34px] sm:min-h-0 px-2.5 py-1.5 sm:py-1 rounded-lg sm:rounded-md text-[9px] font-bold uppercase tracking-wider bg-emerald-700 hover:bg-emerald-800 text-white shadow-2xs transition-colors cursor-pointer flex-shrink-0"
                                             title="Enviar mensagem de ajuda/feedback no WhatsApp para clientes que não selecionaram fotos ou não concluíram"
                                           >
                                             <span>📣 Follow-up ({countSemFotos + countNaoConcluidos})</span>
@@ -2841,11 +2873,11 @@ export default function AdminDashboard({
                                                 )}
 
                                                 {/* Ações de Compartilhamento / Link Exclusivo do Cliente */}
-                                                <div className="flex items-center gap-1.5 pt-2 border-t border-stone-100 flex-wrap">
+                                                <div className="grid grid-cols-2 sm:flex sm:items-center gap-1.5 pt-2 border-t border-stone-100 sm:flex-wrap">
                                                   <button
                                                     type="button"
                                                     onClick={() => handleOpenShareModal(evento, c)}
-                                                    className="px-2.5 py-1 bg-stone-900 hover:bg-stone-800 text-white rounded text-[8.5px] font-bold uppercase tracking-wider transition-colors flex items-center gap-1 shadow-2xs"
+                                                    className="inline-flex items-center justify-center gap-1 text-center min-h-[34px] sm:min-h-0 px-2.5 py-1.5 sm:py-1 bg-stone-900 hover:bg-stone-800 text-white border border-stone-900 rounded-lg sm:rounded text-[8.5px] font-bold uppercase tracking-wider transition-colors shadow-2xs"
                                                     title={`Gerar mensagem e enviar link exclusivo para ${c.nome}`}
                                                   >
                                                     <span>🔗 Gerar / Enviar Link</span>
@@ -2854,7 +2886,7 @@ export default function AdminDashboard({
                                                   <button
                                                     type="button"
                                                     onClick={() => copyToClipboard(evento.token, c.id)}
-                                                    className={`px-2 py-1 rounded text-[8.5px] font-bold uppercase tracking-wider transition-colors flex items-center gap-1 border ${
+                                                    className={`inline-flex items-center justify-center gap-1 text-center min-h-[34px] sm:min-h-0 px-2 py-1.5 sm:py-1 rounded-lg sm:rounded text-[8.5px] font-bold uppercase tracking-wider transition-colors border ${
                                                       copySuccess === `${evento.token}_${c.id}`
                                                         ? 'bg-emerald-50 border-emerald-300 text-emerald-800 font-extrabold'
                                                         : 'bg-white hover:bg-stone-50 border-stone-250 text-stone-700'
@@ -2879,7 +2911,7 @@ export default function AdminDashboard({
                                                           const msg = getCompiledMessage(evento, c, initialForm, templateMensagem || null);
                                                           openWhatsAppSmart({ phone: c.telefone, text: msg });
                                                         }}
-                                                        className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 border border-emerald-250 text-emerald-800 rounded text-[8.5px] font-bold uppercase tracking-wider transition-colors flex items-center gap-1"
+                                                        className="inline-flex items-center justify-center gap-1 text-center min-h-[34px] sm:min-h-0 px-2 py-1.5 sm:py-1 bg-emerald-50 hover:bg-emerald-100 border border-emerald-250 text-emerald-800 rounded-lg sm:rounded text-[8.5px] font-bold uppercase tracking-wider transition-colors"
                                                         title={`Enviar WhatsApp com link e credenciais para ${c.nome}`}
                                                       >
                                                         <span>💬 WhatsApp</span>
@@ -2900,7 +2932,7 @@ export default function AdminDashboard({
                                                               : `Olá, ${firstName}! Tudo bem? 😊\n\nVi que você acessou a galeria *${evento.titulo}*, mas ainda não selecionou nenhuma foto.\n\nTeve alguma dificuldade? Posso ajudar em algo?${faceTip}\n\n🔗 Acesse diretamente por aqui:\n${link}\n\nQualquer coisa, estou à disposição!`;
                                                             openWhatsAppSmart({ phone: c.telefone, text: reminderMsg });
                                                           }}
-                                                          className="px-2 py-1 bg-amber-50 hover:bg-amber-100 border border-amber-250 text-amber-800 rounded text-[8.5px] font-bold uppercase tracking-wider transition-colors flex items-center gap-1"
+                                                          className="inline-flex items-center justify-center gap-1 text-center min-h-[34px] sm:min-h-0 px-2 py-1.5 sm:py-1 bg-amber-50 hover:bg-amber-100 border border-amber-250 text-amber-800 rounded-lg sm:rounded text-[8.5px] font-bold uppercase tracking-wider transition-colors"
                                                           title={selecionadasCount > 0 ? `Enviar mensagem no WhatsApp para ajudar ${c.nome} a concluir a seleção` : `Enviar mensagem de feedback no WhatsApp perguntando se ${c.nome} teve dificuldade`}
                                                         >
                                                           <span>{selecionadasCount > 0 ? '⏰ Concluir' : '💬 Feedback / Ajuda'}</span>
@@ -2912,11 +2944,11 @@ export default function AdminDashboard({
 
                                                 {/* Ações de Seleção do Cliente (Ver Fotos e Exportação) */}
                                                 {selecionadasCount > 0 && (
-                                                  <div className="flex items-center gap-1.5 pt-2 border-t border-stone-100 flex-wrap">
+                                                  <div className="grid grid-cols-2 sm:flex sm:items-center gap-1.5 pt-2 border-t border-stone-100 sm:flex-wrap">
                                                     <button
                                                       type="button"
                                                       onClick={() => setSelectedPhotosModal({ eventId: evento.id, clientId: c.id })}
-                                                      className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 border border-emerald-250 text-emerald-800 rounded text-[8.5px] font-bold uppercase tracking-wider transition-colors flex items-center gap-1"
+                                                      className="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1 text-center min-h-[34px] sm:min-h-0 px-2 py-1.5 sm:py-1 bg-emerald-50 hover:bg-emerald-100 border border-emerald-250 text-emerald-800 rounded-lg sm:rounded text-[8.5px] font-bold uppercase tracking-wider transition-colors"
                                                     >
                                                       <span>👁️ Ver Fotos Selecionadas ({selecionadasCount})</span>
                                                     </button>
@@ -2927,7 +2959,7 @@ export default function AdminDashboard({
                                                         navigator.clipboard.writeText(lrNames);
                                                         showAdminToast(`Lightroom para ${c.nome} copiado!`, 'success');
                                                       }}
-                                                      className="px-2 py-1 bg-white hover:bg-stone-50 border border-stone-250 rounded text-[8.5px] font-bold text-stone-600 hover:text-stone-900 uppercase tracking-wider transition-colors"
+                                                      className="inline-flex items-center justify-center text-center min-h-[34px] sm:min-h-0 px-2 py-1.5 sm:py-1 bg-white hover:bg-stone-50 border border-stone-250 rounded-lg sm:rounded text-[8.5px] font-bold text-stone-600 hover:text-stone-900 uppercase tracking-wider transition-colors"
                                                       title={`Copiar Lightroom:\n${lrNames}`}
                                                     >
                                                       Lightroom
@@ -2939,7 +2971,7 @@ export default function AdminDashboard({
                                                         navigator.clipboard.writeText(winNames);
                                                         showAdminToast(`Windows para ${c.nome} copiado!`, 'success');
                                                       }}
-                                                      className="px-2 py-1 bg-white hover:bg-stone-50 border border-stone-250 rounded text-[8.5px] font-bold text-stone-600 hover:text-stone-900 uppercase tracking-wider transition-colors"
+                                                      className="inline-flex items-center justify-center text-center min-h-[34px] sm:min-h-0 px-2 py-1.5 sm:py-1 bg-white hover:bg-stone-50 border border-stone-250 rounded-lg sm:rounded text-[8.5px] font-bold text-stone-600 hover:text-stone-900 uppercase tracking-wider transition-colors"
                                                       title={`Copiar Windows:\n${winNames}`}
                                                     >
                                                       Windows
@@ -2949,12 +2981,12 @@ export default function AdminDashboard({
 
                                                 {/* Ações da Escolha do Álbum (Exportar Álbum Lightroom / Windows e Reabrir Álbum) */}
                                                 {(isClientAlbumEnabled || albumCount > 0) && (
-                                                  <div className="flex items-center gap-1.5 pt-2 border-t border-amber-100 flex-wrap">
-                                                    <span className="text-[8.5px] font-extrabold uppercase tracking-wider text-amber-900 bg-amber-50 border border-amber-200 px-2 py-1 rounded">
+                                                  <div className="grid grid-cols-2 sm:flex sm:items-center gap-1.5 pt-2 border-t border-amber-100 sm:flex-wrap">
+                                                    <span className="col-span-2 sm:col-span-1 text-center sm:text-left text-[8.5px] font-extrabold uppercase tracking-wider text-amber-900 bg-amber-50 border border-amber-200 px-2 py-1.5 sm:py-1 rounded-lg sm:rounded">
                                                       📖 Álbum: {albumCount}{effectiveClientAlbumLimit ? `/${effectiveClientAlbumLimit}` : ''} {albumStatus === 'finalizada' ? '(Finalizado)' : albumCount > 0 ? '(Em escolha)' : '(Aguardando)'}
                                                     </span>
                                                     {albumExtrasCount > 0 && (
-                                                      <span className={`text-[8px] font-extrabold uppercase px-1.5 py-1 rounded border ${albumPaid ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-amber-100 border-amber-300 text-amber-900'}`}>
+                                                      <span className={`col-span-2 sm:col-span-1 text-center sm:text-left text-[8px] font-extrabold uppercase px-1.5 py-1 rounded-lg sm:rounded border ${albumPaid ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-amber-100 border-amber-300 text-amber-900'}`}>
                                                         +{albumExtrasCount} extra{albumExtrasCount === 1 ? '' : 's'} {albumPaid ? '✓ PIX Pago' : 'Pendente'}
                                                       </span>
                                                     )}
@@ -2966,10 +2998,10 @@ export default function AdminDashboard({
                                                             navigator.clipboard.writeText(albumLrNames);
                                                             showAdminToast(`Álbum (Lightroom) de ${c.nome} copiado (${albumCount} fotos)!`, 'success');
                                                           }}
-                                                          className="px-2 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded text-[8.5px] font-bold uppercase tracking-wider transition-colors"
+                                                          className="inline-flex items-center justify-center text-center min-h-[34px] sm:min-h-0 px-2 py-1.5 sm:py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg sm:rounded text-[8.5px] font-bold uppercase tracking-wider transition-colors"
                                                           title={`Copiar Álbum para Lightroom:\n${albumLrNames}`}
                                                         >
-                                                          📖 Exportar Álbum (Lightroom)
+                                                          📖 Álbum (Lightroom)
                                                         </button>
                                                         <button
                                                           type="button"
@@ -2977,7 +3009,7 @@ export default function AdminDashboard({
                                                             navigator.clipboard.writeText(albumWinNames);
                                                             showAdminToast(`Álbum (Windows) de ${c.nome} copiado (${albumCount} fotos)!`, 'success');
                                                           }}
-                                                          className="px-2 py-1 bg-white hover:bg-amber-50 border border-amber-300 text-amber-900 rounded text-[8.5px] font-bold uppercase tracking-wider transition-colors"
+                                                          className="inline-flex items-center justify-center text-center min-h-[34px] sm:min-h-0 px-2 py-1.5 sm:py-1 bg-white hover:bg-amber-50 border border-amber-300 text-amber-900 rounded-lg sm:rounded text-[8.5px] font-bold uppercase tracking-wider transition-colors"
                                                           title={`Copiar Álbum para Windows:\n${albumWinNames}`}
                                                         >
                                                           Álbum (Windows)
@@ -2991,7 +3023,7 @@ export default function AdminDashboard({
                                                           onReopenAlbum(evento.id, c.id);
                                                           showAdminToast(`Escolha do álbum reaberta para ${c.nome}!`, 'success');
                                                         }}
-                                                        className="px-2 py-1 bg-white hover:bg-stone-100 border border-stone-300 text-stone-700 rounded text-[8.5px] font-bold uppercase tracking-wider transition-colors"
+                                                        className="col-span-2 sm:col-span-1 inline-flex items-center justify-center text-center min-h-[34px] sm:min-h-0 px-2 py-1.5 sm:py-1 bg-white hover:bg-stone-100 border border-stone-300 text-stone-700 rounded-lg sm:rounded text-[8.5px] font-bold uppercase tracking-wider transition-colors"
                                                       >
                                                         🔄 Reabrir Álbum
                                                       </button>
@@ -3131,7 +3163,7 @@ export default function AdminDashboard({
                                       <button
                                         type="button"
                                         onClick={() => setPhotosModalEventId(evento.id)}
-                                        className="py-1.5 px-2.5 border border-stone-250 hover:bg-stone-50 text-stone-700 rounded text-[10px] font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-1"
+                                        className="min-h-[38px] sm:min-h-0 py-2 sm:py-1.5 px-2.5 border border-stone-250 hover:bg-stone-50 text-stone-700 rounded-lg sm:rounded text-[10px] font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-1"
                                       >
                                         <span>📷 Fotos ({photosCount})</span>
                                       </button>
@@ -3140,7 +3172,7 @@ export default function AdminDashboard({
                                       <button
                                         type="button"
                                         onClick={() => handleOpenShareModal(evento)}
-                                        className="py-1.5 px-2.5 border border-stone-250 hover:bg-stone-50 text-stone-700 rounded text-[10px] font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-1"
+                                        className="min-h-[38px] sm:min-h-0 py-2 sm:py-1.5 px-2.5 border border-stone-250 hover:bg-stone-50 text-stone-700 rounded-lg sm:rounded text-[10px] font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-1"
                                       >
                                         <span>🔗 Compartilhar</span>
                                       </button>
@@ -3149,7 +3181,7 @@ export default function AdminDashboard({
                                       <button
                                         type="button"
                                         onClick={() => handleStartEditEvento(evento)}
-                                        className="py-1.5 px-2.5 border border-stone-250 hover:bg-stone-50 text-stone-700 rounded text-[10px] font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-1"
+                                        className="min-h-[38px] sm:min-h-0 py-2 sm:py-1.5 px-2.5 border border-stone-250 hover:bg-stone-50 text-stone-700 rounded-lg sm:rounded text-[10px] font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-1"
                                       >
                                         <span>✏️ Editar</span>
                                       </button>
@@ -3158,7 +3190,7 @@ export default function AdminDashboard({
                                       <button
                                         type="button"
                                         onClick={() => onSelectEventUpload(evento.id)}
-                                        className="py-1.5 px-2.5 bg-stone-100 hover:bg-stone-200 text-stone-800 rounded text-[10px] font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-1"
+                                        className="min-h-[38px] sm:min-h-0 py-2 sm:py-1.5 px-2.5 border border-stone-250 bg-stone-100 hover:bg-stone-200 text-stone-800 rounded-lg sm:rounded text-[10px] font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-1"
                                       >
                                         <span>📤 Upload</span>
                                       </button>
@@ -3227,7 +3259,7 @@ export default function AdminDashboard({
                                           <span className="text-[9px] font-bold uppercase tracking-widest text-stone-400 block">
                                             Reconhecimento Facial (Busca por Selfie)
                                           </span>
-                                          <div className="flex items-center gap-1.5">
+                                          <div className="flex items-stretch gap-1.5">
                                             <button
                                               type="button"
                                               onClick={() => {
@@ -3238,7 +3270,7 @@ export default function AdminDashboard({
                                                   indexedCount: evento.rostos_indexados_count || 0
                                                 });
                                               }}
-                                              className="flex-1 py-1.5 px-2.5 border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 rounded text-[10px] font-bold uppercase tracking-wider transition-colors text-center flex items-center justify-center gap-1.5"
+                                              className="flex-1 min-h-[36px] sm:min-h-0 py-1.5 px-2.5 border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 rounded-lg sm:rounded text-[10px] font-bold uppercase tracking-wider transition-colors text-center flex items-center justify-center gap-1.5"
                                               title="Analisa os rostos das fotos desta galeria no seu computador (custo zero) para liberar o botão Encontrar minhas fotos para os clientes"
                                             >
                                               <span>
@@ -3261,7 +3293,7 @@ export default function AdminDashboard({
                                                     forceReindex: true
                                                   });
                                                 }}
-                                                className="py-1.5 px-2 border border-emerald-300 bg-white hover:bg-emerald-50 text-emerald-800 rounded text-[10px] font-bold uppercase tracking-wider transition-colors"
+                                                className="min-h-[36px] sm:min-h-0 px-2.5 border border-emerald-300 bg-white hover:bg-emerald-50 text-emerald-800 rounded-lg sm:rounded text-[10px] font-bold uppercase tracking-wider transition-colors flex items-center justify-center"
                                                 title="Reindexar toda a galeria do zero em Alta Precisão (1920px + zoom de corpo inteiro)"
                                               >
                                                 🔄
@@ -3279,7 +3311,7 @@ export default function AdminDashboard({
                                                     showAdminToast(`Erro ao limpar índice facial: ${err?.message || ''}`, 'error');
                                                   }
                                                 }}
-                                                className="py-1.5 px-2 border border-stone-250 bg-white hover:bg-red-50 text-stone-500 hover:text-red-700 rounded text-[10px] font-bold uppercase tracking-wider transition-colors"
+                                                className="min-h-[36px] sm:min-h-0 px-2.5 border border-stone-250 bg-white hover:bg-red-50 text-stone-500 hover:text-red-700 rounded-lg sm:rounded text-[10px] font-bold uppercase tracking-wider transition-colors flex items-center justify-center"
                                                 title="Apagar dados faciais desta galeria (LGPD)"
                                               >
                                                 🗑️

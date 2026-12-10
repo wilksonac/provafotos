@@ -2250,6 +2250,35 @@ export default function App() {
     }
   };
 
+  // Atualizar o limite de fotos do ÁLBUM individual de um cliente (null = herda padrão da galeria, 0 = sem álbum, >0 = limite individual)
+  const handleUpdateClientAlbumLimit = (eventId, clientId, limit) => {
+    const targetEvent = eventos.find(e => e.id === eventId);
+    if (!targetEvent || !clientId) return;
+    const numericLimit = (limit === '' || limit === null || limit === undefined) ? null : Math.max(0, parseInt(limit, 10) || 0);
+
+    if (db) {
+      updateDoc(doc(db, "eventos", eventId), {
+        [`selecoes_clientes.${clientId}.limite_fotos_album`]: numericLimit
+      })
+        .then(() => console.log(`[FIREBASE] Limite de álbum atualizado para o cliente ${clientId}:`, numericLimit))
+        .catch(err => console.error("[FIREBASE] Erro ao atualizar limite de álbum:", err));
+    }
+    setEventos(prev => prev.map(e => {
+      if (e.id !== eventId) return e;
+      const curSel = (e.selecoes_clientes && e.selecoes_clientes[clientId]) || { fotos_selecionadas: [], status: 'em_progresso' };
+      return {
+        ...e,
+        selecoes_clientes: {
+          ...(e.selecoes_clientes || {}),
+          [clientId]: {
+            ...curSel,
+            limite_fotos_album: numericLimit
+          }
+        }
+      };
+    }));
+  };
+
   // Atualizar a permissão de fotos extras individual de um cliente na coleção de seleções
   const handleUpdateClientSelectionExtras = (eventId, clientId, permitirExtrasVal) => {
     const targetEvent = eventos.find(e => e.id === eventId);
@@ -4340,6 +4369,18 @@ export default function App() {
     const pagamentoExtrasAlbumConfirmado = Boolean(
       directClientSel?.pagamento_extras_album_confirmado || activeSelection?.pagamento_extras_album_confirmado
     );
+    const clientAlbumLimit =
+      directClientSel?.limite_fotos_album !== undefined && directClientSel?.limite_fotos_album !== null
+        ? directClientSel.limite_fotos_album
+        : (activeSelection?.limite_fotos_album !== undefined && activeSelection?.limite_fotos_album !== null
+          ? activeSelection.limite_fotos_album
+          : null);
+    const effectiveAlbumLimit = clientAlbumLimit !== null
+      ? clientAlbumLimit
+      : (matchedEvent.limite_fotos_album !== undefined && matchedEvent.limite_fotos_album !== null ? matchedEvent.limite_fotos_album : null);
+    const effectiveAlbumEnabled = clientAlbumLimit !== null
+      ? clientAlbumLimit > 0
+      : Boolean(matchedEvent.album_habilitado);
     const maybePhotoIds = (directClientSel?.fotos_talvez || activeSelection?.fotos_talvez || []);
     const photoCommentsMap = (directClientSel?.comentarios_fotos || activeSelection?.comentarios_fotos || {});
 
@@ -4495,8 +4536,8 @@ export default function App() {
               onFinalizeEvent={(eventId) => handleFinalizeEvent(eventId, currentClient.id)}
               onPaymentSuccess={(paymentData) => handlePaymentSuccess(matchedEvent.id, currentClient.id, paymentData)}
               onPixCreated={(pixRes) => handlePixCreated(matchedEvent.id, currentClient.id, pixRes)}
-              albumHabilitado={Boolean(matchedEvent.album_habilitado)}
-              limiteFotosAlbum={matchedEvent.limite_fotos_album !== undefined ? matchedEvent.limite_fotos_album : null}
+              albumHabilitado={effectiveAlbumEnabled}
+              limiteFotosAlbum={effectiveAlbumLimit}
               valorFotoExtraAlbum={
                 matchedEvent.valor_foto_extra_album !== undefined && matchedEvent.valor_foto_extra_album !== null
                   ? matchedEvent.valor_foto_extra_album
@@ -5359,6 +5400,7 @@ export default function App() {
                 onSetPortfolioBanner={handleSetPortfolioBanner}
                 onUnassociateClient={handleUnassociateClient}
                 onUpdateClientSelectionLimit={handleUpdateClientSelectionLimit}
+                onUpdateClientAlbumLimit={handleUpdateClientAlbumLimit}
                 onUpdateClientSelectionExtras={handleUpdateClientSelectionExtras}
                 contato={contato}
                 onSaveContato={handleSaveContato}

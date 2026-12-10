@@ -159,7 +159,8 @@ export default function AdminDashboard({
   activityLogs = [],
   onDeleteActivityLog,
   onClearAllActivityLogs,
-  onReopenAlbum
+  onReopenAlbum,
+  onUpdateClientAlbumLimit
 }) {
   const [activeModule, setActiveModule] = useState('prova'); // 'prova' | 'site'
   const [activeSubTab, setActiveSubTab] = useState('overview'); // 'overview' | 'clients' | 'new-client' | 'new-gallery' | 'history' | 'portfolio' | 'real-weddings' | 'blog'
@@ -2409,7 +2410,19 @@ export default function AdminDashboard({
                                           activeSel?.pagamento_extras_album_confirmado ||
                                           evento.selecoes_clientes?.[c.id]?.pagamento_extras_album_confirmado
                                         );
-                                        const albumExtrasCount = evento.limite_fotos_album > 0 ? Math.max(0, albumCount - evento.limite_fotos_album) : 0;
+                                        const clientAlbumLimitRaw =
+                                          activeSel?.limite_fotos_album !== undefined && activeSel?.limite_fotos_album !== null
+                                            ? activeSel.limite_fotos_album
+                                            : (evento.selecoes_clientes?.[c.id]?.limite_fotos_album !== undefined && evento.selecoes_clientes?.[c.id]?.limite_fotos_album !== null
+                                              ? evento.selecoes_clientes[c.id].limite_fotos_album
+                                              : null);
+                                        const effectiveClientAlbumLimit = clientAlbumLimitRaw !== null
+                                          ? clientAlbumLimitRaw
+                                          : (evento.limite_fotos_album !== undefined && evento.limite_fotos_album !== null ? evento.limite_fotos_album : null);
+                                        const isClientAlbumEnabled = clientAlbumLimitRaw !== null
+                                          ? clientAlbumLimitRaw > 0
+                                          : Boolean(evento.album_habilitado);
+                                        const albumExtrasCount = effectiveClientAlbumLimit > 0 ? Math.max(0, albumCount - effectiveClientAlbumLimit) : 0;
                                         const albumTargetPhotos = targetPhotos.filter((f) => albumPhotoIds.includes(f.id));
                                         const albumLrNames = albumTargetPhotos.map((f) => (f.name || '').replace(/\.[^/.]+$/, "")).join(', ');
                                         const albumWinNames = albumTargetPhotos.map((f) => f.name || '').join(' OR ');
@@ -2476,7 +2489,7 @@ export default function AdminDashboard({
                                                         +{clientExtrasCount} {clientExtrasPaid ? '✓ Pago' : 'Pendente'}
                                                       </span>
                                                     )}
-                                                    {(evento.album_habilitado || albumCount > 0) && (
+                                                    {(isClientAlbumEnabled || albumCount > 0) && (
                                                       <span
                                                         className={`text-[7.5px] font-extrabold uppercase px-1.5 py-0.2 rounded border ${
                                                           albumStatus === 'finalizada'
@@ -2485,9 +2498,9 @@ export default function AdminDashboard({
                                                             ? 'bg-amber-50 border-amber-200 text-amber-800'
                                                             : 'bg-stone-50 border-stone-200 text-stone-500'
                                                         }`}
-                                                        title="Status da escolha de fotos do Álbum"
+                                                        title="Status da escolha de fotos do Álbum (individual do cliente)"
                                                       >
-                                                        📖 Álbum: {albumCount}{evento.limite_fotos_album ? `/${evento.limite_fotos_album}` : ''}{albumStatus === 'finalizada' ? ' ✓' : ''}
+                                                        📖 Álbum: {albumCount}{effectiveClientAlbumLimit ? `/${effectiveClientAlbumLimit}` : ''}{albumStatus === 'finalizada' ? ' ✓' : ''}
                                                       </span>
                                                     )}
                                                     {clientDownloadInfo.hasDownloaded ? (
@@ -2571,6 +2584,20 @@ export default function AdminDashboard({
                                                           initialValue={activeSel?.limite_fotos}
                                                           placeholder={String(evento.limite_fotos !== undefined && evento.limite_fotos !== null ? evento.limite_fotos : 'Sem limite')}
                                                           onUpdate={onUpdateClientSelectionLimit}
+                                                        />
+                                                      </div>
+                                                    )}
+
+                                                    {/* Limite individual de fotos do Álbum para este cliente */}
+                                                    {onUpdateClientAlbumLimit && (
+                                                      <div className="ml-1 pl-1.5 border-l border-amber-200 flex items-center gap-1 text-amber-900 font-medium">
+                                                        <span className="text-[9px] font-bold" title="Quantidade de fotos no álbum para este cliente (0 = desativar álbum, vazio = padrão da galeria)">📖 Álbum:</span>
+                                                        <ClientLimitInput
+                                                          eventId={evento.id}
+                                                          clientId={c.id}
+                                                          initialValue={clientAlbumLimitRaw}
+                                                          placeholder={evento.album_habilitado && evento.limite_fotos_album ? String(evento.limite_fotos_album) : 'Off'}
+                                                          onUpdate={onUpdateClientAlbumLimit}
                                                         />
                                                       </div>
                                                     )}
@@ -2821,10 +2848,10 @@ export default function AdminDashboard({
                                                 )}
 
                                                 {/* Ações da Escolha do Álbum (Exportar Álbum Lightroom / Windows e Reabrir Álbum) */}
-                                                {(evento.album_habilitado || albumCount > 0) && (
+                                                {(isClientAlbumEnabled || albumCount > 0) && (
                                                   <div className="flex items-center gap-1.5 pt-2 border-t border-amber-100 flex-wrap">
                                                     <span className="text-[8.5px] font-extrabold uppercase tracking-wider text-amber-900 bg-amber-50 border border-amber-200 px-2 py-1 rounded">
-                                                      📖 Álbum: {albumCount}{evento.limite_fotos_album ? `/${evento.limite_fotos_album}` : ''} {albumStatus === 'finalizada' ? '(Finalizado)' : albumCount > 0 ? '(Em escolha)' : '(Aguardando)'}
+                                                      📖 Álbum: {albumCount}{effectiveClientAlbumLimit ? `/${effectiveClientAlbumLimit}` : ''} {albumStatus === 'finalizada' ? '(Finalizado)' : albumCount > 0 ? '(Em escolha)' : '(Aguardando)'}
                                                     </span>
                                                     {albumExtrasCount > 0 && (
                                                       <span className={`text-[8px] font-extrabold uppercase px-1.5 py-1 rounded border ${albumPaid ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-amber-100 border-amber-300 text-amber-900'}`}>

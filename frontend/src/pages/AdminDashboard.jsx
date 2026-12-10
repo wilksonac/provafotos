@@ -1962,7 +1962,7 @@ export default function AdminDashboard({
 
                             {/* Lado Direito: Contadores Rápidos e Botões de Ação */}
                             <div
-                              className="flex items-center gap-2 flex-wrap sm:flex-nowrap self-end md:self-auto w-full md:w-auto justify-end pt-2 md:pt-0 border-t md:border-t-0 border-stone-100"
+                              className="grid grid-cols-6 gap-1.5 w-full md:w-auto md:flex md:items-center md:flex-wrap lg:flex-nowrap md:justify-end pt-2.5 md:pt-0 border-t md:border-t-0 border-stone-200/70"
                               onClick={(e) => e.stopPropagation()}
                             >
                               {/* Botão Gerenciar Turma (Modo Formatura) */}
@@ -1970,7 +1970,7 @@ export default function AdminDashboard({
                                 <button
                                   type="button"
                                   onClick={() => setTurmaModalEventId(evento.id)}
-                                  className="px-2.5 py-1.5 bg-indigo-700 hover:bg-indigo-800 text-white rounded text-[9.5px] font-bold uppercase tracking-wider transition-colors flex items-center gap-1 shadow-xs cursor-pointer"
+                                  className="col-span-6 md:col-span-1 inline-flex items-center justify-center gap-1 text-center min-h-[36px] md:min-h-0 px-2.5 py-1.5 bg-indigo-700 hover:bg-indigo-800 text-white rounded-lg md:rounded text-[9.5px] font-bold uppercase tracking-wider transition-colors shadow-xs cursor-pointer"
                                   title="Gerenciar alunos, fotos de referência, importar galerias existentes e distribuir fotos por reconhecimento facial"
                                 >
                                   <span>🎓 Gerenciar Turma</span>
@@ -1982,13 +1982,13 @@ export default function AdminDashboard({
                                 <button
                                   type="button"
                                   onClick={() => setSelectedPhotosModal({ eventId: evento.id, clientId: null })}
-                                  className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-250 rounded text-[9.5px] font-bold uppercase tracking-wider transition-colors flex items-center gap-1 shadow-2xs"
+                                  className="col-span-3 md:col-span-1 inline-flex items-center justify-center gap-1 text-center min-h-[36px] md:min-h-0 px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-250 rounded-lg md:rounded text-[9.5px] font-bold uppercase tracking-wider transition-colors shadow-2xs"
                                   title="Ver as fotos que foram selecionadas nesta galeria"
                                 >
                                   <span>👁️ Ver Seleção ({totalSelectedCount})</span>
                                 </button>
                               ) : (
-                                <span className="text-[9px] text-stone-400 font-medium px-2 py-1 bg-stone-50 rounded border border-stone-200/50">
+                                <span className="col-span-3 md:col-span-1 inline-flex items-center justify-center text-center min-h-[36px] md:min-h-0 text-[9px] text-stone-500 font-semibold px-2.5 py-1.5 bg-stone-50 rounded-lg md:rounded border border-stone-200/70">
                                   0 selecionadas
                                 </span>
                               )}
@@ -1997,7 +1997,7 @@ export default function AdminDashboard({
                               <button
                                 type="button"
                                 onClick={() => copyToClipboard(evento.token)}
-                                className={`px-2.5 py-1.5 rounded text-[9.5px] font-bold uppercase tracking-wider transition-all flex items-center gap-1 border shadow-2xs ${
+                                className={`col-span-3 md:col-span-1 inline-flex items-center justify-center gap-1 text-center min-h-[36px] md:min-h-0 px-2.5 py-1.5 rounded-lg md:rounded text-[9.5px] font-bold uppercase tracking-wider transition-all border shadow-2xs ${
                                   copySuccess === evento.token
                                     ? 'bg-emerald-50 border-emerald-300 text-emerald-800 font-extrabold'
                                     : 'bg-purple-50 hover:bg-purple-100 border-purple-200 text-purple-800'
@@ -2011,7 +2011,7 @@ export default function AdminDashboard({
                               <button
                                 type="button"
                                 onClick={() => handleOpenShareModal(evento)}
-                                className="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded text-[9.5px] font-bold uppercase tracking-wider transition-colors flex items-center gap-1 shadow-2xs"
+                                className="col-span-6 md:col-span-1 inline-flex items-center justify-center gap-1 text-center min-h-[36px] md:min-h-0 px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-lg md:rounded text-[9.5px] font-bold uppercase tracking-wider transition-colors shadow-2xs"
                                 title="Gerar mensagem pronta com o link da galeria para copiar ou enviar no WhatsApp"
                               >
                                 <span>💬 Gerar / Enviar Link</span>
@@ -2021,7 +2021,7 @@ export default function AdminDashboard({
                               <button
                                 type="button"
                                 onClick={() => onSelectEventUpload(evento.id)}
-                                className="px-2.5 py-1.5 bg-stone-100 hover:bg-stone-200/80 text-stone-700 rounded text-[9.5px] font-bold uppercase tracking-wider transition-colors"
+                                className="col-span-2 md:col-span-1 inline-flex items-center justify-center text-center min-h-[36px] md:min-h-0 px-2.5 py-1.5 bg-stone-100 hover:bg-stone-200/80 text-stone-700 border border-stone-200/80 rounded-lg md:rounded text-[9.5px] font-bold uppercase tracking-wider transition-colors"
                                 title="Enviar fotos para esta galeria"
                               >
                                 Upload
@@ -2031,7 +2031,7 @@ export default function AdminDashboard({
                               <button
                                 type="button"
                                 onClick={() => onSelectEventView(evento.token)}
-                                className="px-2.5 py-1.5 bg-stone-900 hover:bg-stone-850 text-white rounded text-[9.5px] font-bold uppercase tracking-wider transition-colors shadow-2xs"
+                                className="col-span-2 md:col-span-1 inline-flex items-center justify-center text-center min-h-[36px] md:min-h-0 px-2.5 py-1.5 bg-stone-900 hover:bg-stone-850 text-white border border-stone-900 rounded-lg md:rounded text-[9.5px] font-bold uppercase tracking-wider transition-colors shadow-2xs"
                                 title="Abrir visualização do cliente"
                               >
                                 Ver
@@ -2041,7 +2041,7 @@ export default function AdminDashboard({
                               <button
                                 type="button"
                                 onClick={() => toggleExpandEvent(evento.id)}
-                                className="px-2.5 py-1.5 border border-stone-250 hover:border-stone-400 bg-white hover:bg-stone-50 text-stone-600 rounded text-[9.5px] font-bold uppercase tracking-wider transition-colors"
+                                className="col-span-2 md:col-span-1 inline-flex items-center justify-center text-center min-h-[36px] md:min-h-0 px-2.5 py-1.5 border border-stone-250 hover:border-stone-400 bg-white hover:bg-stone-50 text-stone-600 rounded-lg md:rounded text-[9.5px] font-bold uppercase tracking-wider transition-colors"
                               >
                                 {isExpanded ? 'Recolher' : 'Detalhes'}
                               </button>

@@ -360,7 +360,7 @@ export default function AdminDashboard({
   const [turmaModalEventId, setTurmaModalEventId] = useState(null);
   const [showFormaturaImportModal, setShowFormaturaImportModal] = useState(false);
 
-  const [categoriasFotos, setCategoriasFotos] = useState(['Destaques', 'Preparativos', 'Cerimônia', 'Recepção']);
+  const [categoriasFotos, setCategoriasFotos] = useState(['Geral']);
   const [reopenModalData, setReopenModalData] = useState(null);
   const [purgeStorageModalData, setPurgeStorageModalData] = useState(null);
   const [faceIndexModalData, setFaceIndexModalData] = useState(null);
@@ -933,7 +933,7 @@ export default function AdminDashboard({
     setAlbumHabilitado(false);
     setLimiteFotosAlbum('40');
     setValorFotoExtraAlbum('');
-    setCategoriasFotos(['Destaques', 'Preparativos', 'Cerimônia', 'Recepção']);
+    setCategoriasFotos(['Geral']);
     setActiveSubTab('overview');
   };
 
@@ -968,7 +968,7 @@ export default function AdminDashboard({
     setAlbumHabilitado(!!evento.album_habilitado);
     setLimiteFotosAlbum(evento.limite_fotos_album !== undefined && evento.limite_fotos_album !== null ? String(evento.limite_fotos_album) : '40');
     setValorFotoExtraAlbum(evento.valor_foto_extra_album !== undefined && evento.valor_foto_extra_album !== null ? String(evento.valor_foto_extra_album) : '');
-    setCategoriasFotos(evento.categorias_fotos || ['Destaques', 'Preparativos', 'Cerimônia', 'Recepção']);
+    setCategoriasFotos(evento.categorias_fotos || ['Geral']);
 
     setEditingEventId(evento.id);
     setActiveSubTab('new-gallery');
@@ -4081,16 +4081,16 @@ export default function AdminDashboard({
 
           {/* Vínculo de Cliente Inline */}
           <div className="p-4 border border-stone-200 rounded-lg bg-stone-50/30 space-y-3.5">
-            <div className="flex items-center justify-between border-b border-stone-150 pb-2 mb-1">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-stone-150 pb-2.5 mb-1">
               <span className="text-[10px] font-bold uppercase tracking-widest text-stone-500">Vincular Cliente</span>
               
               {/* Toggle de Modo Cliente */}
-              <div className="flex bg-stone-100 p-0.5 rounded border border-stone-200/60 text-[9px] font-bold">
+              <div className="grid grid-cols-2 sm:flex bg-stone-100 p-1 sm:p-0.5 rounded-lg sm:rounded border border-stone-200/60 text-[9px] font-bold gap-1 sm:gap-0.5 w-full sm:w-auto">
                 <button
                   type="button"
                   onClick={() => setClientMode('none')}
-                  className={`px-3 py-1 rounded transition-all uppercase flex items-center gap-1 ${
-                    clientMode === 'none' ? 'bg-purple-700 text-white shadow-sm' : 'text-stone-400 hover:text-stone-700'
+                  className={`col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1 min-h-[34px] sm:min-h-0 px-3 py-1.5 sm:py-1 rounded-md sm:rounded transition-all uppercase ${
+                    clientMode === 'none' ? 'bg-purple-700 text-white shadow-sm' : 'text-stone-600 hover:text-stone-900'
                   }`}
                 >
                   <span>✨ Sem Cliente (Autocadastro)</span>
@@ -4098,8 +4098,8 @@ export default function AdminDashboard({
                 <button
                   type="button"
                   onClick={() => setClientMode('existing')}
-                  className={`px-3 py-1 rounded transition-all uppercase ${
-                    clientMode === 'existing' ? 'bg-stone-900 text-white shadow-sm' : 'text-stone-400 hover:text-stone-700'
+                  className={`inline-flex items-center justify-center min-h-[34px] sm:min-h-0 px-3 py-1.5 sm:py-1 rounded-md sm:rounded transition-all uppercase ${
+                    clientMode === 'existing' ? 'bg-stone-900 text-white shadow-sm' : 'text-stone-600 hover:text-stone-900'
                   }`}
                 >
                   Existente
@@ -4107,8 +4107,8 @@ export default function AdminDashboard({
                 <button
                   type="button"
                   onClick={() => setClientMode('new')}
-                  className={`px-3 py-1 rounded transition-all uppercase ${
-                    clientMode === 'new' ? 'bg-stone-900 text-white shadow-sm' : 'text-stone-400 hover:text-stone-700'
+                  className={`inline-flex items-center justify-center min-h-[34px] sm:min-h-0 px-3 py-1.5 sm:py-1 rounded-md sm:rounded transition-all uppercase ${
+                    clientMode === 'new' ? 'bg-stone-900 text-white shadow-sm' : 'text-stone-600 hover:text-stone-900'
                   }`}
                 >
                   Novo Cadastro
@@ -4322,97 +4322,127 @@ export default function AdminDashboard({
               </p>
             )}
 
-            {/* Permissão de Downloads e Regras de Segurança */}
-            <div className="border-t border-stone-150 pt-3.5 mt-3 grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={permitirDownload}
-                  onChange={(e) => setPermitirDownload(e.target.checked)}
-                  className="sr-only peer"
-                />
-                <div className="w-8 h-4 bg-stone-200 border border-stone-300 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[3px] after:left-[3px] after:bg-stone-400 after:rounded-full after:h-2.5 after:w-2.5 after:transition-all peer-checked:bg-stone-900 peer-checked:after:bg-white"></div>
-                <span className="ml-2 text-xs font-bold text-stone-750 uppercase tracking-widest">Permitir Download</span>
+            {/* Permissão de Downloads e Regras de Segurança (Lista organizada e alinhada) */}
+            <div className="border-t border-stone-150 pt-3.5 mt-3 space-y-2.5">
+              {/* Permitir Download */}
+              <label className="flex items-center justify-between gap-3 p-3 bg-white border border-stone-200/80 rounded-lg cursor-pointer hover:border-stone-300 transition-colors">
+                <div className="min-w-0">
+                  <span className="block text-[11px] font-bold text-stone-800 uppercase tracking-wider">Permitir Download</span>
+                  <span className="block text-[10px] text-stone-500 leading-tight mt-0.5">
+                    Libera o botão de baixar fotos para o cliente na galeria.
+                  </span>
+                </div>
+                <div className="relative inline-flex items-center flex-shrink-0">
+                  <input
+                    type="checkbox"
+                    checked={permitirDownload}
+                    onChange={(e) => setPermitirDownload(e.target.checked)}
+                    className="sr-only peer"
+                  />
+                  <div className="w-9 h-5 bg-stone-200 border border-stone-300 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[3px] after:left-[3px] after:bg-stone-400 after:rounded-full after:h-3.5 after:w-3.5 after:transition-all peer-checked:bg-stone-900 peer-checked:after:bg-white"></div>
+                </div>
               </label>
 
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={acessoRestrito}
-                  onChange={(e) => setAcessoRestrito(e.target.checked)}
-                  className="sr-only peer"
-                />
-                <div className="w-8 h-4 bg-stone-200 border border-stone-300 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[3px] after:left-[3px] after:bg-stone-400 after:rounded-full after:h-2.5 after:w-2.5 after:transition-all peer-checked:bg-stone-900 peer-checked:after:bg-white"></div>
-                <span className="ml-2 text-xs font-bold text-stone-750 uppercase tracking-widest">Exigir Login e Senha</span>
+              {/* Exigir Login e Senha */}
+              <label className="flex items-center justify-between gap-3 p-3 bg-white border border-stone-200/80 rounded-lg cursor-pointer hover:border-stone-300 transition-colors">
+                <div className="min-w-0">
+                  <span className="block text-[11px] font-bold text-stone-800 uppercase tracking-wider">Exigir Login e Senha</span>
+                  <span className="block text-[10px] text-stone-500 leading-tight mt-0.5">
+                    Protege a galeria exigindo e-mail e senha para visualizar as fotos.
+                  </span>
+                </div>
+                <div className="relative inline-flex items-center flex-shrink-0">
+                  <input
+                    type="checkbox"
+                    checked={acessoRestrito}
+                    onChange={(e) => setAcessoRestrito(e.target.checked)}
+                    className="sr-only peer"
+                  />
+                  <div className="w-9 h-5 bg-stone-200 border border-stone-300 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[3px] after:left-[3px] after:bg-stone-400 after:rounded-full after:h-3.5 after:w-3.5 after:transition-all peer-checked:bg-stone-900 peer-checked:after:bg-white"></div>
+                </div>
               </label>
 
-              <div className="flex flex-col gap-0.5">
-                <label className="relative inline-flex items-center cursor-pointer">
+              {/* Permitir Auto-Cadastro de Clientes */}
+              <label className="flex items-center justify-between gap-3 p-3 bg-white border border-stone-200/80 rounded-lg cursor-pointer hover:border-stone-300 transition-colors">
+                <div className="min-w-0">
+                  <span className="block text-[11px] font-bold text-stone-800 uppercase tracking-wider">Permitir Auto-Cadastro de Clientes</span>
+                  <span className="block text-[10px] text-stone-500 leading-tight mt-0.5">
+                    Permite que convidados façam cadastro rápido (Nome, E-mail e Telefone) via link direto.
+                  </span>
+                </div>
+                <div className="relative inline-flex items-center flex-shrink-0">
                   <input
                     type="checkbox"
                     checked={permitirAutoCadastro}
                     onChange={(e) => setPermitirAutoCadastro(e.target.checked)}
                     className="sr-only peer"
                   />
-                  <div className="w-8 h-4 bg-stone-200 border border-stone-300 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[3px] after:left-[3px] after:bg-stone-400 after:rounded-full after:h-2.5 after:w-2.5 after:transition-all peer-checked:bg-stone-900 peer-checked:after:bg-white"></div>
-                  <span className="ml-2 text-xs font-bold text-stone-750 uppercase tracking-widest">Permitir Auto-Cadastro de Clientes</span>
-                </label>
-                <span className="text-[10px] text-stone-400 pl-10 leading-tight">
-                  Permite que convidados e clientes façam autocadastro rápido (Nome, E-mail e Telefone) para escolher suas fotos individualmente via link direto.
-                </span>
-              </div>
+                  <div className="w-9 h-5 bg-stone-200 border border-stone-300 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[3px] after:left-[3px] after:bg-stone-400 after:rounded-full after:h-3.5 after:w-3.5 after:transition-all peer-checked:bg-stone-900 peer-checked:after:bg-white"></div>
+                </div>
+              </label>
 
-              <div className="flex flex-col gap-0.5">
-                <label className="relative inline-flex items-center cursor-pointer">
+              {/* Travar Fotos ao Reabrir */}
+              <label className="flex items-center justify-between gap-3 p-3 bg-white border border-stone-200/80 rounded-lg cursor-pointer hover:border-stone-300 transition-colors">
+                <div className="min-w-0">
+                  <span className="block text-[11px] font-bold text-stone-800 uppercase tracking-wider">Travar Fotos ao Reabrir</span>
+                  <span className="block text-[10px] text-stone-500 leading-tight mt-0.5">
+                    Ao reabrir uma seleção finalizada, impede desmarcar fotos já escolhidas (só permite adicionar novas).
+                  </span>
+                </div>
+                <div className="relative inline-flex items-center flex-shrink-0">
                   <input
                     type="checkbox"
                     checked={travarFotosFinalizadas}
                     onChange={(e) => setTravarFotosFinalizadas(e.target.checked)}
                     className="sr-only peer"
                   />
-                  <div className="w-8 h-4 bg-stone-200 border border-stone-300 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[3px] after:left-[3px] after:bg-stone-400 after:rounded-full after:h-2.5 after:w-2.5 after:transition-all peer-checked:bg-stone-900 peer-checked:after:bg-white"></div>
-                  <span className="ml-2 text-xs font-bold text-stone-750 uppercase tracking-widest">Travar Fotos ao Reabrir</span>
-                </label>
-                <span className="text-[10px] text-stone-400 pl-10 leading-tight">
-                  Ao reabrir a seleção de um cliente finalizado, bloqueia a desmarcação das fotos já escolhidas anteriormente (permitindo apenas adicionar novas).
-                </span>
-              </div>
+                  <div className="w-9 h-5 bg-stone-200 border border-stone-300 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[3px] after:left-[3px] after:bg-stone-400 after:rounded-full after:h-3.5 after:w-3.5 after:transition-all peer-checked:bg-stone-900 peer-checked:after:bg-white"></div>
+                </div>
+              </label>
 
-              <div className="flex flex-col gap-0.5 pt-1 border-t border-stone-200/70">
-                <label className="relative inline-flex items-center cursor-pointer">
+              {/* Modo Turma / Formatura */}
+              <label className="flex items-center justify-between gap-3 p-3 bg-indigo-50/40 border border-indigo-200/80 rounded-lg cursor-pointer hover:border-indigo-300 transition-colors">
+                <div className="min-w-0">
+                  <span className="block text-[11px] font-bold text-indigo-900 uppercase tracking-wider">🎓 Modo Turma / Formatura</span>
+                  <span className="block text-[10px] text-stone-600 leading-tight mt-0.5">
+                    Visão privada por aluno (+ fotos gerais da turma), carômetro facial e distribuição automática em lote.
+                  </span>
+                </div>
+                <div className="relative inline-flex items-center flex-shrink-0">
                   <input
                     type="checkbox"
                     checked={modoTurma}
                     onChange={(e) => setModoTurma(e.target.checked)}
                     className="sr-only peer"
                   />
-                  <div className="w-8 h-4 bg-stone-200 border border-stone-300 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[3px] after:left-[3px] after:bg-stone-400 after:rounded-full after:h-2.5 after:w-2.5 after:transition-all peer-checked:bg-indigo-700 peer-checked:after:bg-white"></div>
-                  <span className="ml-2 text-xs font-bold text-indigo-900 uppercase tracking-widest">🎓 Modo Turma / Formatura (Visão Privada por Aluno)</span>
-                </label>
-                <span className="text-[10px] text-stone-500 pl-10 leading-tight">
-                  Ideal para formaturas e escolas: cada pai vê apenas as fotos do seu filho (+ fotos marcadas como gerais da turma), com carômetro facial, importação segura de galerias antigas e distribuição automática em lote.
-                </span>
-              </div>
+                  <div className="w-9 h-5 bg-stone-200 border border-stone-300 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[3px] after:left-[3px] after:bg-stone-400 after:rounded-full after:h-3.5 after:w-3.5 after:transition-all peer-checked:bg-indigo-700 peer-checked:after:bg-white"></div>
+                </div>
+              </label>
 
-              <div className="flex flex-col gap-2 pt-2 border-t border-stone-200/70 sm:col-span-3">
-                <label className="relative inline-flex items-center cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={albumHabilitado}
-                    onChange={(e) => setAlbumHabilitado(e.target.checked)}
-                    className="sr-only peer"
-                  />
-                  <div className="w-8 h-4 bg-stone-200 border border-stone-300 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[3px] after:left-[3px] after:bg-stone-400 after:rounded-full after:h-2.5 after:w-2.5 after:transition-all peer-checked:bg-amber-600 peer-checked:after:bg-white"></div>
-                  <span className="ml-2 text-xs font-bold text-amber-900 uppercase tracking-widest">📖 Incluir Escolha de Álbum (2ª Etapa)</span>
+              {/* Incluir Escolha de Álbum */}
+              <div className="p-3 bg-amber-50/40 border border-amber-200/80 rounded-lg space-y-2.5">
+                <label className="flex items-center justify-between gap-3 cursor-pointer">
+                  <div className="min-w-0">
+                    <span className="block text-[11px] font-bold text-amber-900 uppercase tracking-wider">📖 Incluir Escolha de Álbum (2ª Etapa)</span>
+                    <span className="block text-[10px] text-stone-600 leading-tight mt-0.5">
+                      Após concluir a seleção, libera a escolha das fotos do álbum com cobrança de excedentes via PIX.
+                    </span>
+                  </div>
+                  <div className="relative inline-flex items-center flex-shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={albumHabilitado}
+                      onChange={(e) => setAlbumHabilitado(e.target.checked)}
+                      className="sr-only peer"
+                    />
+                    <div className="w-9 h-5 bg-stone-200 border border-stone-300 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[3px] after:left-[3px] after:bg-stone-400 after:rounded-full after:h-3.5 after:w-3.5 after:transition-all peer-checked:bg-amber-600 peer-checked:after:bg-white"></div>
+                  </div>
                 </label>
-                <span className="text-[10px] text-stone-500 pl-10 leading-tight">
-                  Após o cliente concluir a seleção final, libera o botão para escolher as fotos do álbum exclusivamente dentro das fotos selecionadas. Excedentes do álbum são cobrados automaticamente via PIX.
-                </span>
 
                 {albumHabilitado && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pl-10 pt-2 animate-fade-in">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-amber-200/70 animate-fade-in">
                     <div>
-                      <label className="block text-[10px] font-bold uppercase tracking-widest text-stone-400 mb-1">
+                      <label className="block text-[10px] font-bold uppercase tracking-widest text-stone-500 mb-1">
                         Limite de Fotos do Álbum
                       </label>
                       <input
@@ -4426,8 +4456,8 @@ export default function AdminDashboard({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-bold uppercase tracking-widest text-stone-400 mb-1">
-                        Valor por Foto Extra do Álbum (R$ - Opcional)
+                      <label className="block text-[10px] font-bold uppercase tracking-widest text-stone-500 mb-1">
+                        Valor por Foto Extra do Álbum (R$)
                       </label>
                       <input
                         type="number"
@@ -4436,7 +4466,7 @@ export default function AdminDashboard({
                         onWheel={(e) => e.currentTarget.blur()}
                         value={valorFotoExtraAlbum}
                         onChange={(e) => setValorFotoExtraAlbum(e.target.value)}
-                        placeholder={valorFotoExtra ? `Padrão da galeria: R$ ${valorFotoExtra}` : 'Ex: 15.00'}
+                        placeholder={valorFotoExtra ? `Padrão: R$ ${valorFotoExtra}` : 'Ex: 15.00'}
                         className="w-full px-3.5 py-2 border border-amber-200 rounded text-sm focus:outline-none focus:border-amber-600 bg-white"
                       />
                     </div>

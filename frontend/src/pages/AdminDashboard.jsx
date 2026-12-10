@@ -1947,69 +1947,6 @@ export default function AdminDashboard({
                                     {evento.titulo}
                                   </h4>
 
-                                  <span className="text-[8px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded bg-stone-100 text-stone-600 border border-stone-200/50">
-                                    {getGalleryCategoryLabel(evento.tipo_galeria)}
-                                  </span>
-
-                                  <span className={`text-[8px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded border ${
-                                    evento.acesso_restrito
-                                      ? 'bg-blue-50 border-blue-200 text-blue-700'
-                                      : 'bg-stone-50 border-stone-250 text-stone-600'
-                                  }`}>
-                                    {evento.acesso_restrito ? 'Login + Senha' : 'Link Direto'}
-                                  </span>
-
-                                  <span className={`text-[8px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded border ${
-                                    evento.permitir_auto_cadastro !== false
-                                      ? 'bg-purple-50 border-purple-200 text-purple-700'
-                                      : 'bg-stone-50 border-stone-200 text-stone-500'
-                                  }`}>
-                                    {evento.permitir_auto_cadastro !== false ? 'Auto-Cadastro Ativo' : 'Cadastro Manual'}
-                                  </span>
-
-                                  {isStoragePurged && (
-                                    <span
-                                      className="text-[8px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded border bg-teal-50 border-teal-200 text-teal-800"
-                                      title="Imagens removidas do Firebase Storage para liberar espaço; histórico e nomes das fotos mantidos"
-                                    >
-                                      🧹 Storage Liberado
-                                    </span>
-                                  )}
-
-                                  {evento.fotos_em_lotes ? (
-                                    <span
-                                      className="text-[8px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded border bg-sky-50 border-sky-200 text-sky-800"
-                                      title="Galeria otimizada em lotes no Firestore — sem limite de 1 MB para fotos ou clientes"
-                                    >
-                                      ⚡ Lotes
-                                    </span>
-                                  ) : photosCount >= 800 && (
-                                    <span
-                                      className="text-[8px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded border bg-amber-100 border-amber-300 text-amber-900"
-                                      title="Galeria grande no formato antigo — abra Detalhes e clique em Otimizar Galeria para liberar novos clientes"
-                                    >
-                                      ⚠️ Otimizar ({photosCount} fotos)
-                                    </span>
-                                  )}
-
-                                  {evento.modo_turma && (
-                                    <span
-                                      className="text-[8px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded border bg-indigo-50 border-indigo-200 text-indigo-800"
-                                      title="Modo Turma / Formatura: cada pai vê apenas as fotos do próprio filho + fotos gerais da turma"
-                                    >
-                                      🎓 Turma (Privado)
-                                    </span>
-                                  )}
-
-                                  {(evento.reconhecimento_facial_ativo || (evento.rostos_indexados_count || 0) > 0) && (
-                                    <span
-                                      className="text-[8px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded border bg-emerald-50 border-emerald-200 text-emerald-800"
-                                      title={`Busca por selfie ativa (${evento.rostos_indexados_count || 0} fotos indexadas)`}
-                                    >
-                                      🤳 Facial ({evento.rostos_indexados_count || 0})
-                                    </span>
-                                  )}
-
                                   <span className={`text-[8px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full border ${
                                     computedStatus === 'finalizada'
                                       ? 'bg-emerald-50 border-emerald-250 text-emerald-700 font-bold'
@@ -2020,26 +1957,6 @@ export default function AdminDashboard({
                                     {computedStatus === 'finalizada' ? 'Finalizada' : computedStatus === 'expirada' ? 'Expirada' : 'Em Aberto'}
                                   </span>
                                 </div>
-
-                                {(() => {
-                                  const cTime = getEventCreationTime(evento);
-                                  const cDateStr = cTime ? new Date(cTime).toLocaleDateString('pt-BR') : null;
-                                  return (
-                                    <div className="flex items-center gap-2 mt-1 text-[11px] text-stone-400 font-sans flex-wrap">
-                                      {cDateStr && (
-                                        <>
-                                          <span title="Data em que a galeria foi criada">🕒 Criada em: <strong className="text-stone-600 font-semibold">{cDateStr}</strong></span>
-                                          <span>&bull;</span>
-                                        </>
-                                      )}
-                                      <span title="Data de expiração da galeria">📅 Prazo: {evento.data || 'Sem data'}</span>
-                                      <span>&bull;</span>
-                                      <span>📷 {photosCount} {photosCount === 1 ? 'foto' : 'fotos'}</span>
-                                      <span>&bull;</span>
-                                      <span>👥 {associatedClients.length} {associatedClients.length === 1 ? 'cliente' : 'clientes'}</span>
-                                    </div>
-                                  );
-                                })()}
                               </div>
                             </div>
 
@@ -2133,7 +2050,98 @@ export default function AdminDashboard({
 
                           {/* Painel Expansível de Detalhes da Galeria */}
                           {isExpanded && (
-                            <div className="border-t border-stone-200/80 p-4 sm:p-6 bg-stone-50/40 space-y-6 animate-fade-in">
+                            <div className="border-t border-stone-200/80 p-4 sm:p-6 bg-stone-50/40 space-y-5 animate-fade-in">
+                              {/* Resumo da Galeria (Metadados e Tags exibidos ao abrir o card) */}
+                              <div className="p-3 bg-white border border-stone-200/80 rounded-xl space-y-2.5 shadow-2xs">
+                                <div className="flex items-center flex-wrap gap-1.5">
+                                  <span className="text-[8.5px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-stone-100 text-stone-700 border border-stone-200/70">
+                                    {getGalleryCategoryLabel(evento.tipo_galeria)}
+                                  </span>
+
+                                  <span className={`text-[8.5px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded border ${
+                                    evento.acesso_restrito
+                                      ? 'bg-blue-50 border-blue-200 text-blue-700'
+                                      : 'bg-stone-50 border-stone-250 text-stone-600'
+                                  }`}>
+                                    {evento.acesso_restrito ? 'Login + Senha' : 'Link Direto'}
+                                  </span>
+
+                                  <span className={`text-[8.5px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded border ${
+                                    evento.permitir_auto_cadastro !== false
+                                      ? 'bg-purple-50 border-purple-200 text-purple-700'
+                                      : 'bg-stone-50 border-stone-200 text-stone-600'
+                                  }`}>
+                                    {evento.permitir_auto_cadastro !== false ? 'Auto-Cadastro Ativo' : 'Cadastro Manual'}
+                                  </span>
+
+                                  {isStoragePurged && (
+                                    <span
+                                      className="text-[8.5px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded border bg-teal-50 border-teal-200 text-teal-800"
+                                      title="Imagens removidas do Firebase Storage para liberar espaço; histórico e nomes das fotos mantidos"
+                                    >
+                                      🧹 Storage Liberado
+                                    </span>
+                                  )}
+
+                                  {evento.fotos_em_lotes ? (
+                                    <span
+                                      className="text-[8.5px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded border bg-sky-50 border-sky-200 text-sky-800"
+                                      title="Galeria otimizada em lotes no Firestore — sem limite de 1 MB para fotos ou clientes"
+                                    >
+                                      ⚡ Lotes
+                                    </span>
+                                  ) : photosCount >= 800 && (
+                                    <span
+                                      className="text-[8.5px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded border bg-amber-100 border-amber-300 text-amber-900"
+                                      title="Galeria grande no formato antigo — clique em Otimizar Galeria para liberar novos clientes"
+                                    >
+                                      ⚠️ Otimizar ({photosCount} fotos)
+                                    </span>
+                                  )}
+
+                                  {evento.modo_turma && (
+                                    <span
+                                      className="text-[8.5px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded border bg-indigo-50 border-indigo-200 text-indigo-800"
+                                      title="Modo Turma / Formatura: cada pai vê apenas as fotos do próprio filho + fotos gerais da turma"
+                                    >
+                                      🎓 Turma (Privado)
+                                    </span>
+                                  )}
+
+                                  {(evento.reconhecimento_facial_ativo || (evento.rostos_indexados_count || 0) > 0) && (
+                                    <span
+                                      className="text-[8.5px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded border bg-emerald-50 border-emerald-200 text-emerald-800"
+                                      title={`Busca por selfie ativa (${evento.rostos_indexados_count || 0} fotos indexadas)`}
+                                    >
+                                      🤳 Facial ({evento.rostos_indexados_count || 0})
+                                    </span>
+                                  )}
+                                </div>
+
+                                {(() => {
+                                  const cTime = getEventCreationTime(evento);
+                                  const cDateStr = cTime ? new Date(cTime).toLocaleDateString('pt-BR') : null;
+                                  return (
+                                    <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px] text-stone-600 font-sans pt-1 border-t border-stone-100">
+                                      {cDateStr && (
+                                        <span title="Data em que a galeria foi criada">
+                                          🕒 Criada em: <strong className="text-stone-800 font-semibold">{cDateStr}</strong>
+                                        </span>
+                                      )}
+                                      <span title="Data de expiração da galeria">
+                                        📅 Prazo: <strong className="text-stone-800 font-semibold">{evento.data || 'Sem data'}</strong>
+                                      </span>
+                                      <span>
+                                        📷 <strong className="text-stone-800 font-semibold">{photosCount}</strong> {photosCount === 1 ? 'foto' : 'fotos'}
+                                      </span>
+                                      <span>
+                                        👥 <strong className="text-stone-800 font-semibold">{associatedClients.length}</strong> {associatedClients.length === 1 ? 'cliente' : 'clientes'}
+                                      </span>
+                                    </div>
+                                  );
+                                })()}
+                              </div>
+
                               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                                 
                                 {/* Coluna 1 (7 cols): Clientes Vinculados & Suas Seleções */}

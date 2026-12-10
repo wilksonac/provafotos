@@ -2364,10 +2364,25 @@ export default function AdminDashboard({
                                         const clientExtrasCount = !evento.selecao_livre && clientLimit !== null && clientLimit !== undefined
                                           ? Math.max(0, selecionadasCount - clientLimit)
                                           : 0;
-                                        const clientExtrasPaid = Boolean(
+                                        const rawExtrasPaid = Boolean(
                                           activeSel?.pagamento_extras_confirmado ||
                                           (evento.selecoes_clientes && evento.selecoes_clientes[c.id]?.pagamento_extras_confirmado)
                                         );
+                                        const clientPaidTotalRaw =
+                                          activeSel?.fotos_pagas_total ??
+                                          evento.selecoes_clientes?.[c.id]?.fotos_pagas_total ??
+                                          null;
+                                        const clientLockedLen = (activeSel?.fotos_travadas || evento.selecoes_clientes?.[c.id]?.fotos_travadas || []).length;
+                                        const clientEffectivePaidTotal =
+                                          clientPaidTotalRaw !== null && clientPaidTotalRaw !== undefined
+                                            ? Number(clientPaidTotalRaw) || 0
+                                            : rawExtrasPaid
+                                            ? (clientLockedLen > 0 ? Math.max(clientLimit || 0, clientLockedLen) : selecionadasCount)
+                                            : (clientLimit || 0);
+                                        const clientUnpaidExtrasCount = !evento.selecao_livre && clientLimit !== null && clientLimit !== undefined
+                                          ? Math.max(0, selecionadasCount - Math.max(clientLimit, clientEffectivePaidTotal))
+                                          : 0;
+                                        const clientExtrasPaid = rawExtrasPaid && clientUnpaidExtrasCount === 0;
                                         const pixTx = activeSel?.transacao_pix || (evento.selecoes_clientes && evento.selecoes_clientes[c.id]?.transacao_pix);
                                         const clientDownloadInfo = getClientDownloadInfo(evento, c, activeSel);
 

@@ -344,6 +344,7 @@ export default function PhotoVirtualGrid({
   tipoGaleria = 'ensaio',
   permitirDownload = true,
   pagamentoExtrasConfirmado = false,
+  fotosPagasTotal = null,
   tituloEvent = 'Casamento Rafaela & Augusto',
   dataEvent = '18 de Junho de 2026',
   onToggleSelection,
@@ -719,6 +720,7 @@ export default function PhotoVirtualGrid({
   const [savedPhotoIds, setSavedPhotoIds] = useState(() => new Set());
   const [readyShareBatch, setReadyShareBatch] = useState(null); // { label, files, photoIds } para toque síncrono garantido no iOS Safari
   const [paidLocally, setPaidLocally] = useState(false);
+  const [paidLocallyCount, setPaidLocallyCount] = useState(0);
 
   const selectedPhotosForDownload = useMemo(() => {
     return (photos || []).filter((p) => p.selecionada && p.url_storage);
@@ -1278,14 +1280,32 @@ export default function PhotoVirtualGrid({
   ]);
 
   const isLimitReached = !selecaoLivre && (limiteFotos !== null && limiteFotos !== undefined) && selectedCount >= limiteFotos;
-  const isPaid = !!pagamentoExtrasConfirmado || paidLocally;
-  const hasUnpaidExtras =
+  const baseLimit = (limiteFotos !== null && limiteFotos !== undefined) ? Number(limiteFotos) : 0;
+  const effectivePaidPhotosTotal = useMemo(() => {
+    if (fotosPagasTotal !== null && fotosPagasTotal !== undefined) {
+      return Math.max(Number(fotosPagasTotal) || 0, paidLocallyCount);
+    }
+    if (pagamentoExtrasConfirmado) {
+      // Compatibilidade com clientes que já tinham pagamento confirmado antes do campo fotos_pagas_total:
+      // se houver fotos travadas da finalização anterior, considera apenas até o total travado como pago;
+      // novas fotos adicionadas após reabertura serão cobradas normalmente!
+      if (lockedCount > 0) {
+        return Math.max(baseLimit, lockedCount, paidLocallyCount);
+      }
+      return Math.max(selectedCount, paidLocallyCount);
+    }
+    return Math.max(baseLimit, paidLocallyCount);
+  }, [fotosPagasTotal, pagamentoExtrasConfirmado, lockedCount, baseLimit, selectedCount, paidLocallyCount]);
+
+  const unpaidExtrasCount =
     !selecaoLivre &&
     permitirExtras &&
-    (limiteFotos !== null && limiteFotos !== undefined) &&
-    selectedCount > limiteFotos &&
-    (parseFloat(valorFotoExtra) || 0) > 0 &&
-    !isPaid;
+    (limiteFotos !== null && limiteFotos !== undefined)
+      ? Math.max(0, selectedCount - Math.max(baseLimit, effectivePaidPhotosTotal))
+      : 0;
+
+  const isPaid = (!!pagamentoExtrasConfirmado || paidLocally) && unpaidExtrasCount === 0;
+  const hasUnpaidExtras = unpaidExtrasCount > 0 && (parseFloat(valorFotoExtra) || 0) > 0;
   const effectiveAlbumExtraPrice = parseFloat(valorFotoExtraAlbum ?? valorFotoExtra) || 0;
   const isAlbumPaid = !!pagamentoExtrasAlbumConfirmado || albumPaidLocally;
   const albumExtrasCount = (limiteFotosAlbum !== null && limiteFotosAlbum !== undefined && limiteFotosAlbum > 0)
@@ -1293,8 +1313,8 @@ export default function PhotoVirtualGrid({
     : 0;
   const hasUnpaidAlbumExtras = albumExtrasCount > 0 && effectiveAlbumExtraPrice > 0 && !isAlbumPaid;
   const isDownloadBlocked = hasUnpaidExtras;
-  // Download liberado quando o fotógrafo permitiu OU quando o cliente já pagou os extras via PIX
-  const canDownload = (permitirDownload || isPaid) && selectedCount > 0;
+  // Download liberado quando o fotógrafo permitiu OU quando o cliente já pagou os extras via PIX (e não há novas extras pendentes)
+  const canDownload = (permitirDownload || isPaid || paidLocally) && selectedCount > 0;
 
   // Formata data do padrão americano AAAA-MM-DD para o padrão brasileiro DD/MM/AAAA
   const formattedDate = useMemo(() => {
@@ -1820,10 +1840,12 @@ export default function PhotoVirtualGrid({
                   ) : (
                     <>Você escolheu <span className="text-stone-900 font-bold">{selectedCount}</span> de <span className="text-stone-900 font-bold">{limiteFotos}</span> fotos.</>
                   )}
-                  {permitirExtras && (limiteFotos !== null && limiteFotos !== undefined) && selectedCount > limiteFotos && (
+                  {permitirExtras && (limiteFotos !== null && limiteFotos !== undefined) && unpaidExtrasCount > 0 && (
                     <span className="block mt-1.5 text-amber-600 font-bold">
-                      Você escolheu {selectedCount - limiteFotos} fotos adicionais.
-                      {valorFotoExtra && valorFotoExtra > 0 && ` Valor extra a pagar: R$ ${((selectedCount - limiteFotos) * valorFotoExtra).toFixed(2).replace('.', ',')}`}
+                      {effectivePaidPhotosTotal > baseLimit
+                        ? `Você adicionou ${unpaidExtrasCount} nova${unpaidExtrasCount === 1 ? '' : 's'} foto${unpaidExtrasCount === 1 ? '' : 's'} extra${unpaidExtrasCount === 1 ? '' : 's'} pendente${unpaidExtrasCount === 1 ? '' : 's'}.`
+                        : `Você escolheu ${unpaidExtrasCount} foto${unpaidExtrasCount === 1 ? '' : 's'} adicionai${unpaidExtrasCount === 1 ? 'l' : 's'}.`}
+                      {valorFotoExtra && valorFotoExtra > 0 && ` Valor a pagar: R$ ${(unpaidExtrasCount * valorFotoExtra).toFixed(2).replace('.', ',')}`}
                     </span>
                   )}
                 </>
@@ -1864,6 +1886,7 @@ export default function PhotoVirtualGrid({
         onClose={() => setIsPaymentModalOpen(false)}
         onPaymentSuccess={(paymentRes) => {
           setPaidLocally(true);
+          setPaidLocallyCount(selectedCount);
           if (onPaymentSuccess) {
             onPaymentSuccess(paymentRes);
           }
@@ -1876,7 +1899,7 @@ export default function PhotoVirtualGrid({
         }}
         evento={eventoObj || { id: eventId, titulo: tituloEvent }}
         cliente={clienteObj}
-        limiteFotos={limiteFotos}
+        limiteFotos={Math.max(baseLimit, effectivePaidPhotosTotal)}
         selectedCount={selectedCount}
         valorFotoExtra={valorFotoExtra}
         mercadoPagoToken={mercadoPagoToken}

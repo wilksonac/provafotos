@@ -2291,17 +2291,24 @@ export default function App() {
 
   // Confirmar pagamento das fotos extras (manual pelo fotógrafo ou automático via PIX)
   const handleConfirmPayment = (eventId, clientId = null, source = 'manual') => {
+    const evtObjRef = eventos.find((e) => e.id === eventId) || (magicEvent?.id === eventId ? magicEvent : null);
+    const curSelRef = clientId && evtObjRef?.selecoes_clientes ? evtObjRef.selecoes_clientes[clientId] : null;
+    const curSelCount = (curSelRef?.fotos_selecionadas || []).length;
+    const prevPaidTotal = Number(curSelRef?.fotos_pagas_total || 0);
+    const nextPaidTotal = Math.max(prevPaidTotal, curSelCount);
+
     const updatePayload = {};
     if (clientId) {
       updatePayload[`selecoes_clientes.${clientId}.pagamento_extras_confirmado`] = true;
-      updatePayload[`selecoes_clientes.${clientId}.transacao_pix`] = { metodo: 'manual', dateApproved: new Date().toISOString(), confirmado_por: 'fotografo' };
+      updatePayload[`selecoes_clientes.${clientId}.fotos_pagas_total`] = nextPaidTotal;
+      updatePayload[`selecoes_clientes.${clientId}.transacao_pix`] = { metodo: 'manual', dateApproved: new Date().toISOString(), confirmado_por: 'fotografo', fotosPagasTotal: nextPaidTotal };
     } else {
       updatePayload.pagamento_extras_confirmado = true;
     }
 
     if (db) {
       updateDoc(doc(db, "eventos", eventId), updatePayload)
-        .then(() => console.log("[FIREBASE] Pagamento extras confirmado:", eventId, clientId))
+        .then(() => console.log("[FIREBASE] Pagamento extras confirmado:", eventId, clientId, "fotos_pagas_total:", nextPaidTotal))
         .catch(err => console.error("[FIREBASE] Erro ao confirmar pagamento:", err));
     }
 
@@ -2313,7 +2320,8 @@ export default function App() {
             updatedSelections[clientId] = {
               ...updatedSelections[clientId],
               pagamento_extras_confirmado: true,
-              transacao_pix: updatedSelections[clientId].transacao_pix || { metodo: 'manual', dateApproved: new Date().toISOString(), confirmado_por: 'fotografo' }
+              fotos_pagas_total: nextPaidTotal,
+              transacao_pix: updatedSelections[clientId].transacao_pix || { metodo: 'manual', dateApproved: new Date().toISOString(), confirmado_por: 'fotografo', fotosPagasTotal: nextPaidTotal }
             };
           }
           return {
@@ -2333,7 +2341,8 @@ export default function App() {
         if (clientId && updatedSelections[clientId]) {
           updatedSelections[clientId] = {
             ...updatedSelections[clientId],
-            pagamento_extras_confirmado: true
+            pagamento_extras_confirmado: true,
+            fotos_pagas_total: nextPaidTotal
           };
         }
         return {
@@ -2384,18 +2393,23 @@ export default function App() {
       details: paymentData?.paymentId ? `PIX ID: ${paymentData.paymentId}` : 'Mercado Pago PIX aprovado',
       meta: { amount: amountVal, paymentId: paymentData?.paymentId || null }
     });
+    const curSelObj = clientId && evtObj?.selecoes_clientes ? evtObj.selecoes_clientes[clientId] : null;
+    const curSelectedCount = (curSelObj?.fotos_selecionadas || []).length;
+    const prevPaidTotal = Number(curSelObj?.fotos_pagas_total || 0);
+    const nextPaidTotal = Math.max(prevPaidTotal, curSelectedCount);
     const pixPayload = {
       paymentId: paymentData?.paymentId || null,
       amount: paymentData?.amount || null,
       dateApproved: paymentData?.dateApproved || new Date().toISOString(),
-      metodo: 'pix'
+      metodo: 'pix',
+      fotosPagasTotal: nextPaidTotal
     };
     setEventos((prev) =>
       prev.map((e) => {
         if (e.id === eventId) {
           const sc = { ...(e.selecoes_clientes || {}) };
           if (clientId) {
-            sc[clientId] = { ...(sc[clientId] || {}), pagamento_extras_confirmado: true, transacao_pix: pixPayload };
+            sc[clientId] = { ...(sc[clientId] || {}), pagamento_extras_confirmado: true, fotos_pagas_total: nextPaidTotal, transacao_pix: pixPayload, pix_pendente: null };
           }
           return {
             ...e,
@@ -2412,7 +2426,7 @@ export default function App() {
         if (!prev) return null;
         const sc = { ...(prev.selecoes_clientes || {}) };
         if (clientId) {
-          sc[clientId] = { ...(sc[clientId] || {}), pagamento_extras_confirmado: true, transacao_pix: pixPayload };
+          sc[clientId] = { ...(sc[clientId] || {}), pagamento_extras_confirmado: true, fotos_pagas_total: nextPaidTotal, transacao_pix: pixPayload, pix_pendente: null };
         }
         return {
           ...prev,
@@ -2425,10 +2439,11 @@ export default function App() {
     if (db && clientId) {
       updateDoc(doc(db, "eventos", eventId), {
         [`selecoes_clientes.${clientId}.pagamento_extras_confirmado`]: true,
+        [`selecoes_clientes.${clientId}.fotos_pagas_total`]: nextPaidTotal,
         [`selecoes_clientes.${clientId}.transacao_pix`]: pixPayload,
         [`selecoes_clientes.${clientId}.pix_pendente`]: null
       })
-        .then(() => console.log("[FIREBASE] Transação PIX salva com sucesso:", eventId))
+        .then(() => console.log("[FIREBASE] Transação PIX salva com sucesso:", eventId, "fotos_pagas_total:", nextPaidTotal))
         .catch((err) => console.error("[FIREBASE] Erro ao salvar dados do PIX:", err));
     }
   };
@@ -3054,19 +3069,29 @@ export default function App() {
       let matchedClientId = rest.replace(/_\d{10,14}$/, '');
       if (!matchedClientId || matchedClientId === 'cli') continue;
 
-      // Verifica se já está marcado como pago
+      // Verifica se este paymentId específico já foi contabilizado
       const existingSel = matchedEvt.selecoes_clientes?.[matchedClientId];
-      if (existingSel?.pagamento_extras_confirmado) continue;
+      if (existingSel?.transacao_pix?.paymentId && String(existingSel.transacao_pix.paymentId) === String(p.paymentId)) continue;
+      if (existingSel?.pagamento_extras_confirmado && !existingSel?.pix_pendente) {
+        const curSelLen = (existingSel?.fotos_selecionadas || []).length;
+        const paidTot = Number(existingSel?.fotos_pagas_total || 0);
+        if (paidTot >= curSelLen) continue;
+      }
+
+      const curSelLen = (existingSel?.fotos_selecionadas || []).length;
+      const nextPaidTot = Math.max(Number(existingSel?.fotos_pagas_total || 0), curSelLen);
 
       const pixPayload = {
         paymentId: p.paymentId || null,
         amount: p.amount || null,
         dateApproved: p.dateApproved || new Date().toISOString(),
-        metodo: 'pix'
+        metodo: 'pix',
+        fotosPagasTotal: nextPaidTot
       };
 
       const updateFields = {
         [`selecoes_clientes.${matchedClientId}.pagamento_extras_confirmado`]: true,
+        [`selecoes_clientes.${matchedClientId}.fotos_pagas_total`]: nextPaidTot,
         [`selecoes_clientes.${matchedClientId}.transacao_pix`]: pixPayload,
         [`selecoes_clientes.${matchedClientId}.pix_pendente`]: null
       };
@@ -3106,7 +3131,7 @@ export default function App() {
     if (!magicEvent?.id || !magicClient?.id || !db) return;
     const sel = magicEvent.selecoes_clientes?.[magicClient.id];
     const pendingId = sel?.pix_pendente?.paymentId;
-    if (!pendingId || sel?.pagamento_extras_confirmado) return;
+    if (!pendingId) return;
     const checkKey = `${magicEvent.id}_${magicClient.id}_${pendingId}`;
     if (checkedPendingPixKeyRef.current === checkKey) return;
     checkedPendingPixKeyRef.current = checkKey;
@@ -4457,6 +4482,11 @@ export default function App() {
                 (matchedEvent.selecoes_clientes && matchedEvent.selecoes_clientes[currentClient.id]?.pagamento_extras_confirmado) ||
                 (activeSelection && activeSelection.pagamento_extras_confirmado)
               )}
+              fotosPagasTotal={
+                matchedEvent.selecoes_clientes?.[currentClient.id]?.fotos_pagas_total ??
+                activeSelection?.fotos_pagas_total ??
+                null
+              }
               tituloEvent={matchedEvent.titulo}
               dataEvent={matchedEvent.data}
               onToggleSelection={(photoId, isSelected) => handleToggleSelection(matchedEvent.id, photoId, isSelected, currentClient.id)}

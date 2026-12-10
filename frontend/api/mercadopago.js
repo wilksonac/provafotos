@@ -56,7 +56,7 @@ export default async function handler(req, res) {
     process.env.VITE_MERCADO_PAGO_ACCESS_TOKEN ||
     ""
   ).trim();
-  const headerToken = adminCheck.ok ? String(req.headers["x-mp-token"] || "").trim() : "";
+  const headerToken = (adminCheck.ok || isAllowedOrigin(req)) ? String(req.headers["x-mp-token"] || "").trim() : "";
   const accessToken = envToken || headerToken;
 
   if (!accessToken) {

@@ -6931,7 +6931,7 @@ export default function AdminDashboard({
           ? allSelectedForScope
           : allSelectedForScope.filter((p) => ((p.cena || '').trim() || 'Sem Categoria') === effectiveCatFilter);
 
-        // Clientes que têm seleções nesta galeria (para as abas de filtro)
+        // Clientes que têm seleções nesta galeria (ordenados alfabeticamente A-Z para as abas de filtro)
         const clientsWithSelections = (modalEvent.clientes_permitidos || [])
           .concat(modalEvent.id_cliente ? [modalEvent.id_cliente] : [])
           .filter((cid, idx, arr) => arr.indexOf(cid) === idx)
@@ -6940,210 +6940,220 @@ export default function AdminDashboard({
             const selCount = getSelectedPhotosForEvent(modalEvent, cid).length;
             return { client: c, count: selCount };
           })
-          .filter(item => item.count > 0);
+          .filter(item => item.count > 0)
+          .sort((a, b) => String(a.client.nome || '').localeCompare(String(b.client.nome || ''), 'pt-BR', { sensitivity: 'base' }));
 
         const lrNames = selectedPhotos.map(f => (f.name || '').replace(/\.[^/.]+$/, "")).join(', ');
         const winNames = selectedPhotos.map(f => f.name || '').join(' OR ');
 
         return typeof document !== 'undefined' && createPortal(
           <div 
-            className="fixed inset-0 bg-stone-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-fade-in"
+            className="fixed inset-0 bg-stone-900/60 backdrop-blur-sm z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 animate-fade-in"
             onClick={() => setSelectedPhotosModal(null)}
           >
             <div 
-              className="bg-white border border-stone-200 rounded-xl shadow-2xl w-full max-w-5xl max-h-[90vh] overflow-hidden flex flex-col animate-scale-in"
+              className="bg-white border-t sm:border border-stone-200 rounded-t-2xl sm:rounded-xl shadow-2xl w-full max-w-5xl max-h-[94dvh] sm:max-h-[90vh] overflow-hidden flex flex-col animate-scale-in"
               onClick={(e) => e.stopPropagation()}
             >
-              {/* Header */}
-              <div className="px-6 py-4 border-b border-stone-150 flex items-center justify-between bg-stone-50">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-bold uppercase tracking-widest text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
-                      ⭐ Fotos Selecionadas
-                    </span>
-                    <h3 className="font-serif-editorial text-lg text-stone-900 font-medium">
-                      {modalEvent.titulo}
-                    </h3>
-                  </div>
-                  <p className="text-[10px] text-stone-400 uppercase tracking-widest font-bold mt-1">
-                    {filterClient ? `Cliente: ${filterClient.nome} (${filterClient.email})` : 'Todos os Clientes'} &bull; {selectedPhotos.length} fotos escolhidas
-                  </p>
-                </div>
-                
-                <div className="flex items-center gap-2">
-                  {selectedPhotos.length > 0 && (
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          navigator.clipboard.writeText(lrNames);
-                          showAdminToast('Lista Lightroom copiada para a área de transferência!', 'success');
-                        }}
-                        className="px-2.5 py-1 bg-white hover:bg-stone-100 border border-stone-250 text-stone-700 rounded text-[9px] font-bold uppercase tracking-wider transition-colors shadow-2xs"
-                        title="Copiar lista de nomes para Lightroom"
-                      >
-                        📋 Lightroom
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          navigator.clipboard.writeText(winNames);
-                          showAdminToast('Lista Windows copiada para a área de transferência!', 'success');
-                        }}
-                        className="px-2.5 py-1 bg-white hover:bg-stone-100 border border-stone-250 text-stone-700 rounded text-[9px] font-bold uppercase tracking-wider transition-colors shadow-2xs"
-                        title="Copiar lista de nomes para pesquisa no Windows"
-                      >
-                        📋 Windows
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const clientLabel = filterClientId
-                            ? (clientes.find((c) => c.id === filterClientId)?.nome || 'Cliente')
-                            : (clientsWithSelections.map((item) => item.client.nome).join(', ') || 'Todos os clientes');
-                          const rowsHtml = selectedPhotos.map((p, idx) => {
-                            const notes = (p.selectedByClients || [])
-                              .filter((c) => c.comment)
-                              .map((c) => `<strong>${c.nome}:</strong> ${c.comment}`)
-                              .join(' | ');
-                            return `
-                              <tr>
-                                <td style="padding:7px 10px;border-bottom:1px solid #e7e5e4;color:#78716c;font-family:monospace;">${String(idx + 1).padStart(3, '0')}</td>
-                                <td style="padding:7px 10px;border-bottom:1px solid #e7e5e4;font-family:monospace;font-weight:600;color:#1c1917;">${p.name}</td>
-                                <td style="padding:7px 10px;border-bottom:1px solid #e7e5e4;color:#57534e;">${p.cena || 'Geral'}</td>
-                                <td style="padding:7px 10px;border-bottom:1px solid #e7e5e4;color:#92400e;">${notes || '—'}</td>
-                              </tr>`;
-                          }).join('');
-
-                          const printWin = window.open('', '_blank', 'width=900,height=700');
-                          if (!printWin) {
-                            showAdminToast('Permita pop-ups para gerar o comprovante PDF.', 'error');
-                            return;
-                          }
-                          printWin.document.write(`
-                            <!DOCTYPE html>
-                            <html lang="pt-BR">
-                            <head>
-                              <meta charset="UTF-8" />
-                              <title>Comprovante de Seleção - ${modalEvent.titulo}</title>
-                              <style>
-                                body { font-family: Georgia, serif; color: #1c1917; margin: 32px; background: #fff; }
-                                .header { border-bottom: 2px solid #1c1917; padding-bottom: 16px; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: flex-end; }
-                                .brand { font-size: 20px; letter-spacing: 0.16em; text-transform: uppercase; margin: 0; }
-                                .sub { font-family: sans-serif; font-size: 10px; text-transform: uppercase; letter-spacing: 0.2em; color: #78716c; margin-top: 4px; }
-                                .meta { font-family: sans-serif; font-size: 12px; background: #fafaf9; border: 1px solid #e7e5e4; border-radius: 6px; padding: 14px 16px; margin-bottom: 20px; line-height: 1.7; }
-                                table { width: 100%; border-collapse: collapse; font-family: sans-serif; font-size: 11.5px; }
-                                th { text-align: left; padding: 8px 10px; background: #f5f5f4; border-bottom: 2px solid #d6d3d1; font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: #57534e; }
-                                @media print { body { margin: 16px; } }
-                              </style>
-                            </head>
-                            <body>
-                              <div class="header">
-                                <div>
-                                  <h1 class="brand">WILKSON FOTOGRAFIAS</h1>
-                                  <div class="sub">Comprovante de Seleção de Fotos</div>
-                                </div>
-                                <div style="font-family:sans-serif;font-size:11px;color:#78716c;">
-                                  Emitido em ${new Date().toLocaleDateString('pt-BR')} às ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
-                                </div>
-                              </div>
-                              <div class="meta">
-                                <div><strong>Galeria:</strong> ${modalEvent.titulo}</div>
-                                <div><strong>Cliente(s):</strong> ${clientLabel}</div>
-                                <div><strong>Total de fotos escolhidas:</strong> ${selectedPhotos.length} foto${selectedPhotos.length > 1 ? 's' : ''}</div>
-                              </div>
-                              <table>
-                                <thead>
-                                  <tr>
-                                    <th style="width:55px;">#</th>
-                                    <th>Arquivo</th>
-                                    <th style="width:130px;">Pasta / Cena</th>
-                                    <th>Observações / Notas do Cliente</th>
-                                  </tr>
-                                </thead>
-                                <tbody>${rowsHtml}</tbody>
-                              </table>
-                              <script>window.onload = function() { window.print(); };</script>
-                            </body>
-                            </html>
-                          `);
-                          printWin.document.close();
-                        }}
-                        className="px-2.5 py-1 bg-stone-900 hover:bg-stone-800 text-white rounded text-[9px] font-bold uppercase tracking-wider transition-colors shadow-2xs"
-                        title="Gerar comprovante imprimível / PDF com lista de fotos e comentários"
-                      >
-                        🖨️ Comprovante PDF
-                      </button>
+              {/* Header Responsivo */}
+              <div className="px-4 sm:px-6 py-3 sm:py-4 border-b border-stone-150 bg-stone-50 flex-shrink-0 space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-widest text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded flex-shrink-0">
+                        ⭐ Selecionadas
+                      </span>
+                      <h3 className="font-serif-editorial text-base sm:text-lg text-stone-900 font-medium truncate">
+                        {modalEvent.titulo}
+                      </h3>
                     </div>
-                  )}
+                    <p className="text-[10px] text-stone-500 uppercase tracking-wider font-bold mt-1 truncate">
+                      {filterClient ? `${filterClient.nome}` : 'Todos os Clientes'} &bull; {selectedPhotos.length} foto{selectedPhotos.length === 1 ? '' : 's'}
+                    </p>
+                  </div>
+
                   <button
+                    type="button"
                     onClick={() => setSelectedPhotosModal(null)}
-                    className="text-stone-400 hover:text-stone-700 text-xl font-bold px-2 py-1 leading-none ml-2"
+                    className="text-stone-400 hover:text-stone-700 text-2xl font-light w-8 h-8 rounded-full hover:bg-stone-200/60 flex items-center justify-center leading-none flex-shrink-0"
+                    title="Fechar"
                   >
                     &times;
                   </button>
                 </div>
+
+                {selectedPhotos.length > 0 && (
+                  <div className="grid grid-cols-3 sm:flex sm:items-center gap-1.5 sm:gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(lrNames);
+                        showAdminToast('Lista Lightroom copiada para a área de transferência!', 'success');
+                      }}
+                      className="px-2.5 py-1.5 sm:py-1 bg-white hover:bg-stone-100 border border-stone-250 text-stone-700 rounded-lg sm:rounded text-[9px] font-bold uppercase tracking-wider transition-colors shadow-2xs text-center whitespace-nowrap"
+                      title="Copiar lista de nomes para Lightroom"
+                    >
+                      📋 Lightroom
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(winNames);
+                        showAdminToast('Lista Windows copiada para a área de transferência!', 'success');
+                      }}
+                      className="px-2.5 py-1.5 sm:py-1 bg-white hover:bg-stone-100 border border-stone-250 text-stone-700 rounded-lg sm:rounded text-[9px] font-bold uppercase tracking-wider transition-colors shadow-2xs text-center whitespace-nowrap"
+                      title="Copiar lista de nomes para pesquisa no Windows"
+                    >
+                      📋 Windows
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const clientLabel = filterClientId
+                          ? (clientes.find((c) => c.id === filterClientId)?.nome || 'Cliente')
+                          : (clientsWithSelections.map((item) => item.client.nome).join(', ') || 'Todos os clientes');
+                        const rowsHtml = selectedPhotos.map((p, idx) => {
+                          const notes = (p.selectedByClients || [])
+                            .filter((c) => c.comment)
+                            .map((c) => `<strong>${c.nome}:</strong> ${c.comment}`)
+                            .join(' | ');
+                          return `
+                            <tr>
+                              <td style="padding:7px 10px;border-bottom:1px solid #e7e5e4;color:#78716c;font-family:monospace;">${String(idx + 1).padStart(3, '0')}</td>
+                              <td style="padding:7px 10px;border-bottom:1px solid #e7e5e4;font-family:monospace;font-weight:600;color:#1c1917;">${p.name}</td>
+                              <td style="padding:7px 10px;border-bottom:1px solid #e7e5e4;color:#57534e;">${p.cena || 'Geral'}</td>
+                              <td style="padding:7px 10px;border-bottom:1px solid #e7e5e4;color:#92400e;">${notes || '—'}</td>
+                            </tr>`;
+                        }).join('');
+
+                        const printWin = window.open('', '_blank', 'width=900,height=700');
+                        if (!printWin) {
+                          showAdminToast('Permita pop-ups para gerar o comprovante PDF.', 'error');
+                          return;
+                        }
+                        printWin.document.write(`
+                          <!DOCTYPE html>
+                          <html lang="pt-BR">
+                          <head>
+                            <meta charset="UTF-8" />
+                            <title>Comprovante de Seleção - ${modalEvent.titulo}</title>
+                            <style>
+                              body { font-family: Georgia, serif; color: #1c1917; margin: 32px; background: #fff; }
+                              .header { border-bottom: 2px solid #1c1917; padding-bottom: 16px; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: flex-end; }
+                              .brand { font-size: 20px; letter-spacing: 0.16em; text-transform: uppercase; margin: 0; }
+                              .sub { font-family: sans-serif; font-size: 10px; text-transform: uppercase; letter-spacing: 0.2em; color: #78716c; margin-top: 4px; }
+                              .meta { font-family: sans-serif; font-size: 12px; background: #fafaf9; border: 1px solid #e7e5e4; border-radius: 6px; padding: 14px 16px; margin-bottom: 20px; line-height: 1.7; }
+                              table { width: 100%; border-collapse: collapse; font-family: sans-serif; font-size: 11.5px; }
+                              th { text-align: left; padding: 8px 10px; background: #f5f5f4; border-bottom: 2px solid #d6d3d1; font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: #57534e; }
+                              @media print { body { margin: 16px; } }
+                            </style>
+                          </head>
+                          <body>
+                            <div class="header">
+                              <div>
+                                <h1 class="brand">WILKSON FOTOGRAFIAS</h1>
+                                <div class="sub">Comprovante de Seleção de Fotos</div>
+                              </div>
+                              <div style="font-family:sans-serif;font-size:11px;color:#78716c;">
+                                Emitido em ${new Date().toLocaleDateString('pt-BR')} às ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                              </div>
+                            </div>
+                            <div class="meta">
+                              <div><strong>Galeria:</strong> ${modalEvent.titulo}</div>
+                              <div><strong>Cliente(s):</strong> ${clientLabel}</div>
+                              <div><strong>Total de fotos escolhidas:</strong> ${selectedPhotos.length} foto${selectedPhotos.length > 1 ? 's' : ''}</div>
+                            </div>
+                            <table>
+                              <thead>
+                                <tr>
+                                  <th style="width:55px;">#</th>
+                                  <th>Arquivo</th>
+                                  <th style="width:130px;">Pasta / Cena</th>
+                                  <th>Observações / Notas do Cliente</th>
+                                </tr>
+                              </thead>
+                              <tbody>${rowsHtml}</tbody>
+                            </table>
+                            <script>window.onload = function() { window.print(); };</script>
+                          </body>
+                          </html>
+                        `);
+                        printWin.document.close();
+                      }}
+                      className="px-2.5 py-1.5 sm:py-1 bg-stone-900 hover:bg-stone-800 text-white rounded-lg sm:rounded text-[9px] font-bold uppercase tracking-wider transition-colors shadow-2xs text-center whitespace-nowrap"
+                      title="Gerar comprovante imprimível / PDF com lista de fotos e comentários"
+                    >
+                      🖨️ PDF
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Abas por Cliente (se houver mais de 1 cliente com fotos selecionadas) */}
               {clientsWithSelections.length > 1 && (
-                <div className="px-6 py-2.5 bg-stone-100/60 border-b border-stone-150 flex items-center gap-2 overflow-x-auto">
-                  <span className="text-[9px] font-bold uppercase tracking-wider text-stone-400 flex-shrink-0">
-                    Filtrar por Cliente:
-                  </span>
-                  <div className="relative flex-shrink-0">
-                    <span className="absolute left-2 top-1/2 -translate-y-1/2 text-stone-400 text-[10px]">🔍</span>
-                    <input
-                      type="text"
-                      placeholder="Buscar cliente..."
-                      value={modalClientSearch}
-                      onChange={(e) => setModalClientSearch(e.target.value)}
-                      className="pl-6 pr-5 py-0.5 text-[9.5px] border border-stone-250 rounded-md focus:outline-none focus:border-stone-900 bg-white"
-                    />
-                    {modalClientSearch && (
-                      <button
-                        type="button"
-                        onClick={() => setModalClientSearch('')}
-                        className="absolute right-1.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700 text-[9px] font-bold"
-                      >
-                        ✕
-                      </button>
-                    )}
+                <div className="px-4 sm:px-6 py-2.5 bg-stone-100/70 border-b border-stone-200/80 flex-shrink-0 space-y-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[9px] font-bold uppercase tracking-wider text-stone-500 whitespace-nowrap">
+                      👤 Cliente:
+                    </span>
+                    <div className="relative flex-1 sm:max-w-xs">
+                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-stone-400 text-[10px] pointer-events-none">🔍</span>
+                      <input
+                        type="text"
+                        placeholder="Buscar cliente..."
+                        value={modalClientSearch}
+                        onChange={(e) => setModalClientSearch(e.target.value)}
+                        className="w-full pl-7 pr-6 py-1 text-[11px] sm:text-[10px] border border-stone-250 rounded-lg focus:outline-none focus:border-stone-900 bg-white"
+                      />
+                      {modalClientSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setModalClientSearch('')}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700 text-[10px] font-bold"
+                        >
+                          ✕
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedPhotosModal({ eventId: modalEvent.id, clientId: null })}
-                    className={`px-2.5 py-1 rounded text-[9px] font-bold uppercase tracking-wider transition-all whitespace-nowrap ${
-                      filterClientId === null ? 'bg-stone-900 text-white shadow-2xs' : 'bg-white text-stone-600 hover:bg-stone-200 border border-stone-200'
-                    }`}
-                  >
-                    Todos os Clientes ({getSelectedPhotosForEvent(modalEvent, null).length})
-                  </button>
-                  {clientsWithSelections.filter(item => !modalClientSearch.trim() || (item.client.nome || "").toLowerCase().includes(modalClientSearch.trim().toLowerCase())).map(item => (
+                  <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto scrollbar-none pb-0.5">
                     <button
-                      key={item.client.id}
                       type="button"
-                      onClick={() => setSelectedPhotosModal({ eventId: modalEvent.id, clientId: item.client.id })}
-                      className={`px-2.5 py-1 rounded text-[9px] font-bold uppercase tracking-wider transition-all whitespace-nowrap ${
-                        filterClientId === item.client.id ? 'bg-stone-900 text-white shadow-2xs' : 'bg-white text-stone-600 hover:bg-stone-200 border border-stone-200'
+                      onClick={() => setSelectedPhotosModal({ eventId: modalEvent.id, clientId: null })}
+                      className={`px-2.5 py-1 rounded-full text-[9px] font-bold uppercase tracking-wider transition-all whitespace-nowrap flex-shrink-0 ${
+                        filterClientId === null ? 'bg-stone-900 text-white shadow-2xs' : 'bg-white text-stone-600 hover:bg-stone-200 border border-stone-200'
                       }`}
                     >
-                      {item.client.nome} ({item.count})
+                      Todos ({getSelectedPhotosForEvent(modalEvent, null).length})
                     </button>
-                  ))}
+                    {clientsWithSelections
+                      .filter(item => !modalClientSearch.trim() || (item.client.nome || "").toLowerCase().includes(modalClientSearch.trim().toLowerCase()))
+                      .map(item => (
+                        <button
+                          key={item.client.id}
+                          type="button"
+                          onClick={() => setSelectedPhotosModal({ eventId: modalEvent.id, clientId: item.client.id })}
+                          className={`px-2.5 py-1 rounded-full text-[9px] font-bold uppercase tracking-wider transition-all whitespace-nowrap flex-shrink-0 ${
+                            filterClientId === item.client.id ? 'bg-stone-900 text-white shadow-2xs' : 'bg-white text-stone-600 hover:bg-stone-200 border border-stone-200'
+                          }`}
+                        >
+                          {item.client.nome} ({item.count})
+                        </button>
+                      ))}
+                  </div>
                 </div>
               )}
 
               {/* Filtro por Pasta / Evento (ex.: Ensaio, Colação, Baile) */}
               {availableCategories.length > 0 && (availableCategories.length > 1 || availableCategories[0][0] !== 'Sem Categoria') && (
-                <div className="px-6 py-2 bg-indigo-50/50 border-b border-indigo-100 flex items-center gap-1.5 overflow-x-auto">
-                  <span className="text-[9px] font-bold uppercase tracking-wider text-indigo-800 whitespace-nowrap mr-1">
-                    📁 Evento / Pasta:
+                <div className="px-4 sm:px-6 py-2 bg-indigo-50/50 border-b border-indigo-100 flex items-center gap-1.5 flex-nowrap overflow-x-auto scrollbar-none flex-shrink-0">
+                  <span className="text-[9px] font-bold uppercase tracking-wider text-indigo-800 whitespace-nowrap mr-1 flex-shrink-0">
+                    📁 Pasta:
                   </span>
                   <button
                     type="button"
                     onClick={() => setSelectedPhotosCategoryFilter('all')}
-                    className={`px-2.5 py-1 rounded text-[9px] font-bold uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-full text-[9px] font-bold uppercase tracking-wider transition-all whitespace-nowrap flex-shrink-0 cursor-pointer ${
                       effectiveCatFilter === 'all'
                         ? 'bg-indigo-700 text-white shadow-2xs'
                         : 'bg-white text-indigo-800 hover:bg-indigo-100 border border-indigo-200'
@@ -7151,25 +7161,27 @@ export default function AdminDashboard({
                   >
                     Todos ({allSelectedForScope.length})
                   </button>
-                  {availableCategories.map(([catName, catCount]) => (
-                    <button
-                      key={catName}
-                      type="button"
-                      onClick={() => setSelectedPhotosCategoryFilter(catName)}
-                      className={`px-2.5 py-1 rounded text-[9px] font-bold uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer ${
-                        effectiveCatFilter === catName
-                          ? 'bg-indigo-700 text-white shadow-2xs'
-                          : 'bg-white text-indigo-800 hover:bg-indigo-100 border border-indigo-200'
-                      }`}
-                    >
-                      {catName} ({catCount})
-                    </button>
-                  ))}
+                  {[...availableCategories]
+                    .sort((a, b) => String(a[0]).localeCompare(String(b[0]), 'pt-BR', { sensitivity: 'base' }))
+                    .map(([catName, catCount]) => (
+                      <button
+                        key={catName}
+                        type="button"
+                        onClick={() => setSelectedPhotosCategoryFilter(catName)}
+                        className={`px-2.5 py-1 rounded-full text-[9px] font-bold uppercase tracking-wider transition-all whitespace-nowrap flex-shrink-0 cursor-pointer ${
+                          effectiveCatFilter === catName
+                            ? 'bg-indigo-700 text-white shadow-2xs'
+                            : 'bg-white text-indigo-800 hover:bg-indigo-100 border border-indigo-200'
+                        }`}
+                      >
+                        {catName} ({catCount})
+                      </button>
+                    ))}
                 </div>
               )}
 
               {/* Photos Grid */}
-              <div className="flex-grow p-6 overflow-y-auto min-h-[300px]">
+              <div className="flex-1 min-h-0 p-3 sm:p-6 overflow-y-auto overscroll-contain">
                 {selectedPhotos.length === 0 ? (
                   <div className="text-center py-16 text-stone-400 font-serif-editorial">
                     <p className="text-base">Nenhuma foto selecionada {filterClient ? `por ${filterClient.nome}` : 'nesta galeria'} ainda.</p>

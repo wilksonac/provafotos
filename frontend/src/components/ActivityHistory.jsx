@@ -154,33 +154,30 @@ export default function ActivityHistory({
     };
   }, [normalizedLogs]);
 
-  // Lista filtrada
-  const filteredLogs = useMemo(() => {
+  const sortedEventos = useMemo(() => {
+    return [...(eventos || [])].sort((a, b) =>
+      String(a?.titulo || '').localeCompare(String(b?.titulo || ''), 'pt-BR', { sensitivity: 'base' })
+    );
+  }, [eventos]);
+
+  const hasActiveFilters = Boolean(
+    searchQuery.trim() || typeFilter !== 'all' || eventFilter !== 'all' || periodFilter !== 'all'
+  );
+
+  const handleResetFilters = () => {
+    setSearchQuery('');
+    setTypeFilter('all');
+    setEventFilter('all');
+    setPeriodFilter('all');
+  };
+
+  // Base filtrada por galeria, período e busca (usada nos contadores dos botões de tipo)
+  const baseFilteredLogs = useMemo(() => {
     const now = new Date();
     const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
     const q = searchQuery.trim().toLowerCase();
 
     return normalizedLogs.filter((log) => {
-      if (typeFilter !== 'all') {
-        if (typeFilter === 'access' && log.type !== ACTIVITY_TYPES.GALLERY_ACCESS) return false;
-        if (typeFilter === 'finalized' && log.type !== ACTIVITY_TYPES.GALLERY_FINALIZED) return false;
-        if (
-          typeFilter === 'payment' &&
-          log.type !== ACTIVITY_TYPES.PAYMENT_PIX &&
-          log.type !== ACTIVITY_TYPES.PAYMENT_MANUAL
-        )
-          return false;
-        if (typeFilter === 'register' && log.type !== ACTIVITY_TYPES.CLIENT_REGISTER) return false;
-        if (typeFilter === 'selection' && log.type !== ACTIVITY_TYPES.SELECTION_STARTED) return false;
-        if (typeFilter === 'download' && log.type !== ACTIVITY_TYPES.GALLERY_DOWNLOAD) return false;
-        if (
-          typeFilter === 'admin' &&
-          log.type !== ACTIVITY_TYPES.GALLERY_REOPENED &&
-          log.type !== ACTIVITY_TYPES.GALLERY_CREATED
-        )
-          return false;
-      }
-
       if (eventFilter !== 'all' && log.eventId !== eventFilter) {
         return false;
       }
@@ -205,7 +202,50 @@ export default function ActivityHistory({
 
       return true;
     });
-  }, [normalizedLogs, typeFilter, eventFilter, periodFilter, searchQuery]);
+  }, [normalizedLogs, eventFilter, periodFilter, searchQuery]);
+
+  // Contadores por tipo (para exibir nos botões de filtro)
+  const typeCounts = useMemo(() => {
+    const counts = {
+      all: baseFilteredLogs.length,
+      register: 0,
+      access: 0,
+      selection: 0,
+      finalized: 0,
+      payment: 0,
+      download: 0,
+      admin: 0
+    };
+    baseFilteredLogs.forEach((log) => {
+      if (log.type === ACTIVITY_TYPES.CLIENT_REGISTER) counts.register++;
+      else if (log.type === ACTIVITY_TYPES.GALLERY_ACCESS) counts.access++;
+      else if (log.type === ACTIVITY_TYPES.SELECTION_STARTED) counts.selection++;
+      else if (log.type === ACTIVITY_TYPES.GALLERY_FINALIZED) counts.finalized++;
+      else if (log.type === ACTIVITY_TYPES.PAYMENT_PIX || log.type === ACTIVITY_TYPES.PAYMENT_MANUAL) counts.payment++;
+      else if (log.type === ACTIVITY_TYPES.GALLERY_DOWNLOAD) counts.download++;
+      else if (log.type === ACTIVITY_TYPES.GALLERY_REOPENED || log.type === ACTIVITY_TYPES.GALLERY_CREATED) counts.admin++;
+    });
+    return counts;
+  }, [baseFilteredLogs]);
+
+  // Lista filtrada final (incluindo tipo)
+  const filteredLogs = useMemo(() => {
+    if (typeFilter === 'all') return baseFilteredLogs;
+    return baseFilteredLogs.filter((log) => {
+      if (typeFilter === 'access') return log.type === ACTIVITY_TYPES.GALLERY_ACCESS;
+      if (typeFilter === 'finalized') return log.type === ACTIVITY_TYPES.GALLERY_FINALIZED;
+      if (typeFilter === 'payment') {
+        return log.type === ACTIVITY_TYPES.PAYMENT_PIX || log.type === ACTIVITY_TYPES.PAYMENT_MANUAL;
+      }
+      if (typeFilter === 'register') return log.type === ACTIVITY_TYPES.CLIENT_REGISTER;
+      if (typeFilter === 'selection') return log.type === ACTIVITY_TYPES.SELECTION_STARTED;
+      if (typeFilter === 'download') return log.type === ACTIVITY_TYPES.GALLERY_DOWNLOAD;
+      if (typeFilter === 'admin') {
+        return log.type === ACTIVITY_TYPES.GALLERY_REOPENED || log.type === ACTIVITY_TYPES.GALLERY_CREATED;
+      }
+      return true;
+    });
+  }, [baseFilteredLogs, typeFilter]);
 
   // Agrupamento por dia
   const groupedLogs = useMemo(() => {
@@ -368,83 +408,130 @@ export default function ActivityHistory({
       </div>
 
       {/* Barra de Filtros */}
-      <div className="bg-white border border-stone-200/80 rounded-xl p-4 shadow-xs space-y-3">
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+      <div className="bg-white border border-stone-200/80 rounded-xl p-3 sm:p-4 shadow-xs space-y-3">
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 sm:gap-3 items-end">
           {/* Busca */}
-          <div className="md:col-span-5 relative">
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Buscar por cliente, galeria ou ação..."
-              className="w-full pl-9 pr-3 py-2 text-xs bg-stone-50 border border-stone-200 rounded-lg focus:outline-none focus:border-stone-900"
-            />
-            <svg
-              className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-            </svg>
+          <div className="sm:col-span-5 min-w-0">
+            <label className="block text-[9.5px] font-bold uppercase tracking-widest text-stone-400 mb-1">
+              Buscar
+            </label>
+            <div className="relative">
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Cliente, e-mail, galeria..."
+                className="w-full h-10 sm:h-9 pl-9 pr-8 text-xs bg-stone-50 border border-stone-200 rounded-lg focus:outline-none focus:border-stone-900 focus:bg-white transition-colors"
+              />
+              <svg
+                className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+              </svg>
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700 text-xs font-bold p-1"
+                  title="Limpar busca"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
           </div>
 
-          {/* Filtro Galeria */}
-          <div className="md:col-span-4">
-            <select
-              value={eventFilter}
-              onChange={(e) => setEventFilter(e.target.value)}
-              className="w-full px-3 py-2 text-xs bg-stone-50 border border-stone-200 rounded-lg focus:outline-none focus:border-stone-900 text-stone-700"
-            >
-              <option value="all">Todas as Galerias</option>
-              {eventos.map((evt) => (
-                <option key={evt.id} value={evt.id}>
-                  {evt.titulo}
-                </option>
-              ))}
-            </select>
-          </div>
+          {/* Galeria + Período (lado a lado no celular, alinhados no desktop) */}
+          <div className="grid grid-cols-2 sm:contents gap-2">
+            {/* Filtro Galeria (Ordenado A-Z) */}
+            <div className="sm:col-span-4 min-w-0">
+              <label className="block text-[9.5px] font-bold uppercase tracking-widest text-stone-400 mb-1">
+                Galeria
+              </label>
+              <select
+                value={eventFilter}
+                onChange={(e) => setEventFilter(e.target.value)}
+                className="w-full h-10 sm:h-9 px-2.5 sm:px-3 text-xs bg-stone-50 border border-stone-200 rounded-lg focus:outline-none focus:border-stone-900 focus:bg-white text-stone-700 transition-colors truncate"
+              >
+                <option value="all">Todas ({sortedEventos.length})</option>
+                {sortedEventos.map((evt) => (
+                  <option key={evt.id} value={evt.id}>
+                    {evt.titulo}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-          {/* Filtro Período */}
-          <div className="md:col-span-3">
-            <select
-              value={periodFilter}
-              onChange={(e) => setPeriodFilter(e.target.value)}
-              className="w-full px-3 py-2 text-xs bg-stone-50 border border-stone-200 rounded-lg focus:outline-none focus:border-stone-900 text-stone-700"
-            >
-              <option value="all">Todo o período</option>
-              <option value="today">Somente Hoje</option>
-              <option value="7d">Últimos 7 dias</option>
-              <option value="30d">Últimos 30 dias</option>
-            </select>
+            {/* Filtro Período */}
+            <div className="sm:col-span-3 min-w-0">
+              <label className="block text-[9.5px] font-bold uppercase tracking-widest text-stone-400 mb-1">
+                Período
+              </label>
+              <select
+                value={periodFilter}
+                onChange={(e) => setPeriodFilter(e.target.value)}
+                className="w-full h-10 sm:h-9 px-2.5 sm:px-3 text-xs bg-stone-50 border border-stone-200 rounded-lg focus:outline-none focus:border-stone-900 focus:bg-white text-stone-700 transition-colors"
+              >
+                <option value="all">Todo período</option>
+                <option value="today">Hoje</option>
+                <option value="7d">7 dias</option>
+                <option value="30d">30 dias</option>
+              </select>
+            </div>
           </div>
         </div>
 
-        {/* Pills de Tipo */}
-        <div className="flex flex-wrap gap-1.5 pt-1">
-          {[
-            { id: 'all', label: 'Todos' },
-            { id: 'access', label: 'Acessos' },
-            { id: 'finalized', label: 'Finalizações' },
-            { id: 'selection', label: 'Início de Seleção' },
-            { id: 'payment', label: 'Pagamentos' },
-            { id: 'register', label: 'Autocadastros' },
-            { id: 'download', label: 'Downloads' },
-            { id: 'admin', label: 'Ações do Admin' }
-          ].map((pill) => (
+        {/* Pills de Tipo: carrossel horizontal limpo no celular, wrap no desktop */}
+        <div className="pt-2.5 border-t border-stone-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto scrollbar-none pb-1 sm:pb-0 sm:flex-wrap -mx-1 px-1">
+            {[
+              { id: 'all', label: 'Todos' },
+              { id: 'register', label: 'Cadastros' },
+              { id: 'access', label: 'Acessos' },
+              { id: 'selection', label: 'Iniciou Seleção' },
+              { id: 'finalized', label: 'Finalizações' },
+              { id: 'payment', label: 'Pagamentos' },
+              { id: 'download', label: 'Downloads' },
+              { id: 'admin', label: 'Admin' }
+            ].map((pill) => {
+              const count = typeCounts[pill.id] || 0;
+              const isActive = typeFilter === pill.id;
+              return (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => setTypeFilter(pill.id)}
+                  className={`px-3 py-1.5 sm:py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all inline-flex items-center gap-1.5 border whitespace-nowrap flex-shrink-0 ${
+                    isActive
+                      ? 'bg-stone-900 text-white border-stone-900 shadow-xs'
+                      : 'bg-stone-50 text-stone-600 border-stone-200 hover:bg-stone-100 hover:text-stone-900'
+                  }`}
+                >
+                  <span>{pill.label}</span>
+                  <span
+                    className={`px-1.5 py-0.2 rounded-full text-[9px] tabular-nums ${
+                      isActive ? 'bg-white/20 text-white' : 'bg-stone-200/80 text-stone-600'
+                    }`}
+                  >
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {hasActiveFilters && (
             <button
-              key={pill.id}
               type="button"
-              onClick={() => setTypeFilter(pill.id)}
-              className={`px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all ${
-                typeFilter === pill.id
-                  ? 'bg-stone-900 text-white shadow-xs'
-                  : 'bg-stone-100 text-stone-500 hover:bg-stone-200 hover:text-stone-800'
-              }`}
+              onClick={handleResetFilters}
+              className="self-start sm:self-auto px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider text-stone-500 hover:text-stone-900 bg-stone-100 sm:bg-transparent hover:bg-stone-200/70 transition-colors whitespace-nowrap flex-shrink-0"
             >
-              {pill.label}
+              ✕ Limpar filtros
             </button>
-          ))}
+          )}
         </div>
       </div>
 

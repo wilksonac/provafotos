@@ -477,6 +477,27 @@ export default function PhotoVirtualGrid({
   const [isAlbumPaymentModalOpen, setIsAlbumPaymentModalOpen] = useState(false);
   const [albumPaidLocally, setAlbumPaidLocally] = useState(false);
   const [activeScene, setActiveScene] = useState('Todas');
+  const [showAllScenesDrawer, setShowAllScenesDrawer] = useState(false);
+  const sceneScrollRef = useRef(null);
+  const [sceneScrollState, setSceneScrollState] = useState({ left: false, right: false });
+
+  const updateSceneScrollIndicators = useCallback(() => {
+    const el = sceneScrollRef.current;
+    if (!el) return;
+    const left = el.scrollLeft > 8;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 8;
+    setSceneScrollState((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
+  }, []);
+
+  const getSceneIcon = (scene) => {
+    if (scene === 'Todas') return '🖼️';
+    if (scene === 'Individuais') return '👤';
+    if (scene === 'Grupo') return '👥';
+    if (scene === 'Selecionadas') return '❤️';
+    if (scene === '★ Talvez') return '★';
+    if (String(scene).toLowerCase() === 'destaques') return '⭐';
+    return '📁';
+  };
 
   const availableScenes = useMemo(() => {
     const hasTurmaIndividual = photos.some((p) => p.isTurmaIndividual);
@@ -545,7 +566,13 @@ export default function PhotoVirtualGrid({
     if (!availableScenes.includes(activeScene)) {
       setActiveScene('Todas');
     }
-  }, [availableScenes, activeScene]);
+    const t = setTimeout(updateSceneScrollIndicators, 80);
+    window.addEventListener('resize', updateSceneScrollIndicators);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener('resize', updateSceneScrollIndicators);
+    };
+  }, [availableScenes, activeScene, updateSceneScrollIndicators]);
   
   // Estado para visualização de Lightbox, Comparação Lado a Lado e Comentários
   const [activeLightboxIndex, setActiveLightboxIndex] = useState(null);
@@ -1456,39 +1483,151 @@ export default function PhotoVirtualGrid({
             </span>
           </div>
         ) : (
-        <div className="w-full bg-white border-b border-stone-200/80 px-4 sm:px-8 py-2.5 sm:py-3.5 flex flex-col sm:flex-row justify-between items-center gap-2.5 sm:gap-4">
-          <div className="flex gap-2 sm:gap-4 overflow-x-auto scrollbar-none py-1 w-full sm:w-auto justify-start sm:justify-start flex-nowrap items-center">
-            {availableScenes.map((scene) => {
-              const count = sceneCounts[scene];
-              const isSelected = activeScene === scene;
-              return (
+        <div className="w-full bg-white border-b border-stone-200/80 px-3 sm:px-8 py-2 sm:py-3 flex flex-col sm:flex-row justify-between items-center gap-2 sm:gap-4 relative">
+          <div className="flex items-center gap-1.5 w-full sm:w-auto sm:flex-1 min-w-0">
+            {/* Botão rápido para ver TODAS as categorias em grade (resolve 100% o problema no celular) */}
+            {availableScenes.length > 3 && (
+              <button
+                type="button"
+                onClick={() => setShowAllScenesDrawer((prev) => !prev)}
+                className={`px-2.5 py-1.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider border whitespace-nowrap flex-shrink-0 flex items-center gap-1 transition-all ${
+                  showAllScenesDrawer
+                    ? 'bg-stone-900 text-white border-stone-900'
+                    : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300 shadow-2xs'
+                }`}
+                title="Ver todas as pastas e categorias desta galeria"
+              >
+                <span>📂</span>
+                <span>Pastas ({availableScenes.length})</span>
+                <span className="text-[9px]">{showAllScenesDrawer ? '▴' : '▾'}</span>
+              </button>
+            )}
+
+            {/* Faixa deslizável com setas visíveis e degradê quando há abas fora da tela */}
+            <div className="relative flex-1 min-w-0">
+              {sceneScrollState.left && (
                 <button
-                  key={scene}
                   type="button"
-                  onClick={() => {
-                    setActiveScene(scene);
-                    setActiveLightboxIndex(null); // Fecha o lightbox se mudar de aba para evitar índices inválidos
-                  }}
-                  className={`text-xs font-semibold uppercase tracking-wider pb-1 transition-all border-b-2 whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
-                    isSelected
-                      ? 'border-stone-900 text-stone-950 font-bold'
-                      : 'border-transparent text-stone-400 hover:text-stone-700'
-                  }`}
+                  onClick={() => sceneScrollRef.current?.scrollBy({ left: -180, behavior: 'smooth' })}
+                  className="absolute left-0 top-0 bottom-0 z-10 pr-3 pl-1 bg-gradient-to-r from-white via-white/95 to-transparent flex items-center text-stone-700 hover:text-stone-950 font-extrabold text-base"
+                  aria-label="Ver categorias anteriores"
                 >
-                  <span>{scene}</span>
-                  {count !== undefined && (
-                    <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-sans transition-colors ${
-                      isSelected
-                        ? 'bg-stone-900 text-white font-bold'
-                        : 'bg-stone-100 text-stone-500 font-medium'
-                    }`}>
-                      {count}
-                    </span>
-                  )}
+                  ‹
                 </button>
-              );
-            })}
+              )}
+
+              <div
+                ref={sceneScrollRef}
+                onScroll={updateSceneScrollIndicators}
+                className="flex gap-1.5 sm:gap-2 overflow-x-auto scrollbar-none py-0.5 w-full justify-start flex-nowrap items-center"
+              >
+                {availableScenes.map((scene) => {
+                  const count = sceneCounts[scene];
+                  const isSelected = activeScene === scene;
+                  const isPrimary = ['Todas', 'Individuais', 'Grupo', 'Selecionadas', '★ Talvez'].includes(scene);
+                  const icon = getSceneIcon(scene);
+                  const displayLabel = scene === '★ Talvez' ? 'Talvez' : scene;
+                  return (
+                    <button
+                      key={scene}
+                      type="button"
+                      onClick={() => {
+                        setActiveScene(scene);
+                        setShowAllScenesDrawer(false);
+                        setActiveLightboxIndex(null);
+                      }}
+                      className={`px-2.5 py-1.5 sm:py-1 rounded-full text-[10.5px] sm:text-[11px] font-bold uppercase tracking-wider transition-all border whitespace-nowrap flex-shrink-0 flex items-center gap-1.5 cursor-pointer ${
+                        isSelected
+                          ? 'bg-stone-900 text-white border-stone-900 shadow-xs'
+                          : isPrimary
+                          ? 'bg-stone-50 text-stone-700 border-stone-200 hover:bg-stone-100 hover:text-stone-950'
+                          : 'bg-indigo-50/70 text-indigo-900 border-indigo-200/80 hover:bg-indigo-100'
+                      }`}
+                    >
+                      <span className="text-[11px] leading-none">{icon}</span>
+                      <span>{displayLabel}</span>
+                      {count !== undefined && (
+                        <span className={`text-[9.5px] px-1.5 py-0.2 rounded-full font-sans tabular-nums ${
+                          isSelected
+                            ? 'bg-white/20 text-white font-bold'
+                            : isPrimary
+                            ? 'bg-stone-200/80 text-stone-600 font-semibold'
+                            : 'bg-indigo-200/70 text-indigo-950 font-semibold'
+                        }`}>
+                          {count}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {sceneScrollState.right && (
+                <button
+                  type="button"
+                  onClick={() => sceneScrollRef.current?.scrollBy({ left: 180, behavior: 'smooth' })}
+                  className="absolute right-0 top-0 bottom-0 z-10 pl-4 pr-1 bg-gradient-to-l from-white via-white/95 to-transparent flex items-center text-stone-800 hover:text-stone-950 font-extrabold text-base"
+                  aria-label="Ver mais categorias"
+                >
+                  <span className="w-6 h-6 rounded-full bg-stone-900 text-white text-xs flex items-center justify-center shadow-sm">
+                    ›
+                  </span>
+                </button>
+              )}
+            </div>
           </div>
+
+          {/* Gaveta com TODAS as categorias visíveis em grade (1 toque no celular) */}
+          {showAllScenesDrawer && (
+            <div className="w-full sm:absolute sm:top-full sm:left-8 sm:right-8 sm:w-auto sm:max-w-2xl z-40 bg-white border border-stone-200 rounded-xl shadow-xl p-3 animate-fade-in">
+              <div className="flex items-center justify-between mb-2 pb-1.5 border-b border-stone-100">
+                <span className="text-[10px] font-extrabold uppercase tracking-widest text-stone-500">
+                  📂 Todas as Pastas e Categorias ({availableScenes.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowAllScenesDrawer(false)}
+                  className="text-xs font-bold text-stone-400 hover:text-stone-800 px-1.5"
+                >
+                  ✕
+                </button>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-[45vh] overflow-y-auto">
+                {availableScenes.map((scene) => {
+                  const count = sceneCounts[scene];
+                  const isSelected = activeScene === scene;
+                  const icon = getSceneIcon(scene);
+                  const displayLabel = scene === '★ Talvez' ? 'Talvez' : scene;
+                  return (
+                    <button
+                      key={`drawer_${scene}`}
+                      type="button"
+                      onClick={() => {
+                        setActiveScene(scene);
+                        setShowAllScenesDrawer(false);
+                        setActiveLightboxIndex(null);
+                      }}
+                      className={`px-2.5 py-2 rounded-lg text-[10.5px] font-bold uppercase tracking-wider border flex items-center justify-between gap-1.5 transition-all text-left ${
+                        isSelected
+                          ? 'bg-stone-900 text-white border-stone-900'
+                          : 'bg-stone-50 hover:bg-stone-100 text-stone-700 border-stone-200'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        <span className="flex-shrink-0">{icon}</span>
+                        <span className="truncate">{displayLabel}</span>
+                      </span>
+                      <span className={`text-[9.5px] px-1.5 py-0.2 rounded-full flex-shrink-0 tabular-nums ${
+                        isSelected ? 'bg-white/20 text-white' : 'bg-stone-200 text-stone-700'
+                      }`}>
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <div className="flex items-center flex-wrap gap-1.5 sm:gap-2 w-full sm:w-auto justify-between sm:justify-end flex-shrink-0">
             {reconhecimentoFacialAtivo && onSearchFacesByImage && (!isTurmaMode || activeScene === 'Grupo' || faceMatchedIds !== null) && (

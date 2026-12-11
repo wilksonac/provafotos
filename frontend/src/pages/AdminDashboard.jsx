@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, lazy, Suspense } from 'react';
 import { createPortal } from 'react-dom';
 const PaymentReport = lazy(() => import('../components/PaymentReport'));
 const ActivityHistory = lazy(() => import('../components/ActivityHistory'));
+const HdArchiveSearch = lazy(() => import('../components/HdArchiveSearch'));
 const TurmaManagerModal = lazy(() => import('../components/TurmaManagerModal'));
 const FormaturaImportModal = lazy(() => import('../components/FormaturaImportModal'));
 
@@ -1252,13 +1253,23 @@ export default function AdminDashboard({
               </button>
               <button
                 onClick={() => setActiveSubTab('pagamento')}
-                className={`col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1.5 text-center min-h-[38px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-[9px] font-bold uppercase tracking-wider sm:tracking-widest transition-all rounded-lg sm:rounded border ${
+                className={`inline-flex items-center justify-center gap-1.5 text-center min-h-[38px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-[9px] font-bold uppercase tracking-wider sm:tracking-widest transition-all rounded-lg sm:rounded border ${
                   activeSubTab === 'pagamento'
                     ? 'bg-stone-900 text-white border-stone-900 shadow-sm'
                     : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200/70'
                 }`}
               >
                 <span>💳</span> Pagamentos & Relatórios
+              </button>
+              <button
+                onClick={() => setActiveSubTab('hds')}
+                className={`inline-flex items-center justify-center gap-1.5 text-center min-h-[38px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-[9px] font-bold uppercase tracking-wider sm:tracking-widest transition-all rounded-lg sm:rounded border ${
+                  activeSubTab === 'hds'
+                    ? 'bg-stone-900 text-white border-stone-900 shadow-sm'
+                    : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-200/70'
+                }`}
+              >
+                <span>🗄️</span> HDs & Arquivos
               </button>
             </>
           ) : (
@@ -5006,6 +5017,20 @@ export default function AdminDashboard({
             onDeleteLog={onDeleteActivityLog}
             onClearAllLogs={onClearAllActivityLogs}
           />
+        </Suspense>
+      )}
+
+      {/* Sub-tab: HDs & Busca de Arquivos na Nuvem */}
+      {activeSubTab === 'hds' && (
+        <Suspense
+          fallback={
+            <div className="py-16 flex flex-col items-center justify-center text-stone-500 gap-2.5">
+              <div className="w-6 h-6 border-2 border-stone-300 border-t-stone-800 rounded-full animate-spin" />
+              <span className="text-[10px] uppercase tracking-widest font-semibold">Carregando buscador de HDs...</span>
+            </div>
+          }
+        >
+          <HdArchiveSearch onNotify={showAdminToast} />
         </Suspense>
       )}
 

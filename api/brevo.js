@@ -8,6 +8,7 @@ const { verifyFirebaseAdmin, isAllowedOrigin, escapeHtml } = require("./_verifyA
 
 const BREVO_SENDER_EMAIL = process.env.BREVO_SENDER_EMAIL || "wilksonfotografias@gmail.com";
 const BREVO_SENDER_NAME = process.env.BREVO_SENDER_NAME || "WILKSON FOTOGRAFIAS";
+const SUPER_ADMIN_EMAIL = process.env.SUPER_ADMIN_EMAIL || "wilkson@gmail.com";
 const SITE_URL = "https://wilksonfotografias.com.br";
 
 function isValidEmail(email) {
@@ -86,6 +87,76 @@ function buildSelectionFinalizedTemplates({ clientName, clientEmail, galleryTitl
   return { adminSubject, adminHtmlContent, clientSubject, clientHtmlContent };
 }
 
+function buildFeatureSuggestionTemplate({
+  photographerName,
+  studioName,
+  photographerEmail,
+  planName,
+  title,
+  description,
+  links = [],
+  images = [],
+  brandName = "Wilkson Fotografias"
+}) {
+  const safeBrand = escapeHtml(String(brandName || "Wilkson Fotografias").slice(0, 80));
+  const safePhotographer = escapeHtml(String(photographerName || "Fotógrafo").slice(0, 120));
+  const safeStudio = escapeHtml(String(studioName || "").slice(0, 120));
+  const safeEmail = escapeHtml(String(photographerEmail || "").slice(0, 160));
+  const safePlan = escapeHtml(String(planName || "").slice(0, 60));
+  const safeTitle = escapeHtml(String(title || "Nova sugestão").slice(0, 200));
+  const safeDescription = escapeHtml(String(description || "").slice(0, 5000)).replace(/\n/g, "<br />");
+  const year = new Date().getFullYear();
+
+  const safeLinks = (Array.isArray(links) ? links : [])
+    .filter((u) => typeof u === "string" && /^https?:\/\//i.test(u.trim()))
+    .slice(0, 10)
+    .map((u) => {
+      const clean = escapeHtml(u.trim().slice(0, 500));
+      return `<li style="margin: 4px 0;"><a href="${clean}" style="color: #1c1917; text-decoration: underline;">${clean}</a></li>`;
+    })
+    .join("");
+
+  const safeImages = (Array.isArray(images) ? images : [])
+    .filter((img) => img && typeof img.url === "string" && /^https?:\/\//i.test(img.url.trim()))
+    .slice(0, 6)
+    .map((img) => {
+      const cleanUrl = escapeHtml(img.url.trim().slice(0, 600));
+      const cleanName = escapeHtml(String(img.name || "Imagem").slice(0, 100));
+      return `<a href="${cleanUrl}" style="display:inline-block;margin:4px;text-decoration:none;"><img src="${cleanUrl}" alt="${cleanName}" style="width:120px;height:90px;object-fit:cover;border-radius:6px;border:1px solid #e7e5e4;" /></a>`;
+    })
+    .join("");
+
+  const subject = `[SUGESTÃO ${String(brandName || "Wilkson Fotografias").slice(0, 30)}] ${String(title || "Nova ideia").slice(0, 110)}`;
+  const htmlContent = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 640px; margin: 0 auto; padding: 32px 24px; border: 1px solid #e7e5e4; border-radius: 10px; color: #1c1917; background-color: #fafaf9;">
+      <div style="margin-bottom: 20px;">
+        <span style="display: inline-block; padding: 4px 10px; border-radius: 999px; background-color: #fef3c7; color: #92400e; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;">Nova Sugestão de Melhoria</span>
+        <h1 style="margin: 10px 0 4px 0; font-size: 20px; color: #1c1917;">${safeTitle}</h1>
+        <p style="margin: 0; font-size: 13px; color: #78716c;">Enviada por <strong>${safePhotographer}</strong>${safeStudio ? ` (${safeStudio})` : ""}${safeEmail ? ` &bull; ${safeEmail}` : ""}${safePlan ? ` &bull; Plano ${safePlan}` : ""}</p>
+      </div>
+      <div style="background-color: #ffffff; border: 1px solid #e7e5e4; padding: 20px; border-radius: 8px; margin-bottom: 18px;">
+        <h4 style="margin: 0 0 10px 0; font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: #78716c;">Detalhes da ideia</h4>
+        <div style="font-size: 14px; line-height: 1.65; color: #292524;">${safeDescription}</div>
+      </div>
+      ${safeLinks ? `
+      <div style="background-color: #ffffff; border: 1px solid #e7e5e4; padding: 16px 20px; border-radius: 8px; margin-bottom: 18px;">
+        <h4 style="margin: 0 0 8px 0; font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: #78716c;">Links de referência</h4>
+        <ul style="margin: 0; padding-left: 18px; font-size: 13px;">${safeLinks}</ul>
+      </div>` : ""}
+      ${safeImages ? `
+      <div style="background-color: #ffffff; border: 1px solid #e7e5e4; padding: 16px 20px; border-radius: 8px; margin-bottom: 18px;">
+        <h4 style="margin: 0 0 8px 0; font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: #78716c;">Prints anexados</h4>
+        <div>${safeImages}</div>
+      </div>` : ""}
+      <p style="font-size: 13px; color: #57534e; margin: 16px 0 0 0;">Acesse o painel <strong>Admin &rarr; Sugestões</strong> para gerenciar o status e responder.</p>
+      <hr style="border: 0; border-top: 1px solid #e7e5e4; margin: 24px 0 14px 0;" />
+      <p style="font-size: 10px; color: #a8a29e; text-align: center; margin: 0;">${safeBrand} &copy; ${year}</p>
+    </div>
+  `;
+
+  return { subject, htmlContent };
+}
+
 module.exports = async function handler(req, res) {
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
@@ -145,10 +216,43 @@ module.exports = async function handler(req, res) {
       });
     }
 
-    // Qualquer envio livre (ex.: credenciais de acesso) exige Admin autenticado via Firebase
+    // Qualquer envio livre (ex.: credenciais de acesso) ou sugestão exige Admin autenticado via Firebase
     const authCheck = await verifyFirebaseAdmin(req);
     if (!authCheck.ok) {
       return res.status(authCheck.status).json({ error: authCheck.error });
+    }
+
+    // Notificação estruturada de sugestão de melhoria enviada pelo painel para o Admin
+    if (body.template === "feature_suggestion") {
+      if (!isAllowedOrigin(req)) {
+        return res.status(403).json({ error: "Origem não autorizada." });
+      }
+      if (!body.title || !body.description) {
+        return res.status(400).json({ error: "Título e descrição da sugestão são obrigatórios." });
+      }
+      const { subject, htmlContent } = buildFeatureSuggestionTemplate({
+        photographerName: body.photographerName,
+        studioName: body.studioName,
+        photographerEmail: body.photographerEmail || authCheck.email || "",
+        planName: body.planName,
+        title: body.title,
+        description: body.description,
+        links: body.links,
+        images: body.images,
+        brandName: body.brandName
+      });
+
+      const result = await sendViaBrevo(apiKey, {
+        sender: { name: BREVO_SENDER_NAME, email: BREVO_SENDER_EMAIL },
+        to: [{ email: SUPER_ADMIN_EMAIL, name: "Admin" }],
+        subject: subject.slice(0, 200),
+        htmlContent
+      });
+
+      return res.status(result.ok ? 200 : 502).json({
+        success: result.ok,
+        messageId: result.data?.messageId || null
+      });
     }
 
     const { to, subject, htmlContent } = body;

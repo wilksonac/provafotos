@@ -8,6 +8,7 @@ const ActivityHistory = lazy(() => import('../components/ActivityHistory'));
 const HdArchiveSearch = lazy(() => import('../components/HdArchiveSearch'));
 const TurmaManagerModal = lazy(() => import('../components/TurmaManagerModal'));
 const FormaturaImportModal = lazy(() => import('../components/FormaturaImportModal'));
+const SuperAdminSuggestionsTab = lazy(() => import('../components/SuperAdminSuggestionsTab'));
 
 const WA_MODE_STORAGE_KEY = 'provafotos_wa_mode_v1';
 const WA_NAMED_TAB = 'provafotos_whatsapp_web';
@@ -178,10 +179,21 @@ export default function AdminDashboard({
   onDeleteActivityLog,
   onClearAllActivityLogs,
   onReopenAlbum,
-  onUpdateClientAlbumLimit
+  onUpdateClientAlbumLimit,
+  suggestions = [],
+  onOpenSuggestionModal = null,
+  onOpenGuideModal = null,
+  externalSubTabRequest = null
 }) {
   const [activeModule, setActiveModule] = useState('prova'); // 'prova' | 'site'
-  const [activeSubTab, setActiveSubTab] = useState('overview'); // 'overview' | 'clients' | 'new-client' | 'new-gallery' | 'history' | 'portfolio' | 'real-weddings' | 'blog'
+  const [activeSubTab, setActiveSubTab] = useState('overview'); // 'overview' | 'clients' | 'new-client' | 'new-gallery' | 'history' | 'suggestions' | 'portfolio' | 'real-weddings' | 'blog'
+
+  useEffect(() => {
+    if (externalSubTabRequest?.tab) {
+      setActiveModule('prova');
+      setActiveSubTab(externalSubTabRequest.tab);
+    }
+  }, [externalSubTabRequest]);
   const [isCategoriesOpen, setIsCategoriesOpen] = useState(false);
   const [showAutoRegisterInfo, setShowAutoRegisterInfo] = useState(false);
   const [expandedShareLinks, setExpandedShareLinks] = useState(() => new Set());
@@ -420,6 +432,17 @@ export default function AdminDashboard({
       setTempAutoTemplate(templateAutocadastro);
     }
   }, [templateAutocadastro]);
+
+  const [autoOpenAssociateEvent, setAutoOpenAssociateEvent] = useState(null);
+
+  const openAssociateClientForEvent = (eventId) => {
+    setExpandedEventIds((prev) => {
+      const next = new Set(prev);
+      next.add(eventId);
+      return next;
+    });
+    setAutoOpenAssociateEvent({ id: eventId, ts: Date.now() });
+  };
 
   const toggleExpandEvent = (eventId) => {
     setExpandedEventIds((prev) => {
@@ -1130,54 +1153,77 @@ export default function AdminDashboard({
   }, [isShareModalOpen, photosModalEventId, selectedPhotosModal, previewPhotoModal, showAddCategoryModal, showGalleryCategoryModal, reopenModalData, purgeStorageModalData, faceIndexModalData, followUpModalData]);
 
   return (
-    <div className="w-full max-w-5xl mx-auto p-3 sm:p-6 bg-white border border-stone-200 rounded-xl shadow-sm text-stone-900 font-sans max-w-full">
+    <div className="w-full max-w-5xl mx-auto my-3 sm:my-5 p-3 sm:p-6 bg-white border border-stone-200 rounded-xl shadow-md shadow-stone-900/[0.04] text-stone-900 font-sans max-w-full">
       
       {/* Dashboard Sub Header com Seletor de Módulos */}
-      <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between border-b border-stone-150 pb-5 mb-6 gap-4">
+      <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between border-b border-stone-200 pb-5 mb-6 gap-4">
         <div>
-          <h2 className="font-serif-editorial text-2xl font-light tracking-wide text-stone-900">
+          <h2 className="font-serif-editorial text-2xl font-medium tracking-wide text-stone-900">
             {activeModule === 'prova' ? '📷 Módulo Prova de Fotos' : '✍️ Conteúdo do Site & Blog'}
           </h2>
-          <p className="text-xs text-stone-400 mt-1 uppercase tracking-wider font-semibold">
+          <p className="text-xs text-stone-500 mt-1 uppercase tracking-wider font-semibold">
             {activeModule === 'prova' 
               ? 'Gerencie seus clientes, crie novas galerias de fotos e acompanhe as seleções'
               : 'Gerencie o portfólio, publique casamentos reais e escreva artigos de dicas'}
           </p>
         </div>
 
-        {/* Seletor de Módulos (Tabs) */}
-        <div className="flex bg-stone-100 p-0.5 rounded border border-stone-200/50 flex-wrap sm:flex-nowrap gap-0.5">
-          <button
-            onClick={() => {
-              setActiveModule('prova');
-              setActiveSubTab('overview');
-            }}
-            className={`px-3 py-1.5 rounded text-[9px] font-bold uppercase tracking-widest transition-all ${
-              activeModule === 'prova'
-                ? 'bg-stone-900 text-white shadow-xs'
-                : 'text-stone-400 hover:text-stone-700'
-            }`}
-          >
-            Prova de Fotos
-          </button>
-          <button
-            onClick={() => {
-              setActiveModule('site');
-              setActiveSubTab('portfolio');
-            }}
-            className={`px-3 py-1.5 rounded text-[9px] font-bold uppercase tracking-widest transition-all ${
-              activeModule === 'site'
-                ? 'bg-stone-900 text-white shadow-xs'
-                : 'text-stone-400 hover:text-stone-700'
-            }`}
-          >
-            Conteúdo do Site
-          </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenGuideModal && (
+            <button
+              type="button"
+              onClick={onOpenGuideModal}
+              className="px-3 py-1.5 rounded-lg border border-stone-300 bg-stone-50 hover:bg-stone-100 text-stone-800 text-[10px] font-bold uppercase tracking-widest transition-all shadow-2xs inline-flex items-center gap-1.5"
+            >
+              <span>📖</span>
+              <span>Guia de Uso</span>
+            </button>
+          )}
+          {onOpenSuggestionModal && (
+            <button
+              type="button"
+              onClick={onOpenSuggestionModal}
+              className="px-3 py-1.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 text-[10px] font-bold uppercase tracking-widest transition-all shadow-2xs inline-flex items-center gap-1.5"
+            >
+              <span>💡</span>
+              <span>Sugerir Melhoria</span>
+            </button>
+          )}
+
+          {/* Seletor de Módulos (Tabs) */}
+          <div className="flex bg-stone-100 p-0.5 rounded border border-stone-200/80 flex-wrap sm:flex-nowrap gap-0.5">
+            <button
+              onClick={() => {
+                setActiveModule('prova');
+                setActiveSubTab('overview');
+              }}
+              className={`px-3 py-1.5 rounded text-[9px] font-bold uppercase tracking-widest transition-all ${
+                activeModule === 'prova'
+                  ? 'bg-stone-900 text-white shadow-xs'
+                  : 'text-stone-500 hover:text-stone-800'
+              }`}
+            >
+              Prova de Fotos
+            </button>
+            <button
+              onClick={() => {
+                setActiveModule('site');
+                setActiveSubTab('portfolio');
+              }}
+              className={`px-3 py-1.5 rounded text-[9px] font-bold uppercase tracking-widest transition-all ${
+                activeModule === 'site'
+                  ? 'bg-stone-900 text-white shadow-xs'
+                  : 'text-stone-500 hover:text-stone-800'
+              }`}
+            >
+              Conteúdo do Site
+            </button>
+          </div>
         </div>
       </div>
 
       {/* Sub-tab Switchers baseados no Módulo Ativo */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 border-b border-stone-150 pb-4 mb-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 border-b border-stone-200 pb-4 mb-6">
         <div className="grid grid-cols-2 gap-2 w-full sm:flex sm:flex-wrap sm:w-auto sm:gap-1.5">
           {activeModule === 'prova' ? (
             <>
@@ -1273,6 +1319,21 @@ export default function AdminDashboard({
                 }`}
               >
                 <span>🗄️</span> HDs & Arquivos
+              </button>
+              <button
+                onClick={() => setActiveSubTab('suggestions')}
+                className={`inline-flex items-center justify-center gap-1.5 text-center min-h-[38px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-[9px] font-bold uppercase tracking-wider sm:tracking-widest transition-all rounded-lg sm:rounded border ${
+                  activeSubTab === 'suggestions'
+                    ? 'bg-stone-900 text-white border-stone-900 shadow-sm'
+                    : 'bg-amber-50 hover:bg-amber-100 text-amber-950 border-amber-300/80'
+                }`}
+              >
+                <span>💡</span> Sugestões
+                {suggestions.filter((s) => (s.status || 'nova') === 'nova').length > 0 && (
+                  <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-amber-500 text-white text-[9px] font-bold leading-tight">
+                    {suggestions.filter((s) => (s.status || 'nova') === 'nova').length}
+                  </span>
+                )}
               </button>
             </>
           ) : (
@@ -1462,34 +1523,117 @@ export default function AdminDashboard({
                 </span>
               </div>
             </div>
-
-            {readyToPurgeCountTop > 0 && (
-              <div className="pt-2 border-t border-stone-100 flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => setStatusFilter(statusFilter === 'prontas_liberar' ? 'all' : 'prontas_liberar')}
-                  className={`w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-[9px] font-bold uppercase tracking-wider transition-all border cursor-pointer ${
-                    statusFilter === 'prontas_liberar'
-                      ? 'bg-orange-700 text-white border-orange-800 shadow-xs'
-                      : 'bg-orange-50 hover:bg-orange-100 text-orange-800 border-orange-250'
-                  }`}
-                  title="Ver galerias já concluídas ou expiradas que ainda possuem imagens ocupando espaço no Storage"
-                >
-                  <span>🧹 Prontas p/ Liberar ({readyToPurgeCountTop})</span>
-                </button>
-              </div>
-            )}
           </div>
 
           {eventos.length === 0 ? (
-            <div className="text-center py-16 border border-dashed border-stone-200 rounded-xl bg-stone-50/20 text-stone-400 font-serif-editorial">
-              <p className="text-lg">Nenhuma galeria cadastrada.</p>
-              <button
-                onClick={() => setActiveSubTab('new-gallery')}
-                className="mt-4 px-5 py-2 bg-stone-900 text-white font-sans text-xs font-bold uppercase tracking-widest rounded hover:bg-stone-800"
-              >
-                Criar Primeira Galeria
-              </button>
+            <div className="border border-stone-200 rounded-2xl bg-stone-50/70 p-6 sm:p-8 space-y-6">
+              <div className="text-center max-w-lg mx-auto">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-stone-200 text-[10px] font-bold uppercase tracking-widest text-stone-700">
+                  🚀 Primeiros Passos
+                </span>
+                <h3 className="font-serif-editorial text-2xl font-medium text-stone-900 mt-2">
+                  Vamos publicar sua primeira galeria?
+                </h3>
+                <p className="text-xs sm:text-sm text-stone-600 mt-1">
+                  Siga este roteiro rápido de 4 etapas para começar a entregar provas de fotos para seus clientes.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTempTemplate(templateMensagem || DEFAULT_SYSTEM_TEMPLATE);
+                    setTempAutoTemplate(templateAutocadastro || DEFAULT_AUTOREGISTER_TEMPLATE);
+                    setActiveSubTab('template');
+                  }}
+                  className="text-left p-4 rounded-xl bg-white border border-stone-200 hover:border-stone-400 shadow-2xs transition-all space-y-1.5"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="w-6 h-6 rounded-full bg-stone-900 text-white text-[10px] font-bold flex items-center justify-center">
+                      1
+                    </span>
+                    <span className="text-[10px] font-bold text-stone-500">Mensagens</span>
+                  </div>
+                  <div className="text-xs font-bold text-stone-900">Revise o texto padrão</div>
+                  <p className="text-[11px] text-stone-500 leading-relaxed">
+                    Configure a mensagem de envio e autocadastro no WhatsApp.
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveSubTab('new-client')}
+                  className="text-left p-4 rounded-xl bg-white border border-stone-200 hover:border-stone-400 shadow-2xs transition-all space-y-1.5"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className={`w-6 h-6 rounded-full text-[10px] font-bold flex items-center justify-center ${clientes.length > 0 ? 'bg-emerald-600 text-white' : 'bg-stone-900 text-white'}`}>
+                      {clientes.length > 0 ? '✓' : '2'}
+                    </span>
+                    <span className="text-[10px] font-bold text-stone-500">
+                      {clientes.length > 0 ? `${clientes.length} cadastrado${clientes.length === 1 ? '' : 's'}` : 'Opcional p/ eventos'}
+                    </span>
+                  </div>
+                  <div className="text-xs font-bold text-stone-900">Cadastre o cliente</div>
+                  <p className="text-[11px] text-stone-500 leading-relaxed">
+                    Informe nome, e-mail e WhatsApp (ou use Autocadastro).
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveSubTab('new-gallery')}
+                  className="text-left p-4 rounded-xl bg-white border border-stone-900/80 hover:border-stone-900 shadow-xs transition-all space-y-1.5"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="w-6 h-6 rounded-full bg-stone-900 text-white text-[10px] font-bold flex items-center justify-center">
+                      3
+                    </span>
+                    <span className="text-[10px] font-bold text-amber-800">Comece aqui</span>
+                  </div>
+                  <div className="text-xs font-bold text-stone-900">Crie sua 1ª galeria</div>
+                  <p className="text-[11px] text-stone-500 leading-relaxed">
+                    Defina título, prazo, limite de fotos e valor de extras.
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onOpenGuideModal?.()}
+                  className="text-left p-4 rounded-xl bg-white border border-stone-200 hover:border-stone-400 shadow-2xs transition-all space-y-1.5"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="w-6 h-6 rounded-full bg-stone-900 text-white text-[10px] font-bold flex items-center justify-center">
+                      4
+                    </span>
+                    <span className="text-[10px] font-bold text-stone-500">Upload & Envio</span>
+                  </div>
+                  <div className="text-xs font-bold text-stone-900">Suba as fotos e envie</div>
+                  <p className="text-[11px] text-stone-500 leading-relaxed">
+                    Clique em UPLOAD na galeria e envie o link pelo WhatsApp.
+                  </p>
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setActiveSubTab('new-gallery')}
+                  className="px-5 py-2.5 bg-stone-900 text-white font-sans text-xs font-bold uppercase tracking-widest rounded-xl hover:bg-stone-800 shadow-xs transition-colors"
+                >
+                  + Criar Primeira Galeria
+                </button>
+                {onOpenGuideModal && (
+                  <button
+                    type="button"
+                    onClick={onOpenGuideModal}
+                    className="px-4 py-2.5 bg-white border border-stone-300 text-stone-800 font-sans text-xs font-bold uppercase tracking-wider rounded-xl hover:bg-stone-100 transition-colors inline-flex items-center gap-1.5"
+                  >
+                    <span>📖</span>
+                    <span>Ver Guia Visual Completo</span>
+                  </button>
+                )}
+              </div>
             </div>
           ) : (() => {
             const getEventCreationTime = (evt) => {
@@ -1971,6 +2115,10 @@ export default function AdminDashboard({
                       };
                       const associatedClients = getClientsForEvent(evento);
                       const photosCount = (evento.fotos || []).length;
+                      const effectivePhotosCount = Math.max(
+                        photosCount,
+                        Number(evento.total_fotos || evento.fotos_count || 0)
+                      );
 
                       // Calcular total de fotos selecionadas em todos os clientes desta galeria
                       const allSelectedPhotos = getSelectedPhotosForEvent(evento);
@@ -1981,6 +2129,9 @@ export default function AdminDashboard({
                       const activeStoragePhotos = (evento.fotos || []).filter((p) => p && (p.storagePath || p.url_storage || p.url));
                       const activeStorageBytes = activeStoragePhotos.reduce((acc, p) => acc + (Number(p?.size) || 150 * 1024), 0);
                       const isStoragePurged = !!evento.storage_limpo && activeStoragePhotos.length === 0;
+                      const needsInitialSetup =
+                        !isStoragePurged &&
+                        (effectivePhotosCount === 0 || (associatedClients.length === 0 && !evento.modo_turma));
 
                       return (
                         <div
@@ -2095,15 +2246,33 @@ export default function AdminDashboard({
                                 <span>💬 Gerar / Enviar Link</span>
                               </button>
 
-                              {/* Upload Rápido */}
+                              {/* Upload Rápido — Destaque máximo quando a galeria ainda está sem fotos */}
                               <button
                                 type="button"
                                 onClick={() => onSelectEventUpload(evento.id)}
-                                className="col-span-2 md:col-span-1 inline-flex items-center justify-center text-center min-h-[36px] md:min-h-0 px-2.5 py-1.5 bg-stone-100 hover:bg-stone-200/80 text-stone-700 border border-stone-200/80 rounded-lg md:rounded text-[9.5px] font-bold uppercase tracking-wider transition-colors"
+                                className={`col-span-3 md:col-span-1 inline-flex items-center justify-center gap-1 text-center min-h-[36px] md:min-h-0 px-3 py-1.5 rounded-lg md:rounded text-[9.5px] font-bold uppercase tracking-wider transition-all border ${
+                                  effectivePhotosCount === 0 && !isStoragePurged
+                                    ? 'bg-blue-600 hover:bg-blue-700 text-white border-blue-600 shadow-sm ring-2 ring-blue-600/20'
+                                    : 'bg-stone-100 hover:bg-stone-200 text-stone-800 border-stone-300'
+                                }`}
                                 title="Enviar fotos para esta galeria"
                               >
-                                Upload
+                                <span>📤</span>
+                                <span>{effectivePhotosCount === 0 && !isStoragePurged ? 'Subir Fotos' : 'Upload'}</span>
                               </button>
+
+                              {/* Atalho direto para Vincular Cliente quando ainda não há cliente vinculado */}
+                              {associatedClients.length === 0 && !evento.modo_turma && (
+                                <button
+                                  type="button"
+                                  onClick={() => openAssociateClientForEvent(evento.id)}
+                                  className="col-span-3 md:col-span-1 inline-flex items-center justify-center gap-1 text-center min-h-[36px] md:min-h-0 px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-300 rounded-lg md:rounded text-[9.5px] font-bold uppercase tracking-wider transition-colors shadow-2xs"
+                                  title="Vincular um cliente cadastrado ou criar novo cliente nesta galeria"
+                                >
+                                  <span>👤</span>
+                                  <span>Vincular Cliente</span>
+                                </button>
+                              )}
 
                               {/* Ver Galeria */}
                               <button
@@ -2125,6 +2294,60 @@ export default function AdminDashboard({
                               </button>
                             </div>
                           </div>
+
+                          {/* Faixa de Próximos Passos quando a galeria ainda não tem fotos ou cliente vinculado */}
+                          {needsInitialSetup && (
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className="border-t border-stone-200 bg-stone-50/90 px-3.5 sm:px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                            >
+                              <div className="flex items-center gap-2 text-[11px] font-semibold text-stone-700">
+                                <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-stone-900 text-white text-[10px] font-bold shrink-0">
+                                  !
+                                </span>
+                                <span>
+                                  {effectivePhotosCount === 0 && associatedClients.length === 0
+                                    ? 'Próximos passos: suba as fotos e vincule o cliente para liberar esta galeria.'
+                                    : effectivePhotosCount === 0
+                                    ? 'Falta subir as fotos nesta galeria.'
+                                    : 'Falta vincular um cliente para acesso individual (ou use o link de autocadastro).'}
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                {effectivePhotosCount === 0 ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => onSelectEventUpload(evento.id)}
+                                    className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-bold uppercase tracking-wider shadow-xs inline-flex items-center gap-1.5 transition-colors"
+                                  >
+                                    <span>📤</span>
+                                    <span>1. Subir Fotos</span>
+                                  </button>
+                                ) : (
+                                  <span className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-bold">
+                                    ✓ {effectivePhotosCount} foto{effectivePhotosCount === 1 ? '' : 's'}
+                                  </span>
+                                )}
+
+                                {!evento.modo_turma && (
+                                  associatedClients.length === 0 ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => openAssociateClientForEvent(evento.id)}
+                                      className="px-3.5 py-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 text-white text-[10px] font-bold uppercase tracking-wider shadow-xs inline-flex items-center gap-1.5 transition-colors"
+                                    >
+                                      <span>👤</span>
+                                      <span>2. Vincular Cliente</span>
+                                    </button>
+                                  ) : (
+                                    <span className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-bold">
+                                      ✓ {associatedClients.length} cliente{associatedClients.length === 1 ? '' : 's'}
+                                    </span>
+                                  )
+                                )}
+                              </div>
+                            </div>
+                          )}
 
                           {/* Painel Expansível de Detalhes da Galeria */}
                           {isExpanded && (
@@ -3134,6 +3357,7 @@ export default function AdminDashboard({
                                       evento={evento}
                                       clientes={clientes}
                                       associatedClients={associatedClients}
+                                      forceOpenSignal={autoOpenAssociateEvent}
                                       onAssociate={(clientId, customLimit, customExtras) => {
                                         onAssociateClientToEvent(evento.id, clientId);
                                         if (customLimit !== '' && customLimit !== null && customLimit !== undefined) {
@@ -3409,37 +3633,6 @@ export default function AdminDashboard({
                                           </div>
                                         </div>
                                       )}
-
-                                      {/* Liberar Storage (Separado para evitar exclusão acidental) */}
-                                      {activeStoragePhotos.length > 0 ? (
-                                        <div className="col-span-2 pt-2 mt-1 border-t border-dashed border-stone-200 space-y-1">
-                                          <span className="text-[9px] font-bold uppercase tracking-widest text-stone-400 block">
-                                            Armazenamento (Firebase Storage)
-                                          </span>
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              setPurgeStorageModalData({
-                                                eventId: evento.id,
-                                                galleryTitle: evento.titulo,
-                                                activeFilesCount: activeStoragePhotos.length,
-                                                selectedCount: totalSelectedCount,
-                                                totalSizeMB: (activeStorageBytes / (1024 * 1024)).toFixed(1)
-                                              });
-                                            }}
-                                            className="w-full py-1.5 px-2.5 border border-orange-300 bg-orange-50 hover:bg-orange-100 text-orange-800 rounded text-[10px] font-bold uppercase tracking-wider transition-colors text-center flex items-center justify-center gap-1.5"
-                                            title="Apaga apenas os arquivos de imagem do Firebase Storage para liberar espaço, mantendo o histórico e os nomes das fotos selecionadas no banco"
-                                          >
-                                            <span>🧹 Liberar Storage ({activeStoragePhotos.length} img • ~{(activeStorageBytes / (1024 * 1024)).toFixed(1)} MB)</span>
-                                          </button>
-                                        </div>
-                                      ) : isStoragePurged ? (
-                                        <div className="col-span-2 pt-2 mt-1 border-t border-dashed border-stone-200">
-                                          <div className="w-full py-1.5 px-2.5 border border-teal-200 bg-teal-50/70 text-teal-800 rounded text-[9.5px] font-bold text-center">
-                                            ✓ Storage liberado (histórico e nomes mantidos)
-                                          </div>
-                                        </div>
-                                      ) : null}
 
                                       {/* Excluir Galeria */}
                                       <button
@@ -5028,6 +5221,24 @@ export default function AdminDashboard({
           }
         >
           <HdArchiveSearch onNotify={showAdminToast} />
+        </Suspense>
+      )}
+
+      {/* Sub-tab: Sugestões de Melhoria */}
+      {activeSubTab === 'suggestions' && (
+        <Suspense
+          fallback={
+            <div className="py-16 flex flex-col items-center justify-center text-stone-500 gap-2.5">
+              <div className="w-6 h-6 border-2 border-stone-300 border-t-stone-800 rounded-full animate-spin" />
+              <span className="text-[10px] uppercase tracking-widest font-semibold">Carregando sugestões...</span>
+            </div>
+          }
+        >
+          <SuperAdminSuggestionsTab
+            suggestions={suggestions}
+            showToast={showAdminToast}
+            onOpenSuggestionModal={onOpenSuggestionModal}
+          />
         </Suspense>
       )}
 
@@ -8448,13 +8659,19 @@ function ClientExtrasCheckbox({ eventId, clientId, initialValue, onUpdate }) {
   );
 }
 
-function InlineAssociateClient({ evento, clientes, associatedClients, onAssociate, onAddAndAssociate }) {
+function InlineAssociateClient({ evento, clientes, associatedClients, forceOpenSignal = null, onAssociate, onAddAndAssociate }) {
   const [showForm, setShowForm] = useState(false);
   const [mode, setMode] = useState('select'); // 'select' | 'new'
   const [selectedId, setSelectedId] = useState('');
   const [newClient, setNewClient] = useState({ nome: '', email: '', telefone: '', senha: '' });
   const [limiteFotos, setLimiteFotos] = useState('');
   const [permitirExtras, setPermitirExtras] = useState(true);
+
+  useEffect(() => {
+    if (forceOpenSignal?.id && forceOpenSignal.id === evento?.id) {
+      setShowForm(true);
+    }
+  }, [forceOpenSignal, evento?.id]);
 
   const unassociated = clientes.filter(c => !associatedClients.some(ac => ac.id === c.id));
 
@@ -8479,38 +8696,82 @@ function InlineAssociateClient({ evento, clientes, associatedClients, onAssociat
     }
   };
 
+  const hasNoClients = associatedClients.length === 0;
+
   if (!showForm) {
+    if (hasNoClients) {
+      return (
+        <div className="mt-2 p-4 rounded-xl border-2 border-dashed border-amber-300 bg-amber-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <span className="w-8 h-8 rounded-lg bg-amber-100 border border-amber-300 text-amber-900 flex items-center justify-center text-sm shrink-0">
+              👤
+            </span>
+            <div>
+              <div className="text-xs font-bold text-stone-900">
+                Nenhum cliente vinculado ainda
+              </div>
+              <p className="text-[11px] text-stone-600 mt-0.5 leading-snug">
+                Vincule um cliente já cadastrado ou cadastre um novo agora para liberar o acesso individual.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowForm(true)}
+            className="px-4 py-2 rounded-lg bg-stone-900 hover:bg-stone-800 text-white text-[10px] font-bold uppercase tracking-widest shadow-xs shrink-0 transition-colors"
+          >
+            + Vincular Cliente
+          </button>
+        </div>
+      );
+    }
+
     return (
       <button
+        type="button"
         onClick={() => setShowForm(true)}
-        className="w-full py-1.5 border border-dashed border-stone-300 hover:border-stone-500 rounded-lg text-[9px] font-bold uppercase tracking-widest text-stone-500 hover:text-stone-850 transition-colors mt-2"
+        className="w-full py-2.5 px-4 bg-amber-50/70 hover:bg-stone-900 text-stone-900 hover:text-white border-2 border-dashed border-amber-300 hover:border-stone-900 rounded-xl text-[10px] font-bold uppercase tracking-widest inline-flex items-center justify-center gap-2 transition-all shadow-2xs mt-2"
       >
-        + Vincular Cliente
+        <span className="text-sm leading-none">👤</span>
+        <span>+ Vincular Novo Cliente a esta Galeria</span>
       </button>
     );
   }
 
   return (
-    <div className="p-3 bg-stone-50 border border-stone-200 rounded-lg space-y-3 mt-2 animate-reveal">
-      <div className="flex justify-between items-center border-b border-stone-200/50 pb-1.5">
-        <span className="text-[9px] font-extrabold uppercase tracking-widest text-stone-400">Vincular Acesso</span>
-        <button type="button" onClick={() => setShowForm(false)} className="text-[9px] font-bold text-red-500 hover:text-red-700 uppercase">[ Cancelar ]</button>
+    <div className="p-4 bg-white border-2 border-stone-900/20 rounded-xl shadow-md space-y-3 mt-2 animate-reveal">
+      <div className="flex justify-between items-center border-b border-stone-200 pb-2">
+        <div className="flex items-center gap-2">
+          <span className="w-6 h-6 rounded-lg bg-stone-900 text-white text-xs flex items-center justify-center">
+            👤
+          </span>
+          <span className="text-[11px] font-extrabold uppercase tracking-wider text-stone-900">
+            Vincular Cliente à Galeria
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowForm(false)}
+          className="px-2 py-1 rounded-md text-[10px] font-bold text-red-600 hover:bg-red-50 uppercase transition-colors"
+        >
+          Cancelar
+        </button>
       </div>
 
-      <div className="flex bg-stone-100 p-0.5 rounded border border-stone-200/50 text-[8px] font-bold uppercase">
+      <div className="flex bg-stone-100 p-1 rounded-lg border border-stone-200 text-[10px] font-bold uppercase">
         <button
           type="button"
           onClick={() => setMode('select')}
-          className={`flex-1 py-1 rounded transition-all ${mode === 'select' ? 'bg-white text-stone-905 shadow-2xs' : 'text-stone-400'}`}
+          className={`flex-1 py-1.5 rounded-md transition-all ${mode === 'select' ? 'bg-stone-900 text-white shadow-xs' : 'text-stone-600 hover:text-stone-900'}`}
         >
-          Existente
+          Cliente Existente
         </button>
         <button
           type="button"
           onClick={() => setMode('new')}
-          className={`flex-1 py-1 rounded transition-all ${mode === 'new' ? 'bg-white text-stone-905 shadow-2xs' : 'text-stone-400'}`}
+          className={`flex-1 py-1.5 rounded-md transition-all ${mode === 'new' ? 'bg-stone-900 text-white shadow-xs' : 'text-stone-600 hover:text-stone-900'}`}
         >
-          Novo Cliente
+          + Cadastrar Novo
         </button>
       </div>
 
@@ -8525,27 +8786,27 @@ function InlineAssociateClient({ evento, clientes, associatedClients, onAssociat
           />
         </div>
       ) : (
-        <div className="space-y-2 text-[11px]">
+        <div className="space-y-2 text-xs">
           <input
             type="text"
             placeholder="Nome Completo"
             value={newClient.nome}
             onChange={(e) => setNewClient({ ...newClient, nome: e.target.value })}
-            className="w-full p-1.5 border border-stone-200 rounded focus:outline-none focus:border-stone-900 bg-white"
+            className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-none focus:border-stone-900 bg-white"
           />
           <input
             type="email"
             placeholder="E-mail"
             value={newClient.email}
             onChange={(e) => setNewClient({ ...newClient, email: e.target.value })}
-            className="w-full p-1.5 border border-stone-200 rounded focus:outline-none focus:border-stone-900 bg-white"
+            className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-none focus:border-stone-900 bg-white"
           />
           <input
             type="text"
-            placeholder="Telefone"
+            placeholder="Telefone / WhatsApp"
             value={newClient.telefone}
             onChange={(e) => setNewClient({ ...newClient, telefone: e.target.value })}
-            className="w-full p-1.5 border border-stone-200 rounded focus:outline-none focus:border-stone-900 bg-white"
+            className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-none focus:border-stone-900 bg-white"
           />
           {evento.acesso_restrito && (
             <input
@@ -8553,16 +8814,16 @@ function InlineAssociateClient({ evento, clientes, associatedClients, onAssociat
               placeholder="Senha de Acesso"
               value={newClient.senha}
               onChange={(e) => setNewClient({ ...newClient, senha: e.target.value })}
-              className="w-full p-1.5 border border-stone-200 rounded focus:outline-none focus:border-stone-900 bg-white"
+              className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-none focus:border-stone-900 bg-white"
             />
           )}
         </div>
       )}
 
       {!evento.selecao_livre && (
-        <div className="grid grid-cols-2 gap-3 text-[11px]">
+        <div className="grid grid-cols-2 gap-3 text-xs">
           <div className="space-y-1">
-            <label className="block text-[9px] font-bold uppercase tracking-widest text-stone-400">Limite de Fotos</label>
+            <label className="block text-[10px] font-bold uppercase tracking-wider text-stone-600">Limite de Fotos</label>
             <input
               type="number"
               min="0"
@@ -8570,7 +8831,7 @@ function InlineAssociateClient({ evento, clientes, associatedClients, onAssociat
               placeholder={`Geral (${evento.limite_fotos !== undefined && evento.limite_fotos !== null ? evento.limite_fotos : 'Sem limite'})`}
               value={limiteFotos}
               onChange={(e) => setLimiteFotos(e.target.value)}
-              className="w-full p-1.5 border border-stone-200 rounded focus:outline-none focus:border-stone-900 bg-white"
+              className="w-full px-2.5 py-1.5 border border-stone-300 rounded-lg focus:outline-none focus:border-stone-900 bg-white"
             />
           </div>
           <div className="flex flex-col justify-end pb-2">
@@ -8581,8 +8842,8 @@ function InlineAssociateClient({ evento, clientes, associatedClients, onAssociat
                 onChange={(e) => setPermitirExtras(e.target.checked)}
                 className="sr-only peer"
               />
-              <div className="w-8 h-4 bg-stone-200 border border-stone-300 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[3px] after:left-[3px] after:bg-stone-400 after:rounded-full after:h-2.5 after:w-2.5 after:transition-all peer-checked:bg-stone-900 peer-checked:after:bg-white font-sans"></div>
-              <span className="ml-1 text-[9px] font-extrabold text-stone-750 uppercase tracking-widest font-sans">Fotos Extras</span>
+              <div className="w-8 h-4 bg-stone-200 border border-stone-300 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[3px] after:left-[3px] after:bg-stone-500 after:rounded-full after:h-2.5 after:w-2.5 after:transition-all peer-checked:bg-stone-900 peer-checked:after:bg-white font-sans"></div>
+              <span className="ml-1.5 text-[10px] font-bold text-stone-800 uppercase tracking-wider font-sans">Fotos Extras</span>
             </label>
           </div>
         </div>
@@ -8591,9 +8852,9 @@ function InlineAssociateClient({ evento, clientes, associatedClients, onAssociat
       <button
         type="button"
         onClick={handleAssociateClick}
-        className="w-full py-1.5 bg-stone-900 hover:bg-stone-850 text-white rounded text-[9px] font-bold uppercase tracking-widest transition-all shadow-sm"
+        className="w-full py-2.5 bg-stone-900 hover:bg-stone-800 text-white rounded-lg text-[11px] font-bold uppercase tracking-widest transition-all shadow-sm"
       >
-        Vincular Acesso
+        ✓ Vincular Acesso à Galeria
       </button>
     </div>
   );

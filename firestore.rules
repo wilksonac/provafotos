@@ -1,0 +1,66 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Novidade: Permissão para as informações de Contato / Rodapé
+    match /configuracoes/{document} {
+      allow read: if true;
+      allow write: if request.auth != null;
+    }
+
+    match /eventos/{eventId}/fotos_lotes/{loteId} {
+      allow read: if true;
+      allow write: if request.auth != null;
+    }
+
+    // Regras de Casamentos Reais
+    match /real_weddings/{document} {
+      allow read: if true;
+      allow write: if request.auth != null;
+    }
+
+    // Regras do Blog / Dicas
+    match /blog_posts/{document} {
+      allow read: if true;
+      allow write: if request.auth != null;
+    }
+
+    // Regras do Portfólio Geral
+    match /portfolio/{document} {
+      allow read: if true;
+      allow write: if request.auth != null;
+    }
+
+    // Regras de Clientes
+    match /clientes/{clientId} {
+      allow read: if true;
+      allow create: if true;
+      allow update, delete: if request.auth != null;
+    }
+
+    // Regras de Eventos / Provas (Gravação pública para as seleções dos noivos)
+    match /eventos/{document} {
+      allow read, write: if true;
+    }
+
+    // Histórico / Log de Atividades (Clientes registram; somente Admin lê e apaga)
+    match /activity_logs/{document} {
+      allow create: if true;
+      allow read, delete: if request.auth != null;
+    }
+
+    // Sugestões de melhorias enviadas pelo painel administrativo
+    match /feature_suggestions/{suggestionId} {
+      allow read, update, delete: if request.auth != null;
+      allow create: if request.auth != null
+        && request.resource.data.photographer_id == request.auth.uid
+        && request.resource.data.status == 'nova'
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 200
+        && request.resource.data.description is string
+        && request.resource.data.description.size() > 0
+        && request.resource.data.description.size() <= 5000;
+    }
+  }
+}

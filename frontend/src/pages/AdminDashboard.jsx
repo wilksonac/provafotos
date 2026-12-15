@@ -8,7 +8,6 @@ const ActivityHistory = lazy(() => import('../components/ActivityHistory'));
 const HdArchiveSearch = lazy(() => import('../components/HdArchiveSearch'));
 const TurmaManagerModal = lazy(() => import('../components/TurmaManagerModal'));
 const FormaturaImportModal = lazy(() => import('../components/FormaturaImportModal'));
-const SuperAdminSuggestionsTab = lazy(() => import('../components/SuperAdminSuggestionsTab'));
 
 const WA_MODE_STORAGE_KEY = 'provafotos_wa_mode_v1';
 const WA_NAMED_TAB = 'provafotos_whatsapp_web';
@@ -179,21 +178,10 @@ export default function AdminDashboard({
   onDeleteActivityLog,
   onClearAllActivityLogs,
   onReopenAlbum,
-  onUpdateClientAlbumLimit,
-  suggestions = [],
-  onOpenSuggestionModal = null,
-  onOpenGuideModal = null,
-  externalSubTabRequest = null
+  onUpdateClientAlbumLimit
 }) {
   const [activeModule, setActiveModule] = useState('prova'); // 'prova' | 'site'
-  const [activeSubTab, setActiveSubTab] = useState('overview'); // 'overview' | 'clients' | 'new-client' | 'new-gallery' | 'history' | 'suggestions' | 'portfolio' | 'real-weddings' | 'blog'
-
-  useEffect(() => {
-    if (externalSubTabRequest?.tab) {
-      setActiveModule('prova');
-      setActiveSubTab(externalSubTabRequest.tab);
-    }
-  }, [externalSubTabRequest]);
+  const [activeSubTab, setActiveSubTab] = useState('overview'); // 'overview' | 'clients' | 'new-client' | 'new-gallery' | 'history' | 'portfolio' | 'real-weddings' | 'blog'
   const [isCategoriesOpen, setIsCategoriesOpen] = useState(false);
   const [showAutoRegisterInfo, setShowAutoRegisterInfo] = useState(false);
   const [expandedShareLinks, setExpandedShareLinks] = useState(() => new Set());
@@ -1168,57 +1156,34 @@ export default function AdminDashboard({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {onOpenGuideModal && (
-            <button
-              type="button"
-              onClick={onOpenGuideModal}
-              className="px-3 py-1.5 rounded-lg border border-stone-300 bg-stone-50 hover:bg-stone-100 text-stone-800 text-[10px] font-bold uppercase tracking-widest transition-all shadow-2xs inline-flex items-center gap-1.5"
-            >
-              <span>📖</span>
-              <span>Guia de Uso</span>
-            </button>
-          )}
-          {onOpenSuggestionModal && (
-            <button
-              type="button"
-              onClick={onOpenSuggestionModal}
-              className="px-3 py-1.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 text-[10px] font-bold uppercase tracking-widest transition-all shadow-2xs inline-flex items-center gap-1.5"
-            >
-              <span>💡</span>
-              <span>Sugerir Melhoria</span>
-            </button>
-          )}
-
-          {/* Seletor de Módulos (Tabs) */}
-          <div className="flex bg-stone-100 p-0.5 rounded border border-stone-200/80 flex-wrap sm:flex-nowrap gap-0.5">
-            <button
-              onClick={() => {
-                setActiveModule('prova');
-                setActiveSubTab('overview');
-              }}
-              className={`px-3 py-1.5 rounded text-[9px] font-bold uppercase tracking-widest transition-all ${
-                activeModule === 'prova'
-                  ? 'bg-stone-900 text-white shadow-xs'
-                  : 'text-stone-500 hover:text-stone-800'
-              }`}
-            >
-              Prova de Fotos
-            </button>
-            <button
-              onClick={() => {
-                setActiveModule('site');
-                setActiveSubTab('portfolio');
-              }}
-              className={`px-3 py-1.5 rounded text-[9px] font-bold uppercase tracking-widest transition-all ${
-                activeModule === 'site'
-                  ? 'bg-stone-900 text-white shadow-xs'
-                  : 'text-stone-500 hover:text-stone-800'
-              }`}
-            >
-              Conteúdo do Site
-            </button>
-          </div>
+        {/* Seletor de Módulos (Tabs) */}
+        <div className="flex bg-stone-100 p-0.5 rounded border border-stone-200/80 flex-wrap sm:flex-nowrap gap-0.5">
+          <button
+            onClick={() => {
+              setActiveModule('prova');
+              setActiveSubTab('overview');
+            }}
+            className={`px-3 py-1.5 rounded text-[9px] font-bold uppercase tracking-widest transition-all ${
+              activeModule === 'prova'
+                ? 'bg-stone-900 text-white shadow-xs'
+                : 'text-stone-500 hover:text-stone-800'
+            }`}
+          >
+            Prova de Fotos
+          </button>
+          <button
+            onClick={() => {
+              setActiveModule('site');
+              setActiveSubTab('portfolio');
+            }}
+            className={`px-3 py-1.5 rounded text-[9px] font-bold uppercase tracking-widest transition-all ${
+              activeModule === 'site'
+                ? 'bg-stone-900 text-white shadow-xs'
+                : 'text-stone-500 hover:text-stone-800'
+            }`}
+          >
+            Conteúdo do Site
+          </button>
         </div>
       </div>
 
@@ -1319,21 +1284,6 @@ export default function AdminDashboard({
                 }`}
               >
                 <span>🗄️</span> HDs & Arquivos
-              </button>
-              <button
-                onClick={() => setActiveSubTab('suggestions')}
-                className={`inline-flex items-center justify-center gap-1.5 text-center min-h-[38px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-[9px] font-bold uppercase tracking-wider sm:tracking-widest transition-all rounded-lg sm:rounded border ${
-                  activeSubTab === 'suggestions'
-                    ? 'bg-stone-900 text-white border-stone-900 shadow-sm'
-                    : 'bg-amber-50 hover:bg-amber-100 text-amber-950 border-amber-300/80'
-                }`}
-              >
-                <span>💡</span> Sugestões
-                {suggestions.filter((s) => (s.status || 'nova') === 'nova').length > 0 && (
-                  <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-amber-500 text-white text-[9px] font-bold leading-tight">
-                    {suggestions.filter((s) => (s.status || 'nova') === 'nova').length}
-                  </span>
-                )}
               </button>
             </>
           ) : (
@@ -1526,114 +1476,15 @@ export default function AdminDashboard({
           </div>
 
           {eventos.length === 0 ? (
-            <div className="border border-stone-200 rounded-2xl bg-stone-50/70 p-6 sm:p-8 space-y-6">
-              <div className="text-center max-w-lg mx-auto">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-stone-200 text-[10px] font-bold uppercase tracking-widest text-stone-700">
-                  🚀 Primeiros Passos
-                </span>
-                <h3 className="font-serif-editorial text-2xl font-medium text-stone-900 mt-2">
-                  Vamos publicar sua primeira galeria?
-                </h3>
-                <p className="text-xs sm:text-sm text-stone-600 mt-1">
-                  Siga este roteiro rápido de 4 etapas para começar a entregar provas de fotos para seus clientes.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTempTemplate(templateMensagem || DEFAULT_SYSTEM_TEMPLATE);
-                    setTempAutoTemplate(templateAutocadastro || DEFAULT_AUTOREGISTER_TEMPLATE);
-                    setActiveSubTab('template');
-                  }}
-                  className="text-left p-4 rounded-xl bg-white border border-stone-200 hover:border-stone-400 shadow-2xs transition-all space-y-1.5"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="w-6 h-6 rounded-full bg-stone-900 text-white text-[10px] font-bold flex items-center justify-center">
-                      1
-                    </span>
-                    <span className="text-[10px] font-bold text-stone-500">Mensagens</span>
-                  </div>
-                  <div className="text-xs font-bold text-stone-900">Revise o texto padrão</div>
-                  <p className="text-[11px] text-stone-500 leading-relaxed">
-                    Configure a mensagem de envio e autocadastro no WhatsApp.
-                  </p>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveSubTab('new-client')}
-                  className="text-left p-4 rounded-xl bg-white border border-stone-200 hover:border-stone-400 shadow-2xs transition-all space-y-1.5"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className={`w-6 h-6 rounded-full text-[10px] font-bold flex items-center justify-center ${clientes.length > 0 ? 'bg-emerald-600 text-white' : 'bg-stone-900 text-white'}`}>
-                      {clientes.length > 0 ? '✓' : '2'}
-                    </span>
-                    <span className="text-[10px] font-bold text-stone-500">
-                      {clientes.length > 0 ? `${clientes.length} cadastrado${clientes.length === 1 ? '' : 's'}` : 'Opcional p/ eventos'}
-                    </span>
-                  </div>
-                  <div className="text-xs font-bold text-stone-900">Cadastre o cliente</div>
-                  <p className="text-[11px] text-stone-500 leading-relaxed">
-                    Informe nome, e-mail e WhatsApp (ou use Autocadastro).
-                  </p>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveSubTab('new-gallery')}
-                  className="text-left p-4 rounded-xl bg-white border border-stone-900/80 hover:border-stone-900 shadow-xs transition-all space-y-1.5"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="w-6 h-6 rounded-full bg-stone-900 text-white text-[10px] font-bold flex items-center justify-center">
-                      3
-                    </span>
-                    <span className="text-[10px] font-bold text-amber-800">Comece aqui</span>
-                  </div>
-                  <div className="text-xs font-bold text-stone-900">Crie sua 1ª galeria</div>
-                  <p className="text-[11px] text-stone-500 leading-relaxed">
-                    Defina título, prazo, limite de fotos e valor de extras.
-                  </p>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => onOpenGuideModal?.()}
-                  className="text-left p-4 rounded-xl bg-white border border-stone-200 hover:border-stone-400 shadow-2xs transition-all space-y-1.5"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="w-6 h-6 rounded-full bg-stone-900 text-white text-[10px] font-bold flex items-center justify-center">
-                      4
-                    </span>
-                    <span className="text-[10px] font-bold text-stone-500">Upload & Envio</span>
-                  </div>
-                  <div className="text-xs font-bold text-stone-900">Suba as fotos e envie</div>
-                  <p className="text-[11px] text-stone-500 leading-relaxed">
-                    Clique em UPLOAD na galeria e envie o link pelo WhatsApp.
-                  </p>
-                </button>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setActiveSubTab('new-gallery')}
-                  className="px-5 py-2.5 bg-stone-900 text-white font-sans text-xs font-bold uppercase tracking-widest rounded-xl hover:bg-stone-800 shadow-xs transition-colors"
-                >
-                  + Criar Primeira Galeria
-                </button>
-                {onOpenGuideModal && (
-                  <button
-                    type="button"
-                    onClick={onOpenGuideModal}
-                    className="px-4 py-2.5 bg-white border border-stone-300 text-stone-800 font-sans text-xs font-bold uppercase tracking-wider rounded-xl hover:bg-stone-100 transition-colors inline-flex items-center gap-1.5"
-                  >
-                    <span>📖</span>
-                    <span>Ver Guia Visual Completo</span>
-                  </button>
-                )}
-              </div>
+            <div className="text-center py-16 border border-dashed border-stone-300 rounded-xl bg-stone-50/60 text-stone-500 font-serif-editorial">
+              <p className="text-lg">Nenhuma galeria cadastrada.</p>
+              <button
+                type="button"
+                onClick={() => setActiveSubTab('new-gallery')}
+                className="mt-4 px-5 py-2.5 bg-stone-900 text-white font-sans text-xs font-bold uppercase tracking-widest rounded-xl hover:bg-stone-800 shadow-xs transition-colors"
+              >
+                + Criar Primeira Galeria
+              </button>
             </div>
           ) : (() => {
             const getEventCreationTime = (evt) => {
@@ -2137,20 +1988,20 @@ export default function AdminDashboard({
                         <div
                           key={evento.id}
                           className={`border rounded-xl transition-all duration-200 overflow-hidden shadow-2xs ${
-                            isStripedRow ? 'bg-stone-200/75' : 'bg-white'
+                            isStripedRow ? 'bg-stone-50' : 'bg-white'
                           } ${
                             isExpanded
                               ? 'border-stone-400/80 shadow-xs ring-1 ring-stone-900/5'
                               : isStripedRow
-                                ? 'border-stone-300/80 hover:border-stone-400'
-                                : 'border-stone-200 hover:border-stone-350'
+                                ? 'border-stone-200/90 hover:border-stone-300'
+                                : 'border-stone-200 hover:border-stone-300'
                           }`}
                         >
                           {/* Linha Compacta do Cabeçalho da Galeria */}
                           <div
                             onClick={() => toggleExpandEvent(evento.id)}
                             className={`p-3.5 sm:p-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-3 cursor-pointer select-none transition-colors ${
-                              isStripedRow ? 'hover:bg-stone-200' : 'hover:bg-stone-50/80'
+                              isStripedRow ? 'hover:bg-stone-100/75' : 'hover:bg-stone-50/80'
                             }`}
                           >
                             {/* Lado Esquerdo: Ícone de expansão, Título, Tags e Metadados */}
@@ -2160,7 +2011,7 @@ export default function AdminDashboard({
                                   isExpanded
                                     ? 'bg-stone-900 text-white rotate-180 shadow-xs'
                                     : isStripedRow
-                                      ? 'bg-white/90 text-stone-500 border border-stone-200/70 hover:bg-white'
+                                      ? 'bg-white text-stone-500 border border-stone-200/80 hover:bg-stone-50'
                                       : 'bg-stone-100 text-stone-500 hover:bg-stone-200'
                                 }`}
                                 title={isExpanded ? 'Recolher detalhes' : 'Clique para ver detalhes'}
@@ -5221,24 +5072,6 @@ export default function AdminDashboard({
           }
         >
           <HdArchiveSearch onNotify={showAdminToast} />
-        </Suspense>
-      )}
-
-      {/* Sub-tab: Sugestões de Melhoria */}
-      {activeSubTab === 'suggestions' && (
-        <Suspense
-          fallback={
-            <div className="py-16 flex flex-col items-center justify-center text-stone-500 gap-2.5">
-              <div className="w-6 h-6 border-2 border-stone-300 border-t-stone-800 rounded-full animate-spin" />
-              <span className="text-[10px] uppercase tracking-widest font-semibold">Carregando sugestões...</span>
-            </div>
-          }
-        >
-          <SuperAdminSuggestionsTab
-            suggestions={suggestions}
-            showToast={showAdminToast}
-            onOpenSuggestionModal={onOpenSuggestionModal}
-          />
         </Suspense>
       )}
 

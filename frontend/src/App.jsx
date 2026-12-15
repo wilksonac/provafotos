@@ -2,8 +2,6 @@ import React, { useState, useEffect, useMemo, lazy, Suspense } from 'react';
 const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
 const UploadQueue = lazy(() => import('./components/UploadQueue'));
 const PhotoVirtualGrid = lazy(() => import('./components/PhotoVirtualGrid'));
-import FeatureSuggestionModal from './components/FeatureSuggestionModal';
-import PhotographerGuideModal from './components/PhotographerGuideModal';
 import { sendClientCredentialsEmail, sendSelectionFinalizedEmails } from './lib/brevo';
 import { notifyOfficialWhatsAppEvent } from './lib/whatsappApi';
 import { logActivity, deleteActivityLog, ACTIVITY_TYPES } from './lib/activityLog';
@@ -219,12 +217,7 @@ export default function App() {
   ]);
 
   // Estados de Autenticação do Administrador (Firebase Auth)
-  const [currentUser, setCurrentUser] = useState(null);
   const [isAdminAuthenticated, setIsAdminAuthenticated] = useState(false);
-  const [showSuggestionModal, setShowSuggestionModal] = useState(false);
-  const [showGuideModal, setShowGuideModal] = useState(false);
-  const [guideSubTabRequest, setGuideSubTabRequest] = useState(null);
-  const [suggestions, setSuggestions] = useState([]);
   const [adminEmail, setAdminEmail] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
   const [adminLoginError, setAdminLoginError] = useState('');
@@ -4286,32 +4279,10 @@ export default function App() {
   useEffect(() => {
     if (!auth) return;
     const unsubscribe = onAuthStateChanged(auth, (user) => {
-      setCurrentUser(user || null);
       setIsAdminAuthenticated(!!user);
     });
     return () => unsubscribe();
   }, []);
-
-  // Carrega sugestões de melhoria em tempo real quando autenticado como Admin
-  useEffect(() => {
-    if (!db || !isAdminAuthenticated) {
-      setSuggestions([]);
-      return;
-    }
-    const unsubSuggestions = onSnapshot(
-      collection(db, 'feature_suggestions'),
-      (snap) => {
-        const list = snap.docs
-          .map((d) => ({ id: d.id, ...d.data() }))
-          .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
-        setSuggestions(list);
-      },
-      (err) => {
-        console.warn('[ADMIN] Erro ao carregar sugestões:', err);
-      }
-    );
-    return () => unsubSuggestions();
-  }, [db, isAdminAuthenticated]);
 
   const handleAdminLoginSubmit = async (e) => {
     e.preventDefault();
@@ -5540,10 +5511,6 @@ export default function App() {
                 activityLogs={activityLogs}
                 onDeleteActivityLog={handleDeleteActivityLog}
                 onClearAllActivityLogs={handleClearAllActivityLogs}
-                suggestions={suggestions}
-                onOpenSuggestionModal={() => setShowSuggestionModal(true)}
-                onOpenGuideModal={() => setShowGuideModal(true)}
-                externalSubTabRequest={guideSubTabRequest}
               />
             </Suspense>
           )
@@ -5877,28 +5844,6 @@ export default function App() {
             &copy; {new Date().getFullYear()} Wilkson Fotografias. Todos os direitos reservados.
           </div>
         </footer>
-      )}
-
-      {showSuggestionModal && (
-        <FeatureSuggestionModal
-          currentUser={currentUser}
-          brandName="Wilkson Fotografias"
-          onClose={() => setShowSuggestionModal(false)}
-        />
-      )}
-
-      {showGuideModal && (
-        <PhotographerGuideModal
-          brandName="Wilkson Fotografias"
-          clientesCount={clientes.length}
-          eventosCount={eventos.length}
-          onNavigateTab={(tab) => {
-            setActiveTab('admin');
-            setGuideSubTabRequest({ tab, ts: Date.now() });
-          }}
-          onOpenSuggestionModal={() => setShowSuggestionModal(true)}
-          onClose={() => setShowGuideModal(false)}
-        />
       )}
     </div>
   );

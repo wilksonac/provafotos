@@ -75,6 +75,7 @@ export default function AlbumProof3DViewer({ slug, studioWhatsApp }) {
   const [saveBadge, setSaveBadge] = useState('');
   const [submittedBanner, setSubmittedBanner] = useState('');
   const [openDrawer, setOpenDrawer] = useState(null); // null | 'page' | 'general'
+  const [approveModal, setApproveModal] = useState(null); // null | { stage: 'confirm' | 'done', saving: boolean, reviewSnapshot: object, generalSnapshot: string }
 
   const flipTimerRef = useRef(null);
   const rafRef = useRef(null);
@@ -370,8 +371,20 @@ export default function AlbumProof3DViewer({ slug, studioWhatsApp }) {
     window.open(`${waBase}?text=${encodeURIComponent(lines.join('\n'))}`, '_blank');
   };
 
-  // Approve entire album in 1 click!
-  const handleApproveEntireAlbum = async () => {
+  // Open validation modal before approving entire album
+  const handleRequestApproveEntireAlbum = () => {
+    setOpenDrawer(null);
+    setApproveModal({
+      stage: 'confirm',
+      saving: false,
+      reviewSnapshot: reviewMap,
+      generalSnapshot: generalNote,
+    });
+  };
+
+  // Confirm and persist full album approval, then ask whether to notify via WhatsApp
+  const handleConfirmApproveEntireAlbum = async () => {
+    setApproveModal((prev) => (prev ? { ...prev, saving: true } : prev));
     const next = { ...reviewMap };
     if (hasCover) {
       next.cover = { ...(next.cover || {}), status: 'approved' };
@@ -383,9 +396,8 @@ export default function AlbumProof3DViewer({ slug, studioWhatsApp }) {
     next.back_cover = { ...(next.back_cover || {}), status: 'approved' };
 
     setReviewMap(next);
-    setOpenDrawer(null);
     await persistReviewToCloud(next, generalNote, 'approved');
-    setSubmittedBanner('✓ Álbum 100% aprovado por completo! Sua aprovação foi salva com sucesso.');
+    setSubmittedBanner('✓ Álbum 100% aprovado por completo! Sua aprovação foi registrada no sistema.');
 
     if (db) {
       logActivity(db, {
@@ -396,7 +408,12 @@ export default function AlbumProof3DViewer({ slug, studioWhatsApp }) {
       }).catch(() => {});
     }
 
-    openWhatsAppSummary(next, generalNote, true);
+    setApproveModal({
+      stage: 'done',
+      saving: false,
+      reviewSnapshot: next,
+      generalSnapshot: generalNote,
+    });
   };
 
   const handleSendReviewWhatsApp = async () => {
@@ -693,7 +710,7 @@ export default function AlbumProof3DViewer({ slug, studioWhatsApp }) {
           </button>
 
           <button
-            onClick={handleApproveEntireAlbum}
+            onClick={handleRequestApproveEntireAlbum}
             className="rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-1.5 text-xs font-bold shadow-xs transition"
           >
             ✓ Aprovar Álbum Completo
@@ -984,10 +1001,10 @@ export default function AlbumProof3DViewer({ slug, studioWhatsApp }) {
                 ← Voltar às Lâminas
               </button>
               <button
-                onClick={handleApproveEntireAlbum}
+                onClick={handleRequestApproveEntireAlbum}
                 className="rounded-full bg-emerald-600 hover:bg-emerald-700 text-white px-6 py-2.5 text-xs font-bold shadow-md transition transform hover:scale-[1.02]"
               >
-                ✓ Aprovar Álbum Completo e Enviar no WhatsApp
+                ✓ Aprovar Álbum Completo
               </button>
               <button
                 onClick={() => setOpenDrawer(openDrawer === 'general' ? null : 'general')}
@@ -1232,6 +1249,113 @@ export default function AlbumProof3DViewer({ slug, studioWhatsApp }) {
           </button>
         </div>
       </footer>
+
+      {/* Approval Confirmation & WhatsApp Prompt Modal */}
+      {approveModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/50 backdrop-blur-xs p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white border border-stone-200 shadow-2xl overflow-hidden text-stone-900">
+            {approveModal.stage === 'confirm' ? (
+              <div className="p-6 space-y-4">
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center text-lg font-bold shrink-0">
+                    ✓
+                  </div>
+                  <div>
+                    <h3 className="text-base font-serif font-bold text-stone-900">
+                      Confirmar aprovação do álbum completo?
+                    </h3>
+                    <p className="text-xs text-stone-600 mt-1 leading-relaxed">
+                      Ao confirmar, todas as <strong>{spreads.length} lâminas</strong>
+                      {hasCover ? ' e a capa' : ''} do álbum <strong>{album.projectName}</strong> serão marcadas como{' '}
+                      <strong>100% aprovadas</strong> para envio à produção.
+                    </p>
+                  </div>
+                </div>
+
+                {extraCount > 0 && (
+                  <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-900">
+                    <strong>Resumo do contrato:</strong> {included} lâminas inclusas +{' '}
+                    <strong>{extraCount} extras</strong> (R$ {extraTotal.toFixed(2).replace('.', ',')}).
+                  </div>
+                )}
+
+                {stats.changesCount > 0 && (
+                  <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-900">
+                    Atenção: você havia marcado <strong>{stats.changesCount} pedido(s) de ajuste</strong>. Se quiser que o fotógrafo faça esses ajustes antes de produzir, clique em <strong>Voltar</strong> e use <em>Enviar Ajustes</em>.
+                  </div>
+                )}
+
+                {hasGeneralNote && (
+                  <div className="rounded-xl bg-stone-50 border border-stone-200 px-3.5 py-2.5 text-xs text-stone-700">
+                    <strong className="text-stone-900">Sua observação geral:</strong> {generalNote}
+                  </div>
+                )}
+
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    disabled={approveModal.saving}
+                    onClick={() => setApproveModal(null)}
+                    className="rounded-xl border border-stone-300 bg-white hover:bg-stone-100 px-4 py-2 text-xs font-semibold text-stone-700 disabled:opacity-50"
+                  >
+                    Voltar e Revisar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={approveModal.saving}
+                    onClick={handleConfirmApproveEntireAlbum}
+                    className="rounded-xl bg-emerald-600 hover:bg-emerald-700 px-4 py-2 text-xs font-bold text-white shadow-sm disabled:opacity-60"
+                  >
+                    {approveModal.saving ? 'Registrando...' : '✓ Sim, Confirmar Aprovação'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="p-6 space-y-4 text-center">
+                <div className="w-12 h-12 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center text-2xl font-bold mx-auto">
+                  ✓
+                </div>
+                <div className="space-y-1">
+                  <h3 className="text-base font-serif font-bold text-stone-900">
+                    Álbum Aprovado com Sucesso!
+                  </h3>
+                  <p className="text-xs text-stone-600 leading-relaxed">
+                    Sua aprovação foi registrada no sistema do <strong>Wilkson Fotografias</strong>.
+                  </p>
+                </div>
+
+                <div className="rounded-xl bg-stone-50 border border-stone-200 p-3.5 text-xs text-stone-700">
+                  Deseja também <strong>informar a aprovação pelo WhatsApp</strong> agora?
+                </div>
+
+                <div className="flex flex-col sm:flex-row items-center justify-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setApproveModal(null)}
+                    className="w-full sm:w-auto rounded-xl border border-stone-300 bg-white hover:bg-stone-100 px-4 py-2 text-xs font-semibold text-stone-700"
+                  >
+                    Agora não (Fechar)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      openWhatsAppSummary(
+                        approveModal.reviewSnapshot,
+                        approveModal.generalSnapshot,
+                        true
+                      );
+                      setApproveModal(null);
+                    }}
+                    className="w-full sm:w-auto rounded-xl bg-green-600 hover:bg-green-700 px-5 py-2 text-xs font-bold text-white shadow-sm"
+                  >
+                    💬 Sim, Informar no WhatsApp
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -10,11 +10,23 @@ const SURFACES = [
     isDark: false,
     style: {
       background: [
-        'radial-gradient(ellipse 70% 60% at 50% 42%, rgba(255,255,255,0.55) 0%, rgba(255,255,255,0) 68%)',
-        'radial-gradient(ellipse 100% 100% at 50% 50%, rgba(0,0,0,0) 55%, rgba(85,72,54,0.28) 100%)',
-        'repeating-linear-gradient(0deg, rgba(80,65,45,0.03) 0px, rgba(80,65,45,0.03) 1px, transparent 1px, transparent 4px)',
-        'repeating-linear-gradient(90deg, rgba(80,65,45,0.03) 0px, rgba(80,65,45,0.03) 1px, transparent 1px, transparent 4px)',
-        'linear-gradient(180deg, #efeae0 0%, #dfd6c6 60%, #cfc3ae 100%)',
+        'radial-gradient(ellipse 70% 60% at 50% 42%, rgba(255,255,255,0.62) 0%, rgba(255,255,255,0) 68%)',
+        'radial-gradient(ellipse 100% 100% at 50% 50%, rgba(0,0,0,0) 58%, rgba(120,105,85,0.18) 100%)',
+        'repeating-linear-gradient(0deg, rgba(80,65,45,0.024) 0px, rgba(80,65,45,0.024) 1px, transparent 1px, transparent 4px)',
+        'repeating-linear-gradient(90deg, rgba(80,65,45,0.024) 0px, rgba(80,65,45,0.024) 1px, transparent 1px, transparent 4px)',
+        'linear-gradient(180deg, #f6f3ec 0%, #ebe5d9 60%, #dfd7c8 100%)',
+      ].join(', '),
+    },
+  },
+  {
+    id: 'marble',
+    label: 'Mármore',
+    isDark: false,
+    style: {
+      background: [
+        'radial-gradient(ellipse 70% 60% at 50% 42%, rgba(255,255,255,0.72) 0%, rgba(255,255,255,0) 65%)',
+        'radial-gradient(ellipse 100% 100% at 50% 50%, rgba(0,0,0,0) 58%, rgba(30,35,45,0.14) 100%)',
+        'linear-gradient(128deg, #fafbfc 0%, #eef0f4 30%, #ffffff 50%, #e4e7ee 75%, #f3f4f7 100%)',
       ].join(', '),
     },
   },
@@ -25,22 +37,10 @@ const SURFACES = [
     style: {
       background: [
         'radial-gradient(ellipse 75% 65% at 50% 42%, rgba(255,225,185,0.14) 0%, rgba(0,0,0,0) 62%)',
-        'radial-gradient(ellipse 100% 100% at 50% 50%, rgba(0,0,0,0) 48%, rgba(0,0,0,0.62) 100%)',
+        'radial-gradient(ellipse 100% 100% at 50% 50%, rgba(0,0,0,0) 48%, rgba(0,0,0,0.58) 100%)',
         'repeating-linear-gradient(90deg, rgba(255,255,255,0.018) 0px, rgba(255,255,255,0.018) 2px, transparent 2px, transparent 18px)',
         'repeating-linear-gradient(90deg, rgba(0,0,0,0.06) 0px, rgba(0,0,0,0.06) 1px, transparent 1px, transparent 9px)',
         'linear-gradient(180deg, #4b3221 0%, #3a2417 48%, #2a190f 100%)',
-      ].join(', '),
-    },
-  },
-  {
-    id: 'marble',
-    label: 'Mármore',
-    isDark: false,
-    style: {
-      background: [
-        'radial-gradient(ellipse 70% 60% at 50% 42%, rgba(255,255,255,0.65) 0%, rgba(255,255,255,0) 65%)',
-        'radial-gradient(ellipse 100% 100% at 50% 50%, rgba(0,0,0,0) 55%, rgba(30,35,45,0.22) 100%)',
-        'linear-gradient(128deg, #f5f6f8 0%, #e4e7ec 28%, #f8f9fa 48%, #d7dce3 72%, #eceff3 100%)',
       ].join(', '),
     },
   },
@@ -73,7 +73,8 @@ export default function AlbumProof3DViewer({ slug, studioWhatsApp }) {
   const [reviewMap, setReviewMap] = useState({});
   const [generalNote, setGeneralNote] = useState('');
   const [saveBadge, setSaveBadge] = useState('');
-  const [submittedNotice, setSubmittedNotice] = useState(false);
+  const [submittedBanner, setSubmittedBanner] = useState('');
+  const [openDrawer, setOpenDrawer] = useState(null); // null | 'page' | 'general'
 
   const flipTimerRef = useRef(null);
   const rafRef = useRef(null);
@@ -84,7 +85,6 @@ export default function AlbumProof3DViewer({ slug, studioWhatsApp }) {
   stepRef.current = step;
   flipRef.current = flip;
 
-  // Load album proof in real time from Firestore
   useEffect(() => {
     if (!slug || !db) {
       setLoading(false);
@@ -200,7 +200,10 @@ export default function AlbumProof3DViewer({ slug, studioWhatsApp }) {
   useEffect(() => {
     const onKey = (e) => {
       const tag = document.activeElement?.tagName;
-      if (tag === 'TEXTAREA' || tag === 'INPUT') return;
+      if (tag === 'TEXTAREA' || tag === 'INPUT') {
+        if (e.key === 'Escape') setOpenDrawer(null);
+        return;
+      }
       if (e.key === 'ArrowRight') go(1);
       else if (e.key === 'ArrowLeft') go(-1);
       else if (e.key === 'Home') navigateTo(0);
@@ -224,6 +227,7 @@ export default function AlbumProof3DViewer({ slug, studioWhatsApp }) {
       if (nextReview[k]?.status === 'approved') approvedCount++;
       if (nextReview[k]?.status === 'changes') changesCount++;
     });
+    if (nextReview.back_cover?.status === 'changes') changesCount++;
     let approvalStatus = 'pending';
     if (changesCount > 0) approvalStatus = 'changes_requested';
     else if (keys.length > 0 && approvedCount === keys.length) approvalStatus = 'approved';
@@ -261,31 +265,37 @@ export default function AlbumProof3DViewer({ slug, studioWhatsApp }) {
     if (saveDebounceRef.current) clearTimeout(saveDebounceRef.current);
     saveDebounceRef.current = setTimeout(() => {
       persistReviewToCloud(nextReview, nextGeneral);
-    }, 550);
+    }, 500);
   };
 
   const activeStep = flip ? flip.toStep : step;
   const activeReviewKey =
     activeStep === 0
-      ? hasCover
-        ? 'cover'
-        : null
-      : activeStep <= spreads.length
-        ? `spread_${activeStep - 1}`
-        : null;
+      ? 'cover'
+      : activeStep === maxStep
+        ? 'back_cover'
+        : `spread_${activeStep - 1}`;
+
+  const activePageLabel =
+    activeStep === 0
+      ? 'Capa'
+      : activeStep === maxStep
+        ? 'Contracapa'
+        : `Lâmina ${String(activeStep).padStart(2, '0')}`;
 
   const setItemStatus = (status) => {
-    if (!activeReviewKey) return;
     const next = {
       ...reviewMap,
       [activeReviewKey]: { ...(reviewMap[activeReviewKey] || {}), status },
     };
     setReviewMap(next);
     persistReviewToCloud(next, generalNote);
+    if (status === 'changes') {
+      setOpenDrawer('page');
+    }
   };
 
   const setItemComment = (val) => {
-    if (!activeReviewKey) return;
     const prev = reviewMap[activeReviewKey] || {};
     const next = {
       ...reviewMap,
@@ -304,27 +314,7 @@ export default function AlbumProof3DViewer({ slug, studioWhatsApp }) {
     scheduleCloudSave(reviewMap, val);
   };
 
-  const handleConfirmAndSendWhatsApp = async () => {
-    const stats = computeStats(reviewMap);
-    const hasChanges =
-      stats.changesCount > 0 ||
-      Object.values(reviewMap).some((r) => r?.comment && r.comment.trim());
-    const finalStatus = hasChanges ? 'changes_requested' : 'approved';
-
-    await persistReviewToCloud(reviewMap, generalNote, finalStatus);
-    setSubmittedNotice(true);
-
-    if (db) {
-      logActivity(db, {
-        type: 'album_proof_feedback',
-        clientName: album?.clientName || album?.projectName || 'Cliente',
-        eventTitle: `Álbum 3D: ${album?.projectName || slug}`,
-        message: hasChanges
-          ? `Cliente solicitou ajustes no álbum ${album?.projectName} (${stats.changesCount} item(ns))`
-          : `Cliente aprovou 100% o álbum ${album?.projectName}!`,
-      }).catch(() => {});
-    }
-
+  const openWhatsAppSummary = (targetReview, targetGeneral, approvedAll = false) => {
     const included = album?.contract?.includedSpreads || 0;
     const extraCount = included > 0 ? Math.max(0, spreads.length - included) : 0;
     const extraPrice = album?.contract?.extraSpreadPrice || 0;
@@ -343,31 +333,36 @@ export default function AlbumProof3DViewer({ slug, studioWhatsApp }) {
     lines.push('');
 
     let hasNotes = false;
-    if (hasCover) {
-      const cs = reviewMap.cover;
+    if (!approvedAll) {
+      const cs = targetReview.cover;
       if (cs?.status === 'changes' || (cs?.comment && cs.comment.trim())) {
         hasNotes = true;
         lines.push(`• *CAPA* (Ajuste): ${cs.comment || 'Revisar'}`);
       }
-    }
-    spreads.forEach((sp, i) => {
-      const s = reviewMap[`spread_${i}`];
-      if (s?.status === 'changes' || (s?.comment && s.comment.trim())) {
+      spreads.forEach((sp, i) => {
+        const s = targetReview[`spread_${i}`];
+        if (s?.status === 'changes' || (s?.comment && s.comment.trim())) {
+          hasNotes = true;
+          lines.push(`• *${sp.label}* (Ajuste): ${s.comment || 'Revisar'}`);
+        }
+      });
+      const bs = targetReview.back_cover;
+      if (bs?.status === 'changes' || (bs?.comment && bs.comment.trim())) {
         hasNotes = true;
-        lines.push(`• *${sp.label}* (Ajuste): ${s.comment || 'Revisar'}`);
+        lines.push(`• *CONTRACAPA* (Ajuste): ${bs.comment || 'Revisar'}`);
       }
-    });
+    }
 
     if (!hasNotes) {
-      lines.push('✅ Todas as lâminas estão *100% APROVADAS* para envio à encadernadora!');
+      lines.push('✅ Álbum *100% APROVADO POR COMPLETO* para envio à encadernadora!');
     } else {
       lines.push('');
       lines.push('Demais lâminas aprovadas!');
     }
 
-    if (generalNote.trim()) {
+    if (targetGeneral.trim()) {
       lines.push('');
-      lines.push(`*Observação geral sobre o álbum:* ${generalNote.trim()}`);
+      lines.push(`*Observação geral sobre o álbum:* ${targetGeneral.trim()}`);
     }
 
     const cleanPhone = String(studioWhatsApp || '').replace(/\D/g, '');
@@ -375,10 +370,67 @@ export default function AlbumProof3DViewer({ slug, studioWhatsApp }) {
     window.open(`${waBase}?text=${encodeURIComponent(lines.join('\n'))}`, '_blank');
   };
 
+  // Approve entire album in 1 click!
+  const handleApproveEntireAlbum = async () => {
+    const next = { ...reviewMap };
+    if (hasCover) {
+      next.cover = { ...(next.cover || {}), status: 'approved' };
+    }
+    spreads.forEach((_, i) => {
+      const k = `spread_${i}`;
+      next[k] = { ...(next[k] || {}), status: 'approved' };
+    });
+    next.back_cover = { ...(next.back_cover || {}), status: 'approved' };
+
+    setReviewMap(next);
+    setOpenDrawer(null);
+    await persistReviewToCloud(next, generalNote, 'approved');
+    setSubmittedBanner('✓ Álbum 100% aprovado por completo! Sua aprovação foi salva com sucesso.');
+
+    if (db) {
+      logActivity(db, {
+        type: 'album_proof_feedback',
+        clientName: album?.clientName || album?.projectName || 'Cliente',
+        eventTitle: `Álbum 3D: ${album?.projectName || slug}`,
+        message: `Cliente aprovou 100% por completo o álbum ${album?.projectName}!`,
+      }).catch(() => {});
+    }
+
+    openWhatsAppSummary(next, generalNote, true);
+  };
+
+  const handleSendReviewWhatsApp = async () => {
+    const stats = computeStats(reviewMap);
+    const hasChanges =
+      stats.changesCount > 0 ||
+      Object.values(reviewMap).some((r) => r?.comment && r.comment.trim());
+    const finalStatus = hasChanges ? 'changes_requested' : 'approved';
+
+    await persistReviewToCloud(reviewMap, generalNote, finalStatus);
+    setSubmittedBanner(
+      hasChanges
+        ? '✓ Seus comentários e pedidos de ajuste foram salvos com sucesso!'
+        : '✓ Aprovação registrada com sucesso!'
+    );
+
+    if (db) {
+      logActivity(db, {
+        type: 'album_proof_feedback',
+        clientName: album?.clientName || album?.projectName || 'Cliente',
+        eventTitle: `Álbum 3D: ${album?.projectName || slug}`,
+        message: hasChanges
+          ? `Cliente solicitou ajustes no álbum ${album?.projectName} (${stats.changesCount} item(ns))`
+          : `Cliente aprovou 100% o álbum ${album?.projectName}!`,
+      }).catch(() => {});
+    }
+
+    openWhatsAppSummary(reviewMap, generalNote, !hasChanges);
+  };
+
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#efeae0] flex flex-col items-center justify-center p-6 text-stone-800">
-        <div className="w-12 h-12 rounded-full border-2 border-stone-300 border-t-amber-600 animate-spin mb-4" />
+      <div className="min-h-screen bg-[#f6f3ec] flex flex-col items-center justify-center p-6 text-stone-800">
+        <div className="w-11 h-11 rounded-full border-2 border-stone-300 border-t-amber-600 animate-spin mb-4" />
         <p className="text-sm font-semibold tracking-wide">Preparando seu álbum 3D...</p>
       </div>
     );
@@ -386,8 +438,8 @@ export default function AlbumProof3DViewer({ slug, studioWhatsApp }) {
 
   if (notFound || !album) {
     return (
-      <div className="min-h-screen bg-[#efeae0] flex flex-col items-center justify-center p-6 text-center text-stone-800">
-        <div className="max-w-md bg-white/90 border border-stone-200 rounded-2xl p-8 shadow-xl">
+      <div className="min-h-screen bg-[#f6f3ec] flex flex-col items-center justify-center p-6 text-center text-stone-800">
+        <div className="max-w-md bg-white border border-stone-200 rounded-2xl p-8 shadow-lg">
           <div className="text-3xl mb-3">📖</div>
           <h1 className="text-lg font-bold text-stone-900 mb-2">Prova de Álbum não encontrada</h1>
           <p className="text-xs text-stone-600 leading-relaxed">
@@ -407,7 +459,7 @@ export default function AlbumProof3DViewer({ slug, studioWhatsApp }) {
 
   const renderSpreadHalf = (spreadIdx, side) => {
     const sp = spreads[spreadIdx];
-    if (!sp) return <div className="w-full h-full bg-stone-900" />;
+    if (!sp) return <div className="w-full h-full bg-stone-200" />;
     return (
       <div className="relative w-full h-full overflow-hidden bg-white select-none">
         <img
@@ -569,31 +621,47 @@ export default function AlbumProof3DViewer({ slug, studioWhatsApp }) {
   const included = album.contract?.includedSpreads || 0;
   const extraCount = included > 0 ? Math.max(0, spreads.length - included) : 0;
   const extraTotal = extraCount * (album.contract?.extraSpreadPrice || 0);
-  const activeReview = activeReviewKey ? reviewMap[activeReviewKey] || {} : {};
+  const activeReview = reviewMap[activeReviewKey] || {};
+  const hasPageComment = Boolean(activeReview.comment && activeReview.comment.trim());
+  const hasGeneralNote = Boolean(generalNote && generalNote.trim());
+  const isAlbumFullyApproved = album.approvalStatus === 'approved' || (stats.changesCount === 0 && stats.totalItems > 0 && stats.approvedCount === stats.totalItems);
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#12151c] text-zinc-100">
-      {/* Header */}
-      <header className="px-4 sm:px-6 py-3 bg-[#0e1015]/95 border-b border-white/10 flex flex-wrap items-center justify-between gap-3 z-40">
-        <div>
-          <div className="text-sm sm:text-base font-bold text-white tracking-wide">
-            {album.projectName} — Prova 3D do Álbum
+    <div className="min-h-screen h-screen flex flex-col bg-[#FAF9F6] text-stone-900 overflow-hidden">
+      {/* Light Clean Header */}
+      <header className="shrink-0 px-4 sm:px-6 py-2.5 bg-white/95 backdrop-blur border-b border-stone-200/90 flex flex-wrap items-center justify-between gap-2.5 z-40 shadow-2xs">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="text-sm sm:text-base font-serif font-bold text-stone-900 tracking-wide truncate">
+              {album.projectName}
+            </span>
+            {isAlbumFullyApproved && (
+              <span className="rounded-full bg-emerald-100 border border-emerald-300 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                ✓ Aprovado
+              </span>
+            )}
           </div>
-          <div className="text-[11px] text-zinc-400">
-            Wilkson Fotografias • Formato {spreadWidthCm}×{spreadHeightCm} cm • {spreads.length} lâminas
+          <div className="text-[11px] text-stone-500">
+            Wilkson Fotografias • {spreadWidthCm}×{spreadHeightCm} cm • {spreads.length} lâminas
+            {extraCount > 0 && (
+              <span className="ml-2 font-semibold text-amber-700">
+                • +{extraCount} extras (R$ {extraTotal.toFixed(2).replace('.', ',')})
+              </span>
+            )}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 rounded-lg bg-zinc-900 border border-zinc-800 p-1">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+          {/* Surface Switcher */}
+          <div className="hidden md:flex items-center gap-0.5 rounded-lg bg-stone-100 border border-stone-200 p-0.5">
             {SURFACES.map((s) => (
               <button
                 key={s.id}
                 onClick={() => setSurfaceId(s.id)}
-                className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
+                className={`rounded-md px-2 py-1 text-[11px] font-semibold transition ${
                   surfaceId === s.id
-                    ? 'bg-amber-500 text-zinc-950'
-                    : 'text-zinc-400 hover:text-zinc-100'
+                    ? 'bg-white text-stone-900 shadow-xs'
+                    : 'text-stone-500 hover:text-stone-900'
                 }`}
               >
                 {s.label}
@@ -603,13 +671,13 @@ export default function AlbumProof3DViewer({ slug, studioWhatsApp }) {
 
           <button
             onClick={() => setTilt3D((t) => !t)}
-            className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition ${
+            className={`hidden sm:inline-flex rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition ${
               tilt3D
-                ? 'border-amber-400/50 bg-amber-500/15 text-amber-200'
-                : 'border-zinc-700 bg-zinc-900 text-zinc-300'
+                ? 'border-stone-300 bg-stone-100 text-stone-900'
+                : 'border-stone-200 bg-white text-stone-500 hover:text-stone-800'
             }`}
           >
-            {tilt3D ? 'Ângulo 3D' : 'Vista Plana'}
+            {tilt3D ? '3D' : 'Plano'}
           </button>
 
           <button
@@ -619,27 +687,43 @@ export default function AlbumProof3DViewer({ slug, studioWhatsApp }) {
                 return !p;
               })
             }
-            className="rounded-lg bg-emerald-500 hover:bg-emerald-400 text-zinc-950 px-3 py-1.5 text-xs font-bold transition"
+            className="rounded-lg border border-stone-200 bg-white hover:bg-stone-100 text-stone-800 px-2.5 py-1.5 text-[11px] font-semibold transition"
           >
             {playing ? '⏸ Pausar' : '▶ Auto-Folhear'}
           </button>
 
-          {extraCount > 0 && (
-            <span className="rounded-full bg-amber-500/15 border border-amber-500/35 px-3 py-1 text-[11px] font-semibold text-amber-300">
-              +{extraCount} extras (R$ {extraTotal.toFixed(2).replace('.', ',')})
-            </span>
-          )}
-
           <button
-            onClick={handleConfirmAndSendWhatsApp}
-            className="rounded-lg bg-green-500 hover:bg-green-400 text-green-950 px-3.5 py-1.5 text-xs font-bold shadow transition"
+            onClick={handleApproveEntireAlbum}
+            className="rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-1.5 text-xs font-bold shadow-xs transition"
           >
-            Enviar Aprovação no WhatsApp
+            ✓ Aprovar Álbum Completo
           </button>
+
+          {stats.changesCount > 0 && (
+            <button
+              onClick={handleSendReviewWhatsApp}
+              className="rounded-lg bg-amber-500 hover:bg-amber-600 text-white px-3 py-1.5 text-xs font-bold shadow-xs transition"
+            >
+              Enviar Ajustes ({stats.changesCount})
+            </button>
+          )}
         </div>
       </header>
 
-      {/* Tabletop 3D Stage */}
+      {/* Success Toast Banner */}
+      {submittedBanner && (
+        <div className="shrink-0 bg-emerald-50 border-b border-emerald-200 px-4 py-2 text-center text-xs font-semibold text-emerald-900 flex items-center justify-center gap-3 z-30">
+          <span>{submittedBanner}</span>
+          <button
+            onClick={() => setSubmittedBanner('')}
+            className="text-emerald-700 hover:text-emerald-950 font-bold"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      {/* Main Tabletop 3D Stage */}
       <main
         style={surface.style}
         onTouchStart={(e) => {
@@ -651,13 +735,14 @@ export default function AlbumProof3DViewer({ slug, studioWhatsApp }) {
           touchStartXRef.current = null;
           if (Math.abs(dx) > 45) go(dx < 0 ? 1 : -1);
         }}
-        className="relative flex-1 flex flex-col items-center justify-center px-4 sm:px-8 py-8 overflow-hidden select-none"
+        className="relative flex-1 min-h-0 flex flex-col items-center justify-center px-4 sm:px-8 py-4 overflow-hidden select-none"
       >
+        {/* 3D Book */}
         <div
           style={{
             perspective: '2200px',
             perspectiveOrigin: '50% 44%',
-            width: 'min(92vw, 960px)',
+            width: 'min(90vw, 900px)',
           }}
           className="relative flex items-center justify-center"
         >
@@ -665,14 +750,14 @@ export default function AlbumProof3DViewer({ slug, studioWhatsApp }) {
             style={{
               width: '100%',
               aspectRatio: `${spreadWidthCm} / ${spreadHeightCm}`,
-              maxHeight: '56vh',
+              maxHeight: '50vh',
               transformStyle: 'preserve-3d',
-              transform: `${tilt3D ? 'rotateX(16deg) ' : ''}translateX(${bookShiftX})`,
+              transform: `${tilt3D ? 'rotateX(15deg) ' : ''}translateX(${bookShiftX})`,
               transition: `transform ${FLIP_MS}ms cubic-bezier(0.645, 0.045, 0.355, 1)`,
             }}
             className="relative"
           >
-            {/* Grounded shadow */}
+            {/* Grounded tabletop shadow */}
             <div
               className="pointer-events-none absolute"
               style={{
@@ -681,9 +766,9 @@ export default function AlbumProof3DViewer({ slug, studioWhatsApp }) {
                 left: isClosedFront ? '49%' : '-1%',
                 right: isClosedBack ? '49%' : '-1%',
                 borderRadius: '10px',
-                background: 'rgba(0,0,0,0.52)',
-                filter: 'blur(24px)',
-                transform: 'translateY(16px) translateZ(-12px)',
+                background: 'rgba(0,0,0,0.34)',
+                filter: 'blur(22px)',
+                transform: 'translateY(14px) translateZ(-12px)',
                 transition: `all ${FLIP_MS}ms cubic-bezier(0.645, 0.045, 0.355, 1)`,
               }}
             />
@@ -697,18 +782,18 @@ export default function AlbumProof3DViewer({ slug, studioWhatsApp }) {
                     background:
                       'repeating-linear-gradient(90deg, #eeebe4 0px, #faf8f3 1px, #d6d1c7 2px, #e8e4dc 3px)',
                     boxShadow:
-                      'inset 0 1px 2px rgba(0,0,0,0.22), inset 0 -1px 2px rgba(0,0,0,0.22), 3px 5px 12px rgba(0,0,0,0.28)',
-                    borderTop: '1px solid rgba(0,0,0,0.18)',
-                    borderBottom: '1px solid rgba(0,0,0,0.18)',
-                    borderRight: '1px solid rgba(0,0,0,0.16)',
+                      'inset 0 1px 2px rgba(0,0,0,0.2), inset 0 -1px 2px rgba(0,0,0,0.2), 3px 5px 12px rgba(0,0,0,0.22)',
+                    borderTop: '1px solid rgba(0,0,0,0.14)',
+                    borderBottom: '1px solid rgba(0,0,0,0.14)',
+                    borderRight: '1px solid rgba(0,0,0,0.14)',
                   }}
                 />
                 <div
                   className="pointer-events-none absolute left-[50%] right-[-7px] bottom-[-6px] h-[6px] rounded-b-[3px]"
                   style={{
                     background:
-                      'linear-gradient(180deg, #e5e1d8 0%, #cfc9be 75%, rgba(0,0,0,0.28) 100%)',
-                    boxShadow: '0 6px 14px rgba(0,0,0,0.32)',
+                      'linear-gradient(180deg, #e5e1d8 0%, #cfc9be 75%, rgba(0,0,0,0.22) 100%)',
+                    boxShadow: '0 6px 14px rgba(0,0,0,0.24)',
                   }}
                 />
               </>
@@ -723,24 +808,24 @@ export default function AlbumProof3DViewer({ slug, studioWhatsApp }) {
                     background:
                       'repeating-linear-gradient(90deg, #eeebe4 0px, #faf8f3 1px, #d6d1c7 2px, #e8e4dc 3px)',
                     boxShadow:
-                      'inset 0 1px 2px rgba(0,0,0,0.22), inset 0 -1px 2px rgba(0,0,0,0.22), -3px 5px 12px rgba(0,0,0,0.28)',
-                    borderTop: '1px solid rgba(0,0,0,0.18)',
-                    borderBottom: '1px solid rgba(0,0,0,0.18)',
-                    borderLeft: '1px solid rgba(0,0,0,0.16)',
+                      'inset 0 1px 2px rgba(0,0,0,0.2), inset 0 -1px 2px rgba(0,0,0,0.2), -3px 5px 12px rgba(0,0,0,0.22)',
+                    borderTop: '1px solid rgba(0,0,0,0.14)',
+                    borderBottom: '1px solid rgba(0,0,0,0.14)',
+                    borderLeft: '1px solid rgba(0,0,0,0.14)',
                   }}
                 />
                 <div
                   className="pointer-events-none absolute left-[-7px] right-[50%] bottom-[-6px] h-[6px] rounded-b-[3px]"
                   style={{
                     background:
-                      'linear-gradient(180deg, #e5e1d8 0%, #cfc9be 75%, rgba(0,0,0,0.28) 100%)',
-                    boxShadow: '0 6px 14px rgba(0,0,0,0.32)',
+                      'linear-gradient(180deg, #e5e1d8 0%, #cfc9be 75%, rgba(0,0,0,0.22) 100%)',
+                    boxShadow: '0 6px 14px rgba(0,0,0,0.24)',
                   }}
                 />
               </>
             )}
 
-            {/* Hardcover board backing (edge-to-edge when closed; slim 3px rim reflecting cover when open) */}
+            {/* Hardcover board backing */}
             <div
               className="pointer-events-none absolute overflow-hidden rounded-[3px]"
               style={{
@@ -752,11 +837,11 @@ export default function AlbumProof3DViewer({ slug, studioWhatsApp }) {
                 backgroundImage: coverFrontUrl ? `url("${coverFrontUrl}")` : undefined,
                 backgroundSize: 'cover',
                 backgroundPosition: 'center',
-                boxShadow: '0 14px 32px rgba(0,0,0,0.34), 0 0 0 1px rgba(0,0,0,0.16)',
+                boxShadow: '0 12px 28px rgba(0,0,0,0.26), 0 0 0 1px rgba(0,0,0,0.12)',
                 transition: `all ${FLIP_MS}ms cubic-bezier(0.645, 0.045, 0.355, 1)`,
               }}
             >
-              {coverFrontUrl && <div className="absolute inset-0 bg-black/15 backdrop-blur-[2px]" />}
+              {coverFrontUrl && <div className="absolute inset-0 bg-black/10 backdrop-blur-[2px]" />}
             </div>
 
             {/* Open album dynamic page stacks + clean bottom edge */}
@@ -769,7 +854,7 @@ export default function AlbumProof3DViewer({ slug, studioWhatsApp }) {
                     width: `${leftStackPx}px`,
                     background:
                       'repeating-linear-gradient(90deg, #cfc9be 0px, #f2efe9 1px, #d7d2c8 2px)',
-                    boxShadow: 'inset -2px 0 3px rgba(0,0,0,0.24)',
+                    boxShadow: 'inset -2px 0 3px rgba(0,0,0,0.2)',
                     transition: 'width 0.35s ease, left 0.35s ease',
                   }}
                 />
@@ -780,15 +865,15 @@ export default function AlbumProof3DViewer({ slug, studioWhatsApp }) {
                     width: `${rightStackPx}px`,
                     background:
                       'repeating-linear-gradient(90deg, #d7d2c8 0px, #f2efe9 1px, #cfc9be 2px)',
-                    boxShadow: 'inset 2px 0 3px rgba(0,0,0,0.24)',
+                    boxShadow: 'inset 2px 0 3px rgba(0,0,0,0.2)',
                     transition: 'width 0.35s ease, right 0.35s ease',
                   }}
                 />
                 <div
                   className="pointer-events-none absolute left-0 right-0 bottom-[-5px] h-[5px] z-[6] rounded-b-[2px]"
                   style={{
-                    background: 'linear-gradient(180deg, #e5e5e5 0%, #d4d4d8 65%, #a1a1aa 100%)',
-                    boxShadow: '0 3px 8px rgba(0,0,0,0.25)',
+                    background: 'linear-gradient(180deg, #ececec 0%, #d4d4d8 65%, #a1a1aa 100%)',
+                    boxShadow: '0 3px 8px rgba(0,0,0,0.2)',
                   }}
                 />
               </>
@@ -839,7 +924,7 @@ export default function AlbumProof3DViewer({ slug, studioWhatsApp }) {
                     WebkitBackfaceVisibility: 'hidden',
                     overflow: 'hidden',
                     borderRadius: '0 2px 2px 0',
-                    boxShadow: '6px 0 24px rgba(0,0,0,0.28)',
+                    boxShadow: '6px 0 24px rgba(0,0,0,0.22)',
                   }}
                 >
                   {leafFront}
@@ -862,7 +947,7 @@ export default function AlbumProof3DViewer({ slug, studioWhatsApp }) {
                     transform: 'rotateY(180deg)',
                     overflow: 'hidden',
                     borderRadius: '2px 0 0 2px',
-                    boxShadow: '-6px 0 24px rgba(0,0,0,0.28)',
+                    boxShadow: '-6px 0 24px rgba(0,0,0,0.22)',
                   }}
                 >
                   {leafBack}
@@ -881,145 +966,221 @@ export default function AlbumProof3DViewer({ slug, studioWhatsApp }) {
           </div>
         </div>
 
-        {/* Navigation Controls */}
-        <div className="mt-7 flex flex-col items-center gap-2 z-20">
+        {/* Navigation + Inline Quick Actions (Always visible!) */}
+        <div className="mt-6 flex flex-col items-center gap-2.5 z-20 w-full max-w-4xl">
           {isClosedFront && !flip ? (
             <button
               onClick={() => go(1)}
-              className="rounded-full bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold text-xs px-6 py-2.5 shadow-[0_10px_28px_rgba(245,158,11,0.42)] transition transform hover:scale-[1.03]"
+              className="rounded-full bg-stone-900 hover:bg-stone-800 text-white font-bold text-xs px-6 py-2.5 shadow-lg transition transform hover:scale-[1.03]"
             >
               📖 Abrir Álbum e Folhear →
             </button>
+          ) : isClosedBack && !flip ? (
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
+              <button
+                onClick={() => go(-1)}
+                className="rounded-full bg-white/90 hover:bg-white text-stone-800 border border-stone-300 px-4 py-2 text-xs font-semibold shadow-xs transition"
+              >
+                ← Voltar às Lâminas
+              </button>
+              <button
+                onClick={handleApproveEntireAlbum}
+                className="rounded-full bg-emerald-600 hover:bg-emerald-700 text-white px-6 py-2.5 text-xs font-bold shadow-md transition transform hover:scale-[1.02]"
+              >
+                ✓ Aprovar Álbum Completo e Enviar no WhatsApp
+              </button>
+              <button
+                onClick={() => setOpenDrawer(openDrawer === 'general' ? null : 'general')}
+                className="rounded-full bg-white/90 hover:bg-white text-stone-800 border border-stone-300 px-4 py-2 text-xs font-semibold shadow-xs transition"
+              >
+                💬 {hasGeneralNote ? 'Editar Obs. Geral' : 'Deixar Observação Geral'}
+              </button>
+            </div>
           ) : (
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center justify-center gap-2">
               <button
                 disabled={activeStep === 0}
                 onClick={() => go(-1)}
-                className="rounded-full bg-black/75 border border-white/15 px-4 py-2 text-xs font-semibold text-white hover:bg-black/90 disabled:opacity-30 backdrop-blur"
+                className="rounded-full bg-white/90 hover:bg-white text-stone-800 border border-stone-300 px-4 py-1.5 text-xs font-semibold shadow-xs disabled:opacity-35 transition"
               >
                 ← {activeStep === 1 ? 'Fechar Capa' : 'Anterior'}
               </button>
-              <span className="min-w-[165px] text-center rounded-full bg-black/65 border border-white/10 px-4 py-1.5 text-xs font-semibold text-white backdrop-blur">
-                {activeStep === maxStep
-                  ? 'Contracapa Fechada'
-                  : `Lâmina ${String(activeStep).padStart(2, '0')} de ${String(spreads.length).padStart(2, '0')}`}
+
+              <span className="min-w-[140px] text-center rounded-full bg-white/90 border border-stone-200 px-4 py-1.5 text-xs font-bold text-stone-800 shadow-2xs">
+                {activePageLabel} de {String(spreads.length).padStart(2, '0')}
               </span>
+
               <button
                 disabled={activeStep >= maxStep}
                 onClick={() => go(1)}
-                className="rounded-full bg-black/75 border border-white/15 px-4 py-2 text-xs font-semibold text-white hover:bg-black/90 disabled:opacity-30 backdrop-blur"
+                className="rounded-full bg-white/90 hover:bg-white text-stone-800 border border-stone-300 px-4 py-1.5 text-xs font-semibold shadow-xs disabled:opacity-35 transition"
               >
                 {activeStep === spreads.length ? 'Fechar Álbum' : 'Próxima'} →
               </button>
             </div>
           )}
 
-          <div className={`text-[11px] ${surface.isDark ? 'text-zinc-300/75' : 'text-stone-700/80'}`}>
-            Clique nas páginas, deslize ou use as setas ← → para folhear
+          {/* Compact Per-Page & General Action Pills */}
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <button
+              onClick={() => setItemStatus('approved')}
+              className={`rounded-full px-3.5 py-1.5 text-xs font-bold border shadow-2xs transition ${
+                activeReview.status === 'approved'
+                  ? 'bg-emerald-600 text-white border-emerald-700'
+                  : 'bg-white/95 hover:bg-emerald-50 text-emerald-800 border-emerald-300'
+              }`}
+            >
+              {activeReview.status === 'approved'
+                ? `✓ ${activePageLabel} Aprovada`
+                : `✓ Aprovar ${activePageLabel}`}
+            </button>
+
+            <button
+              onClick={() => setOpenDrawer(openDrawer === 'page' ? null : 'page')}
+              className={`rounded-full px-3.5 py-1.5 text-xs font-bold border shadow-2xs transition ${
+                openDrawer === 'page' || activeReview.status === 'changes' || hasPageComment
+                  ? 'bg-amber-500 text-white border-amber-600'
+                  : 'bg-white/95 hover:bg-amber-50 text-amber-800 border-amber-300'
+              }`}
+            >
+              ✎ {hasPageComment ? `Comentário (${activePageLabel}) •` : `Comentar ${activePageLabel}`}
+            </button>
+
+            <button
+              onClick={() => setOpenDrawer(openDrawer === 'general' ? null : 'general')}
+              className={`rounded-full px-3.5 py-1.5 text-xs font-bold border shadow-2xs transition ${
+                openDrawer === 'general' || hasGeneralNote
+                  ? 'bg-stone-800 text-white border-stone-900'
+                  : 'bg-white/95 hover:bg-stone-100 text-stone-700 border-stone-300'
+              }`}
+            >
+              💬 {hasGeneralNote ? 'Obs. Geral •' : 'Observação Geral'}
+            </button>
+
+            <span
+              className={`text-[11px] font-medium px-2 ${
+                surface.isDark ? 'text-stone-200' : 'text-stone-600'
+              }`}
+            >
+              Aprovadas: <strong>{stats.approvedCount}</strong>/{stats.totalItems}
+              {saveBadge && <span className="ml-2 text-emerald-600 font-bold">{saveBadge}</span>}
+            </span>
           </div>
         </div>
-      </main>
 
-      {/* Client Approval & Notes Panel */}
-      <section className="bg-[#0e1015]/95 border-t border-white/10 px-4 py-4 flex flex-col items-center gap-3">
-        {submittedNotice && (
-          <div className="w-full max-w-5xl rounded-xl bg-emerald-500/15 border border-emerald-500/40 px-4 py-2.5 text-xs text-emerald-200 font-medium text-center">
-            ✓ Sua revisão foi registrada no sistema com sucesso! Obrigado pelo retorno.
-          </div>
-        )}
-
-        {activeReviewKey && (
-          <div className="w-full max-w-5xl rounded-xl bg-[#171b23] border border-zinc-800 p-3.5 space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
+        {/* Floating Light Comment Drawer (No scrolling needed!) */}
+        {openDrawer && (
+          <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-40 w-[min(94vw,640px)] bg-white border border-stone-200 rounded-2xl shadow-2xl p-4 space-y-2.5 text-stone-900">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
                 <button
-                  onClick={() => setItemStatus('approved')}
-                  className={`rounded-lg px-3.5 py-2 text-xs font-bold transition ${
-                    activeReview.status === 'approved'
-                      ? 'bg-emerald-500 text-emerald-950 ring-2 ring-emerald-300'
-                      : 'bg-emerald-500/85 hover:bg-emerald-400 text-emerald-950'
+                  onClick={() => setOpenDrawer('page')}
+                  className={`px-3 py-1 rounded-lg text-xs font-bold transition ${
+                    openDrawer === 'page'
+                      ? 'bg-amber-500 text-white'
+                      : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
                   }`}
                 >
-                  {activeReview.status === 'approved'
-                    ? '✓ Aprovado!'
-                    : `✓ Aprovar ${activeReviewKey === 'cover' ? 'a Capa' : 'esta lâmina'}`}
+                  ✎ Comentário: {activePageLabel}
                 </button>
                 <button
-                  onClick={() => setItemStatus('changes')}
-                  className={`rounded-lg px-3.5 py-2 text-xs font-bold transition ${
-                    activeReview.status === 'changes'
-                      ? 'bg-amber-500 text-zinc-950 ring-2 ring-amber-300'
-                      : 'bg-amber-500/85 hover:bg-amber-400 text-zinc-950'
+                  onClick={() => setOpenDrawer('general')}
+                  className={`px-3 py-1 rounded-lg text-xs font-bold transition ${
+                    openDrawer === 'general'
+                      ? 'bg-stone-900 text-white'
+                      : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
                   }`}
                 >
-                  {activeReview.status === 'changes'
-                    ? '✎ Ajuste Marcado'
-                    : `✎ Pedir ajuste ${activeReviewKey === 'cover' ? 'na Capa' : 'nesta lâmina'}`}
+                  💬 Observação Geral do Álbum
                 </button>
               </div>
-              <div className="text-xs text-zinc-400 flex items-center gap-3">
-                <span>
-                  Aprovadas: <strong className="text-emerald-400">{stats.approvedCount}</strong>/{stats.totalItems}
-                  {stats.changesCount > 0 && (
-                    <>
-                      {' '}
-                      • Ajustes: <strong className="text-amber-400">{stats.changesCount}</strong>
-                    </>
-                  )}
-                </span>
-                {saveBadge && <span className="text-emerald-400 font-semibold">{saveBadge}</span>}
-              </div>
+              <button
+                onClick={() => setOpenDrawer(null)}
+                className="rounded-lg px-2 py-1 text-xs font-bold text-stone-400 hover:bg-stone-100 hover:text-stone-800"
+              >
+                ✕
+              </button>
             </div>
 
-            <textarea
-              value={activeReview.comment || ''}
-              onChange={(e) => setItemComment(e.target.value)}
-              rows={2}
-              placeholder="Se quiser algum ajuste aqui (ex.: trocar foto, ajustar recorte ou texto), escreva aqui..."
-              className="w-full rounded-lg bg-[#0c0e12] border border-zinc-700 px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:border-amber-400 focus:outline-none"
-            />
+            {openDrawer === 'page' ? (
+              <div className="space-y-2">
+                <textarea
+                  autoFocus
+                  value={activeReview.comment || ''}
+                  onChange={(e) => setItemComment(e.target.value)}
+                  rows={2}
+                  placeholder={`Escreva seu comentário ou pedido de ajuste para ${activePageLabel} (ex.: trocar foto, ajustar cor ou recorte)...`}
+                  className="w-full rounded-xl bg-stone-50 border border-stone-300 px-3 py-2 text-xs text-stone-900 placeholder-stone-400 focus:border-amber-500 focus:bg-white focus:outline-none"
+                />
+                <div className="flex items-center justify-between text-[11px] text-stone-500">
+                  <span>Salvo automaticamente para o fotógrafo {saveBadge && `• ${saveBadge}`}</span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => {
+                        setItemStatus('changes');
+                        setOpenDrawer(null);
+                      }}
+                      className="rounded-lg bg-amber-500 hover:bg-amber-600 text-white px-3 py-1 font-bold"
+                    >
+                      Salvar Comentário
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <textarea
+                  autoFocus
+                  value={generalNote}
+                  onChange={(e) => handleGeneralNoteChange(e.target.value)}
+                  rows={2}
+                  placeholder="Escreva qualquer observação geral sobre o álbum (ex.: acabamento da capa, nome na lombada, recado para o fotógrafo)..."
+                  className="w-full rounded-xl bg-stone-50 border border-stone-300 px-3 py-2 text-xs text-stone-900 placeholder-stone-400 focus:border-stone-800 focus:bg-white focus:outline-none"
+                />
+                <div className="flex items-center justify-between text-[11px] text-stone-500">
+                  <span>Salvo automaticamente {saveBadge && `• ${saveBadge}`}</span>
+                  <button
+                    onClick={() => setOpenDrawer(null)}
+                    className="rounded-lg bg-stone-900 hover:bg-stone-800 text-white px-3 py-1 font-bold"
+                  >
+                    Concluir
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
+      </main>
 
-        {/* General Album Observation */}
-        <div className="w-full max-w-5xl rounded-xl bg-[#141820] border border-zinc-800 p-3.5 space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <strong className="text-xs text-amber-200">✎ Observação geral sobre o álbum (opcional)</strong>
-            <span className="text-[11px] text-zinc-400">Salva automaticamente para o fotógrafo</span>
-          </div>
-          <textarea
-            value={generalNote}
-            onChange={(e) => handleGeneralNoteChange(e.target.value)}
-            rows={2}
-            placeholder="Escreva aqui qualquer observação geral sobre o álbum (ex.: acabamento da capa, nome na lombada, recado para o fotógrafo)..."
-            className="w-full rounded-lg bg-[#0c0e12] border border-zinc-700 px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:border-amber-400 focus:outline-none"
-          />
-        </div>
-
-        {/* Thumbnails Strip */}
-        <div className="w-full max-w-5xl flex gap-2 overflow-x-auto pb-1">
+      {/* Clean Light Bottom Thumbnails Strip (Always visible in viewport!) */}
+      <footer className="shrink-0 bg-white/95 border-t border-stone-200 px-4 py-2.5 flex items-center justify-center z-30">
+        <div className="w-full max-w-6xl flex items-center gap-2 overflow-x-auto pb-0.5">
           <button
             onClick={() => navigateTo(0)}
-            className={`shrink-0 p-1 rounded-lg bg-[#161920] border-2 text-center ${
+            className={`shrink-0 p-1 rounded-lg bg-stone-50 border-2 text-center transition ${
               activeStep === 0
-                ? 'border-amber-400'
+                ? 'border-stone-900 bg-stone-100'
                 : reviewMap.cover?.status === 'approved'
                   ? 'border-emerald-500'
                   : reviewMap.cover?.status === 'changes'
-                    ? 'border-rose-500'
-                    : 'border-transparent'
+                    ? 'border-amber-500'
+                    : 'border-stone-200 hover:border-stone-400'
             }`}
           >
             {coverFrontUrl ? (
               <img src={coverFrontUrl} alt="Capa" className="h-10 w-auto rounded block mx-auto" />
             ) : (
-              <div className="h-10 w-9 rounded bg-stone-800 border border-amber-200/30 flex items-center justify-center text-[9px] font-bold text-amber-200 mx-auto">
+              <div className="h-10 w-9 rounded bg-stone-800 flex items-center justify-center text-[9px] font-bold text-amber-200 mx-auto">
                 CAPA
               </div>
             )}
-            <span className="block text-[10px] text-zinc-400 mt-1">
+            <span className="block text-[10px] font-semibold text-stone-600 mt-0.5">
               Capa
-              {reviewMap.cover?.status === 'approved' ? ' ✓' : reviewMap.cover?.status === 'changes' ? ' ✎' : ''}
+              {reviewMap.cover?.status === 'approved'
+                ? ' ✓'
+                : reviewMap.cover?.status === 'changes'
+                  ? ' ✎'
+                  : ''}
             </span>
           </button>
 
@@ -1029,19 +1190,19 @@ export default function AlbumProof3DViewer({ slug, studioWhatsApp }) {
               <button
                 key={sp.label + i}
                 onClick={() => navigateTo(i + 1)}
-                className={`shrink-0 p-1 rounded-lg bg-[#161920] border-2 text-center ${
+                className={`shrink-0 p-1 rounded-lg bg-stone-50 border-2 text-center transition ${
                   activeStep === i + 1
-                    ? 'border-amber-400'
+                    ? 'border-stone-900 bg-stone-100'
                     : st === 'approved'
                       ? 'border-emerald-500'
                       : st === 'changes'
-                        ? 'border-rose-500'
-                        : 'border-transparent'
+                        ? 'border-amber-500'
+                        : 'border-stone-200 hover:border-stone-400'
                 }`}
               >
                 <img src={sp.url} alt={sp.label} className="h-10 w-auto rounded block mx-auto" />
-                <span className="block text-[10px] text-zinc-400 mt-1">
-                  {sp.label}
+                <span className="block text-[10px] font-semibold text-stone-600 mt-0.5">
+                  {String(i + 1).padStart(2, '0')}
                   {st === 'approved' ? ' ✓' : st === 'changes' ? ' ✎' : ''}
                 </span>
               </button>
@@ -1050,21 +1211,27 @@ export default function AlbumProof3DViewer({ slug, studioWhatsApp }) {
 
           <button
             onClick={() => navigateTo(maxStep)}
-            className={`shrink-0 p-1 rounded-lg bg-[#161920] border-2 text-center ${
-              activeStep === maxStep ? 'border-amber-400' : 'border-transparent'
+            className={`shrink-0 p-1 rounded-lg bg-stone-50 border-2 text-center transition ${
+              activeStep === maxStep
+                ? 'border-stone-900 bg-stone-100'
+                : reviewMap.back_cover?.status === 'approved'
+                  ? 'border-emerald-500'
+                  : reviewMap.back_cover?.status === 'changes'
+                    ? 'border-amber-500'
+                    : 'border-stone-200 hover:border-stone-400'
             }`}
           >
             {coverBackUrl ? (
               <img src={coverBackUrl} alt="Contracapa" className="h-10 w-auto rounded block mx-auto" />
             ) : (
-              <div className="h-10 w-9 rounded bg-stone-800 border border-amber-200/30 flex items-center justify-center text-[9px] font-bold text-amber-200 mx-auto">
+              <div className="h-10 w-9 rounded bg-stone-800 flex items-center justify-center text-[9px] font-bold text-amber-200 mx-auto">
                 FIM
               </div>
             )}
-            <span className="block text-[10px] text-zinc-400 mt-1">Contracapa</span>
+            <span className="block text-[10px] font-semibold text-stone-600 mt-0.5">Contracapa</span>
           </button>
         </div>
-      </section>
+      </footer>
     </div>
   );
 }

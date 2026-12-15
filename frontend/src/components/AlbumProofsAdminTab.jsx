@@ -240,6 +240,13 @@ export default function AlbumProofsAdminTab({ onNotify }) {
                 });
               }
             });
+            if (review.back_cover?.status || review.back_cover?.comment?.trim()) {
+              itemsWithFeedback.push({
+                label: 'CONTRACAPA',
+                status: review.back_cover?.status || '',
+                comment: review.back_cover?.comment || '',
+              });
+            }
 
             return (
               <div

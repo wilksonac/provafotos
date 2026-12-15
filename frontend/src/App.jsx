@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, lazy, Suspense } from 'react';
 const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
 const UploadQueue = lazy(() => import('./components/UploadQueue'));
 const PhotoVirtualGrid = lazy(() => import('./components/PhotoVirtualGrid'));
+const AlbumProof3DViewer = lazy(() => import('./components/AlbumProof3DViewer'));
 import { sendClientCredentialsEmail, sendSelectionFinalizedEmails } from './lib/brevo';
 import { notifyOfficialWhatsAppEvent } from './lib/whatsappApi';
 import { logActivity, deleteActivityLog, ACTIVITY_TYPES } from './lib/activityLog';
@@ -156,10 +157,11 @@ export default function App() {
   const [activeClient, setActiveClient] = useState(null);
 
   // Navegação e Controle de Rotas
-  const [activeTab, setActiveTab] = useState('client'); // 'client' | 'admin' | 'uploader' | 'magic-client'
+  const [activeTab, setActiveTab] = useState('client'); // 'client' | 'admin' | 'uploader' | 'magic-client' | 'album-proof'
   const [activeEventId, setActiveEventId] = useState(null);
   const [selectedGalleryToken, setSelectedGalleryToken] = useState(null);
   const [selectedGalleryClientParam, setSelectedGalleryClientParam] = useState(null);
+  const [selectedAlbumSlug, setSelectedAlbumSlug] = useState(null);
 
   // Estados do Portfólio Público
   const [portfolioCategory, setPortfolioCategory] = useState('todos');
@@ -432,8 +434,14 @@ export default function App() {
   useEffect(() => {
     const handleUrlRoute = () => {
       const params = new URLSearchParams(window.location.search);
+      const albumSlug = params.get('album');
       const galleryToken = params.get('gallery');
       const clientParam = params.get('c') || params.get('client') || params.get('cliente');
+      if (albumSlug) {
+        setSelectedAlbumSlug(albumSlug);
+        setActiveTab('album-proof');
+        return;
+      }
       if (galleryToken) {
         console.log(`[ROUTE] Link mágico detectado para a galeria: ${galleryToken}, cliente: ${clientParam || 'geral'}`);
         setSelectedGalleryToken(galleryToken);
@@ -4340,6 +4348,25 @@ export default function App() {
           </div>
         </div>
       </div>
+    );
+  }
+
+  // Renderização específica para Prova 3D de Álbum (?album=slug)
+  if (activeTab === 'album-proof' && selectedAlbumSlug) {
+    return (
+      <Suspense
+        fallback={
+          <div className="min-h-screen bg-[#efeae0] flex flex-col items-center justify-center text-stone-800">
+            <div className="w-10 h-10 rounded-full border-2 border-stone-300 border-t-amber-600 animate-spin mb-3" />
+            <p className="text-xs font-semibold uppercase tracking-widest">Carregando Álbum 3D...</p>
+          </div>
+        }
+      >
+        <AlbumProof3DViewer
+          slug={selectedAlbumSlug}
+          studioWhatsApp={contato?.whatsapp || contato?.telefone || ''}
+        />
+      </Suspense>
     );
   }
 

@@ -6,6 +6,7 @@ import { isOfficialWhatsAppReady, sendOfficialGalleryLink } from '../lib/whatsap
 const PaymentReport = lazy(() => import('../components/PaymentReport'));
 const ActivityHistory = lazy(() => import('../components/ActivityHistory'));
 const HdArchiveSearch = lazy(() => import('../components/HdArchiveSearch'));
+const AlbumProofsAdminTab = lazy(() => import('../components/AlbumProofsAdminTab'));
 const TurmaManagerModal = lazy(() => import('../components/TurmaManagerModal'));
 const FormaturaImportModal = lazy(() => import('../components/FormaturaImportModal'));
 
@@ -1284,6 +1285,16 @@ export default function AdminDashboard({
                 }`}
               >
                 <span>🗄️</span> HDs & Arquivos
+              </button>
+              <button
+                onClick={() => setActiveSubTab('albuns')}
+                className={`inline-flex items-center justify-center gap-1.5 text-center min-h-[38px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-[9px] font-bold uppercase tracking-wider sm:tracking-widest transition-all rounded-lg sm:rounded border ${
+                  activeSubTab === 'albuns'
+                    ? 'bg-stone-900 text-white border-stone-900 shadow-sm'
+                    : 'bg-purple-50 hover:bg-purple-100 text-purple-900 border-purple-200/70'
+                }`}
+              >
+                <span>📖</span> Álbuns 3D
               </button>
             </>
           ) : (
@@ -5072,6 +5083,20 @@ export default function AdminDashboard({
           }
         >
           <HdArchiveSearch onNotify={showAdminToast} />
+        </Suspense>
+      )}
+
+      {/* Sub-tab: Provas 3D de Álbuns */}
+      {activeSubTab === 'albuns' && (
+        <Suspense
+          fallback={
+            <div className="py-16 flex flex-col items-center justify-center text-stone-500 gap-2.5">
+              <div className="w-6 h-6 border-2 border-stone-300 border-t-stone-800 rounded-full animate-spin" />
+              <span className="text-[10px] uppercase tracking-widest font-semibold">Carregando provas de álbuns...</span>
+            </div>
+          }
+        >
+          <AlbumProofsAdminTab onNotify={showAdminToast} />
         </Suspense>
       )}
 

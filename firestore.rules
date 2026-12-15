@@ -48,5 +48,11 @@ service cloud.firestore {
       allow create: if true;
       allow read, delete: if request.auth != null;
     }
+
+    // Provas 3D de Álbuns (Publicadas pelo Diagramador; cliente aprova e comenta)
+    match /provas_albuns/{albumId} {
+      allow read, update: if true;
+      allow create, delete: if request.auth != null;
+    }
   }
 }

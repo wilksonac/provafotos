@@ -183,7 +183,7 @@ export default function AdminDashboard({
   onReopenAlbum,
   onUpdateClientAlbumLimit
 }) {
-  const [activeModule, setActiveModule] = useState('prova'); // 'prova' | 'site'
+  const [activeModule, setActiveModule] = useState('prova'); // 'prova' | 'gestao' | 'site'
   const [activeSubTab, setActiveSubTab] = useState('overview'); // 'overview' | 'clients' | 'new-client' | 'new-gallery' | 'history' | 'portfolio' | 'real-weddings' | 'blog'
   const [isCategoriesOpen, setIsCategoriesOpen] = useState(false);
   const [showAutoRegisterInfo, setShowAutoRegisterInfo] = useState(false);
@@ -1150,12 +1150,18 @@ export default function AdminDashboard({
       <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between border-b border-stone-200 pb-5 mb-6 gap-4">
         <div>
           <h2 className="font-serif-editorial text-2xl font-medium tracking-wide text-stone-900">
-            {activeModule === 'prova' ? '📷 Módulo Prova de Fotos' : '✍️ Conteúdo do Site & Blog'}
+            {activeModule === 'prova'
+              ? '📷 Prova de Fotos'
+              : activeModule === 'gestao'
+              ? '💼 Gestão & Contratos'
+              : '✍️ Conteúdo do Site & Blog'}
           </h2>
           <p className="text-xs text-stone-500 mt-1 uppercase tracking-wider font-semibold">
-            {activeModule === 'prova' 
-              ? 'Gerencie seus clientes, crie novas galerias de fotos e acompanhe as seleções'
-              : 'Gerencie o portfólio, publique casamentos reais e escreva artigos de dicas'}
+            {activeModule === 'prova'
+              ? 'Gerencie seus clientes, crie galerias de fotos, provas de álbum 3D e acompanhe seleções'
+              : activeModule === 'gestao'
+              ? 'Contratos digitais, pagamentos, e-mails automáticos, mensagens padrão, HDs e histórico'
+              : 'Gerencie o portfólio, publique casamentos reais, artigos de dicas e fornecedores'}
           </p>
         </div>
 
@@ -1173,6 +1179,24 @@ export default function AdminDashboard({
             }`}
           >
             Prova de Fotos
+          </button>
+          <button
+            onClick={() => {
+              setActiveModule('gestao');
+              setActiveSubTab('contratos');
+            }}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-[9px] font-bold uppercase tracking-widest transition-all ${
+              activeModule === 'gestao'
+                ? 'bg-stone-900 text-white shadow-xs'
+                : 'text-stone-500 hover:text-stone-800'
+            }`}
+          >
+            <span>Gestão & Contratos</span>
+            {unreadLogsCount > 0 && activeModule !== 'gestao' && (
+              <span className="px-1.5 py-0.2 rounded-full bg-sky-600 text-white text-[8px] font-bold leading-tight">
+                {unreadLogsCount > 99 ? '99+' : unreadLogsCount}
+              </span>
+            )}
           </button>
           <button
             onClick={() => {
@@ -1206,6 +1230,16 @@ export default function AdminDashboard({
                 Galerias
               </button>
               <button
+                onClick={() => setActiveSubTab('new-gallery')}
+                className={`inline-flex items-center justify-center text-center min-h-[38px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-[9px] font-bold uppercase tracking-wider sm:tracking-widest transition-all rounded-lg sm:rounded border ${
+                  activeSubTab === 'new-gallery'
+                    ? 'bg-stone-900 text-white border-stone-900 shadow-sm'
+                    : 'bg-stone-100 hover:bg-stone-200/70 text-stone-600 hover:text-stone-900 border-stone-200/70'
+                }`}
+              >
+                + Nova Galeria
+              </button>
+              <button
                 onClick={() => setActiveSubTab('clients')}
                 className={`inline-flex items-center justify-center text-center min-h-[38px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-[9px] font-bold uppercase tracking-wider sm:tracking-widest transition-all rounded-lg sm:rounded border ${
                   activeSubTab === 'clients'
@@ -1230,14 +1264,47 @@ export default function AdminDashboard({
                 + Novo Cliente
               </button>
               <button
-                onClick={() => setActiveSubTab('new-gallery')}
-                className={`inline-flex items-center justify-center text-center min-h-[38px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-[9px] font-bold uppercase tracking-wider sm:tracking-widest transition-all rounded-lg sm:rounded border ${
-                  activeSubTab === 'new-gallery'
+                onClick={() => setActiveSubTab('albuns')}
+                className={`inline-flex items-center justify-center gap-1.5 text-center min-h-[38px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-[9px] font-bold uppercase tracking-wider sm:tracking-widest transition-all rounded-lg sm:rounded border ${
+                  activeSubTab === 'albuns'
                     ? 'bg-stone-900 text-white border-stone-900 shadow-sm'
-                    : 'bg-stone-100 hover:bg-stone-200/70 text-stone-600 hover:text-stone-900 border-stone-200/70'
+                    : 'bg-purple-50 hover:bg-purple-100 text-purple-900 border-purple-200/70'
                 }`}
               >
-                + Nova Galeria
+                <span>📖</span> Álbuns 3D
+              </button>
+            </>
+          ) : activeModule === 'gestao' ? (
+            <>
+              <button
+                onClick={() => setActiveSubTab('contratos')}
+                className={`inline-flex items-center justify-center gap-1.5 text-center min-h-[38px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-[9px] font-bold uppercase tracking-wider sm:tracking-widest transition-all rounded-lg sm:rounded border ${
+                  activeSubTab === 'contratos'
+                    ? 'bg-stone-900 text-white border-stone-900 shadow-sm'
+                    : 'bg-sky-50 hover:bg-sky-100 text-sky-900 border-sky-200/70'
+                }`}
+              >
+                <span>📄</span> Contratos
+              </button>
+              <button
+                onClick={() => setActiveSubTab('pagamento')}
+                className={`inline-flex items-center justify-center gap-1.5 text-center min-h-[38px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-[9px] font-bold uppercase tracking-wider sm:tracking-widest transition-all rounded-lg sm:rounded border ${
+                  activeSubTab === 'pagamento'
+                    ? 'bg-stone-900 text-white border-stone-900 shadow-sm'
+                    : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200/70'
+                }`}
+              >
+                <span>💳</span> Pagamentos & Relatórios
+              </button>
+              <button
+                onClick={() => setActiveSubTab('lembretes')}
+                className={`inline-flex items-center justify-center gap-1.5 text-center min-h-[38px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-[9px] font-bold uppercase tracking-wider sm:tracking-widest transition-all rounded-lg sm:rounded border ${
+                  activeSubTab === 'lembretes'
+                    ? 'bg-stone-900 text-white border-stone-900 shadow-sm'
+                    : 'bg-rose-50 hover:bg-rose-100 text-rose-900 border-rose-200/70'
+                }`}
+              >
+                <span>✉️</span> E-mails Auto
               </button>
               <button
                 onClick={() => {
@@ -1254,6 +1321,16 @@ export default function AdminDashboard({
                 <span>⚙️</span> Mensagem Padrão
               </button>
               <button
+                onClick={() => setActiveSubTab('hds')}
+                className={`inline-flex items-center justify-center gap-1.5 text-center min-h-[38px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-[9px] font-bold uppercase tracking-wider sm:tracking-widest transition-all rounded-lg sm:rounded border ${
+                  activeSubTab === 'hds'
+                    ? 'bg-stone-900 text-white border-stone-900 shadow-sm'
+                    : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-200/70'
+                }`}
+              >
+                <span>🗄️</span> HDs & Arquivos
+              </button>
+              <button
                 onClick={() => setActiveSubTab('history')}
                 className={`inline-flex items-center justify-center gap-1.5 text-center min-h-[38px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-[9px] font-bold uppercase tracking-wider sm:tracking-widest transition-all rounded-lg sm:rounded border ${
                   activeSubTab === 'history'
@@ -1267,56 +1344,6 @@ export default function AdminDashboard({
                     {unreadLogsCount > 99 ? '99+' : unreadLogsCount}
                   </span>
                 )}
-              </button>
-              <button
-                onClick={() => setActiveSubTab('pagamento')}
-                className={`inline-flex items-center justify-center gap-1.5 text-center min-h-[38px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-[9px] font-bold uppercase tracking-wider sm:tracking-widest transition-all rounded-lg sm:rounded border ${
-                  activeSubTab === 'pagamento'
-                    ? 'bg-stone-900 text-white border-stone-900 shadow-sm'
-                    : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200/70'
-                }`}
-              >
-                <span>💳</span> Pagamentos & Relatórios
-              </button>
-              <button
-                onClick={() => setActiveSubTab('hds')}
-                className={`inline-flex items-center justify-center gap-1.5 text-center min-h-[38px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-[9px] font-bold uppercase tracking-wider sm:tracking-widest transition-all rounded-lg sm:rounded border ${
-                  activeSubTab === 'hds'
-                    ? 'bg-stone-900 text-white border-stone-900 shadow-sm'
-                    : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-200/70'
-                }`}
-              >
-                <span>🗄️</span> HDs & Arquivos
-              </button>
-              <button
-                onClick={() => setActiveSubTab('albuns')}
-                className={`inline-flex items-center justify-center gap-1.5 text-center min-h-[38px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-[9px] font-bold uppercase tracking-wider sm:tracking-widest transition-all rounded-lg sm:rounded border ${
-                  activeSubTab === 'albuns'
-                    ? 'bg-stone-900 text-white border-stone-900 shadow-sm'
-                    : 'bg-purple-50 hover:bg-purple-100 text-purple-900 border-purple-200/70'
-                }`}
-              >
-                <span>📖</span> Álbuns 3D
-              </button>
-              <button
-                onClick={() => setActiveSubTab('contratos')}
-                className={`inline-flex items-center justify-center gap-1.5 text-center min-h-[38px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-[9px] font-bold uppercase tracking-wider sm:tracking-widest transition-all rounded-lg sm:rounded border ${
-                  activeSubTab === 'contratos'
-                    ? 'bg-stone-900 text-white border-stone-900 shadow-sm'
-                    : 'bg-sky-50 hover:bg-sky-100 text-sky-900 border-sky-200/70'
-                }`}
-              >
-                <span>📄</span> Contratos
-              </button>
-              <button
-                onClick={() => setActiveSubTab('lembretes')}
-                className={`inline-flex items-center justify-center gap-1.5 text-center min-h-[38px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-[9px] font-bold uppercase tracking-wider sm:tracking-widest transition-all rounded-lg sm:rounded border ${
-                  activeSubTab === 'lembretes'
-                    ? 'bg-stone-900 text-white border-stone-900 shadow-sm'
-                    : 'bg-rose-50 hover:bg-rose-100 text-rose-900 border-rose-200/70'
-                }`}
-              >
-                <span>✉️</span> E-mails Auto
               </button>
             </>
           ) : (

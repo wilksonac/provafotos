@@ -4,9 +4,10 @@ import { db } from '../lib/firebase';
 
 const EVENT_TYPES = [
   { key: 'casamento', label: 'Casamento' },
-  { key: 'quinze_anos', label: '15 Anos / Aniversário' },
+  { key: 'quinze_anos', label: 'Debutante / 15 Anos' },
+  { key: 'formatura', label: 'Formatura ABC' },
+  { key: 'infantil', label: 'Festa Infantil' },
   { key: 'ensaio', label: 'Ensaio Fotográfico' },
-  { key: 'formatura', label: 'Formatura / Escolar' },
 ];
 
 const DEFAULT_TEMPLATES = {
@@ -47,7 +48,7 @@ CLÁUSULA 3ª — PAGAMENTO E REAGENDAMENTO
 Valor total de {VALOR_TOTAL} ({FORMA_PAGAMENTO}). Em caso de chuva (ensaios externos) ou imprevisto justificado com aviso prévio de 48h, o ensaio poderá ser reagendado sem custo adicional conforme disponibilidade de agenda.`,
 
   formatura: `CLÁUSULA 1ª — DO OBJETO E ITENS CONTRATADOS
-Prestação de serviços fotográficos para cobertura de formatura no pacote {NOME_PACOTE}, contemplando:
+Prestação de serviços fotográficos para cobertura de Formatura ABC no pacote {NOME_PACOTE}, contemplando:
 {ITENS_PACOTE}
 
 CLÁUSULA 2ª — SELEÇÃO E ÁLBUM
@@ -55,33 +56,230 @@ As fotografias serão disponibilizadas em galeria online para seleção. Caso o 
 
 CLÁUSULA 3ª — PAGAMENTO
 Valor total de {VALOR_TOTAL}, com forma de pagamento: {FORMA_PAGAMENTO}.`,
+
+  infantil: `CLÁUSULA 1ª — DO OBJETO E ITENS CONTRATADOS
+Prestação de serviços de cobertura fotográfica para festa infantil no pacote {NOME_PACOTE}, contemplando:
+{ITENS_PACOTE}
+
+CLÁUSULA 2ª — SELEÇÃO E ENTREGA
+As fotografias em baixa resolução para conferência/seleção serão disponibilizadas em galeria online em até 7 dias úteis após o evento. Após a confirmação, o material final em alta resolução (e álbum, quando incluso) será entregue conforme prazo combinado.
+
+CLÁUSULA 3ª — VALOR E PAGAMENTO
+O valor total dos serviços é de {VALOR_TOTAL}, na condição de pagamento: {FORMA_PAGAMENTO}. A reserva da data é confirmada mediante o pagamento da primeira parcela/sinal.
+
+CLÁUSULA 4ª — DIREITOS AUTORAIS E USO DE IMAGEM
+Fica autorizada a exibição de fotografias do evento no portfólio profissional e redes sociais da CONTRATADA, salvo manifestação expressa em contrário pelos responsáveis.`,
 };
 
 const DEFAULT_PACKAGES = [
+  // CASAMENTO (PDF CASAMENTO 2026)
   {
-    id: 'cas_essencial',
+    id: 'cas_amor_eterno',
     eventType: 'casamento',
-    name: 'Casamento Essencial',
-    price: '2.800,00',
-    paymentTerms: '30% na assinatura + saldo em até 3x antes do evento',
-    items: 'a) Cobertura completa da cerimônia e recepção (até 8h).\nb) 300 fotos editadas em alta resolução via galeria online.\nc) Pré-wedding externo (40 fotos editadas).',
+    name: 'Amor Eterno',
+    price: '4.400,00',
+    paymentTerms: '4x de R$ 1.100,00',
+    items: [
+      'a) 30 fotos do ensaio pré-casamento.',
+      'b) Todas as fotos do evento em alta resolução.',
+      'c) Making of da noiva.',
+      'd) Cobertura completa da cerimônia e recepção.',
+      'e) Álbum 30x30 + Estojo em madeira personalizado.',
+      'f) Pôster 30x45 + Pen drive personalizado.',
+      'g) Brinde: Vídeo especial para Reels (edição artística).',
+    ].join('\n'),
   },
   {
-    id: 'cas_completo',
+    id: 'cas_aliancas_douradas',
     eventType: 'casamento',
-    name: 'Casamento Completo + Álbum',
-    price: '4.200,00',
-    paymentTerms: '30% na assinatura + saldo em até 4x sem juros',
-    items: 'a) Cobertura completa (making of, cerimônia e recepção).\nb) Todas as fotos selecionadas editadas em alta resolução.\nc) Pré-wedding externo completo.\nd) Álbum 30x30 com 30 páginas + caixa personalizada.',
+    name: 'Alianças Douradas',
+    price: '3.700,00',
+    paymentTerms: '4x de R$ 925,00',
+    items: [
+      'a) 02 fotógrafos cobrindo o evento.',
+      'b) 25 fotos do ensaio pré-casamento.',
+      'c) Todas as fotos do evento em alta resolução.',
+      'd) Making of da noiva.',
+      'e) Cobertura completa da cerimônia e recepção.',
+      'f) Álbum 20x30 + Estojo tradicional + Fotos em mídia.',
+    ].join('\n'),
   },
   {
-    id: '15_classico',
+    id: 'cas_lua_de_mel',
+    eventType: 'casamento',
+    name: 'Lua de Mel',
+    price: '2.850,00',
+    paymentTerms: '3x de R$ 950,00',
+    items: [
+      'a) 02 fotógrafos cobrindo o evento.',
+      'b) 20 fotos do ensaio pré-casamento.',
+      'c) Todas as fotos do evento em alta resolução.',
+      'd) Making of da noiva.',
+      'e) Cobertura completa da cerimônia e recepção.',
+      'f) Entrega das fotos em mídia.',
+    ].join('\n'),
+  },
+  {
+    id: 'cas_memorias',
+    eventType: 'casamento',
+    name: 'Memórias',
+    price: '2.400,00',
+    paymentTerms: '3x de R$ 800,00',
+    items: [
+      'a) 02 fotógrafos cobrindo o evento.',
+      'b) Todas as fotos do evento em alta resolução.',
+      'c) Making of da noiva.',
+      'd) Cobertura completa da cerimônia e recepção.',
+    ].join('\n'),
+  },
+
+  // DEBUTANTE / 15 ANOS (PDF DEBUTANTE)
+  {
+    id: 'deb_ouro',
     eventType: 'quinze_anos',
-    name: '15 Anos Clássico',
-    price: '2.200,00',
-    paymentTerms: '30% na assinatura + 3x no Pix/Cartão',
-    items: 'a) Ensaio pré-15 anos externo (40 fotos editadas).\nb) Cobertura completa da festa (até 6h).\nc) 200 fotos editadas em alta resolução.',
+    name: 'Ouro (Debutante)',
+    price: '4.000,00',
+    paymentTerms: '4x de R$ 1.000,00',
+    items: [
+      'a) 02 fotógrafos no dia do evento (a partir do making of até o encerramento após todos os protocolos oficiais).',
+      'b) Ensaio fotográfico (20 fotos do dia do ensaio).',
+      'c) Making of da debutante e cobertura completa da festa.',
+      'd) Todas as fotos do evento (± 600 fotos).',
+      'e) Álbum encadernado 20x30 com 28 páginas + Estojo personalizado fotográfico.',
+      'f) Pen drive personalizado.',
+    ].join('\n'),
   },
+  {
+    id: 'deb_prata',
+    eventType: 'quinze_anos',
+    name: 'Prata (Debutante)',
+    price: '2.600,00',
+    paymentTerms: '4x de R$ 650,00',
+    items: [
+      'a) 01 fotógrafo no dia do evento (a partir do making of até o encerramento após todos os protocolos oficiais).',
+      'b) 15 fotos do ensaio.',
+      'c) Cobertura completa da festa — todas as fotos do evento (± 600 fotos).',
+      'd) Pen drive personalizado.',
+    ].join('\n'),
+  },
+  {
+    id: 'deb_bronze',
+    eventType: 'quinze_anos',
+    name: 'Bronze (Debutante)',
+    price: '2.100,00',
+    paymentTerms: '3x de R$ 700,00',
+    items: [
+      'a) 01 fotógrafo no dia do evento (a partir do making of até o encerramento após todos os protocolos oficiais).',
+      'b) Todas as fotos do evento (± 600 fotos) entregues por galeria online.',
+      'c) Pen drive personalizado.',
+    ].join('\n'),
+  },
+
+  // FORMATURA ABC (PDF FORMATURA 2026)
+  {
+    id: 'form_dei_bambini',
+    eventType: 'formatura',
+    name: 'Pacote Dei Bambini',
+    price: '2.596,00',
+    paymentTerms: '4x de R$ 649,00',
+    items: [
+      'a) 80 fotos editadas.',
+      'b) Cobertura completa: Aula da Saudade, Noite do Pijama, Fotos Convite e Baile de Formatura.',
+      'c) Álbum 20x30 com 28 páginas + Estojo em madeira personalizado.',
+      'd) Pen drive personalizado.',
+      'e) Brinde: Vídeo geral do baile.',
+    ].join('\n'),
+  },
+  {
+    id: 'form_pequenos_leitores',
+    eventType: 'formatura',
+    name: 'Pequenos Leitores',
+    price: '2.396,00',
+    paymentTerms: '4x de R$ 599,00',
+    items: [
+      'a) 70 fotos editadas.',
+      'b) Cobertura completa: Aula da Saudade, Noite do Pijama, Fotos Convite e Baile de Formatura.',
+      'c) Álbum 20x30 com 24 páginas + Estojo tradicional.',
+      'd) Pen drive.',
+      'e) Brinde: Vídeo geral do baile.',
+    ].join('\n'),
+  },
+  {
+    id: 'form_lepetit',
+    eventType: 'formatura',
+    name: 'LePetit',
+    price: '1.996,00',
+    paymentTerms: '4x de R$ 499,00',
+    items: [
+      'a) 60 fotos editadas.',
+      'b) Cobertura completa: Aula da Saudade, Noite do Pijama, Fotos Convite e Baile de Formatura.',
+      'c) Álbum 20x30 com 20 páginas.',
+      'd) Brinde: Vídeo geral do baile.',
+    ].join('\n'),
+  },
+  {
+    id: 'form_abc',
+    eventType: 'formatura',
+    name: 'ABC',
+    price: '1.196,00',
+    paymentTerms: '4x de R$ 299,00',
+    items: [
+      'a) 50 fotos editadas.',
+      'b) Cobertura completa: Aula da Saudade, Noite do Pijama, Fotos Convite e Baile de Formatura.',
+      'c) Brinde: Vídeo geral do baile.',
+    ].join('\n'),
+  },
+
+  // FESTA INFANTIL (PDF INFANTIL 2026)
+  {
+    id: 'inf_diamante',
+    eventType: 'infantil',
+    name: 'Diamante (Infantil)',
+    price: '3.200,00',
+    paymentTerms: '4x de R$ 800,00',
+    items: [
+      'a) 20 fotos do ensaio.',
+      'b) Todas as fotos do evento em alta resolução.',
+      'c) Álbum 20x30 com 28 páginas.',
+      'd) Pen drive personalizado.',
+      'e) Brinde: Vídeo especial para Reels (edição artística).',
+    ].join('\n'),
+  },
+  {
+    id: 'inf_ouro',
+    eventType: 'infantil',
+    name: 'Ouro (Infantil)',
+    price: '2.100,00',
+    paymentTerms: '3x de R$ 700,00',
+    items: [
+      'a) Cobertura completa do evento — todas as fotos em alta resolução.',
+      'b) Álbum 20x30 com 20 páginas.',
+    ].join('\n'),
+  },
+  {
+    id: 'inf_prata',
+    eventType: 'infantil',
+    name: 'Prata (Infantil)',
+    price: '1.300,00',
+    paymentTerms: '2x de R$ 650,00',
+    items: [
+      'a) Cobertura completa do evento — todas as fotos em alta resolução.',
+      'b) Entrega das fotos em mídia.',
+    ].join('\n'),
+  },
+  {
+    id: 'inf_bronze',
+    eventType: 'infantil',
+    name: 'Bronze (Infantil)',
+    price: '1.198,00',
+    paymentTerms: '2x de R$ 599,00',
+    items: [
+      'a) Cobertura completa do evento.',
+      'b) 100 fotos da festa.',
+    ].join('\n'),
+  },
+
+  // ENSAIO FOTOGRÁFICO
   {
     id: 'ens_externo',
     eventType: 'ensaio',
@@ -89,14 +287,6 @@ const DEFAULT_PACKAGES = [
     price: '490,00',
     paymentTerms: '50% na reserva + 50% no dia do ensaio',
     items: 'a) Sessão fotográfica externa (até 1h30).\nb) 30 fotos editadas em alta resolução.\nc) Galeria online para seleção.',
-  },
-  {
-    id: 'form_dei_bambini',
-    eventType: 'formatura',
-    name: 'Dei Bambini',
-    price: '2.596,00',
-    paymentTerms: '4x de R$ 649,00',
-    items: 'a) Álbum 20x30 com 28 páginas (aproximadamente 35 fotos).\nb) 95 (noventa e cinco) fotos editadas.\nc) Pen drive personalizado.\nd) Vídeo geral do baile (brinde).',
   },
 ];
 
@@ -138,7 +328,7 @@ export default function ContractsAdminTab({ onNotify }) {
   // Formulário de geração de contrato
   const [form, setForm] = useState({
     eventType: 'casamento',
-    packageId: 'cas_essencial',
+    packageId: DEFAULT_PACKAGES[0].id,
     packageName: DEFAULT_PACKAGES[0].name,
     clientName: '',
     clientCpf: '',
@@ -315,6 +505,11 @@ export default function ContractsAdminTab({ onNotify }) {
     if (!window.confirm('Remover este pacote predefinido?')) return;
     const nextPackages = packages.filter((p) => p.id !== pkgId);
     await persistPresets(nextPackages, templates, 'Pacote removido.');
+  };
+
+  const handleRestoreOfficialPackages = async () => {
+    if (!window.confirm('Restaurar todos os pacotes oficiais 2026 (Casamento, Debutante, Formatura ABC, Infantil e Ensaio)? Isso substituirá a lista atual de pacotes salvos.')) return;
+    await persistPresets(DEFAULT_PACKAGES, templates, 'Pacotes oficiais 2026 carregados com sucesso!');
   };
 
   const getContractUrl = (slug) => `${window.location.origin}/?contrato=${encodeURIComponent(slug)}`;
@@ -571,22 +766,32 @@ export default function ContractsAdminTab({ onNotify }) {
                 </button>
               ))}
             </div>
-            <button
-              type="button"
-              onClick={() =>
-                setEditingPkg({
-                  id: `pkg_${Date.now()}`,
-                  eventType: pkgFilterType,
-                  name: '',
-                  price: '',
-                  paymentTerms: '',
-                  items: 'a) \nb) \nc) ',
-                })
-              }
-              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold uppercase"
-            >
-              + Novo Pacote
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={handleRestoreOfficialPackages}
+                className="px-3.5 py-2 bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-300 rounded-lg text-xs font-bold"
+              >
+                🔄 Carregar Pacotes Oficiais 2026
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setEditingPkg({
+                    id: `pkg_${Date.now()}`,
+                    eventType: pkgFilterType,
+                    name: '',
+                    price: '',
+                    paymentTerms: '',
+                    items: 'a) \nb) \nc) ',
+                  })
+                }
+                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold uppercase"
+              >
+                + Novo Pacote
+              </button>
+            </div>
           </div>
 
           {editingPkg && (

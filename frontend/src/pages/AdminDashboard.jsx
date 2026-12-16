@@ -7,6 +7,8 @@ const PaymentReport = lazy(() => import('../components/PaymentReport'));
 const ActivityHistory = lazy(() => import('../components/ActivityHistory'));
 const HdArchiveSearch = lazy(() => import('../components/HdArchiveSearch'));
 const AlbumProofsAdminTab = lazy(() => import('../components/AlbumProofsAdminTab'));
+const ContractsAdminTab = lazy(() => import('../components/ContractsAdminTab'));
+const EmailRemindersAdminTab = lazy(() => import('../components/EmailRemindersAdminTab'));
 const TurmaManagerModal = lazy(() => import('../components/TurmaManagerModal'));
 const FormaturaImportModal = lazy(() => import('../components/FormaturaImportModal'));
 
@@ -1295,6 +1297,26 @@ export default function AdminDashboard({
                 }`}
               >
                 <span>📖</span> Álbuns 3D
+              </button>
+              <button
+                onClick={() => setActiveSubTab('contratos')}
+                className={`inline-flex items-center justify-center gap-1.5 text-center min-h-[38px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-[9px] font-bold uppercase tracking-wider sm:tracking-widest transition-all rounded-lg sm:rounded border ${
+                  activeSubTab === 'contratos'
+                    ? 'bg-stone-900 text-white border-stone-900 shadow-sm'
+                    : 'bg-sky-50 hover:bg-sky-100 text-sky-900 border-sky-200/70'
+                }`}
+              >
+                <span>📄</span> Contratos
+              </button>
+              <button
+                onClick={() => setActiveSubTab('lembretes')}
+                className={`inline-flex items-center justify-center gap-1.5 text-center min-h-[38px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-[9px] font-bold uppercase tracking-wider sm:tracking-widest transition-all rounded-lg sm:rounded border ${
+                  activeSubTab === 'lembretes'
+                    ? 'bg-stone-900 text-white border-stone-900 shadow-sm'
+                    : 'bg-rose-50 hover:bg-rose-100 text-rose-900 border-rose-200/70'
+                }`}
+              >
+                <span>✉️</span> E-mails Auto
               </button>
             </>
           ) : (
@@ -5097,6 +5119,32 @@ export default function AdminDashboard({
           }
         >
           <AlbumProofsAdminTab onNotify={showAdminToast} />
+        </Suspense>
+      )}
+
+      {activeSubTab === 'contratos' && (
+        <Suspense
+          fallback={
+            <div className="py-16 flex flex-col items-center justify-center text-stone-500 gap-2.5">
+              <div className="w-6 h-6 border-2 border-stone-300 border-t-stone-800 rounded-full animate-spin" />
+              <span className="text-[10px] uppercase tracking-widest font-semibold">Carregando contratos...</span>
+            </div>
+          }
+        >
+          <ContractsAdminTab onNotify={showAdminToast} />
+        </Suspense>
+      )}
+
+      {activeSubTab === 'lembretes' && (
+        <Suspense
+          fallback={
+            <div className="py-16 flex flex-col items-center justify-center text-stone-500 gap-2.5">
+              <div className="w-6 h-6 border-2 border-stone-300 border-t-stone-800 rounded-full animate-spin" />
+              <span className="text-[10px] uppercase tracking-widest font-semibold">Carregando lembretes automáticos...</span>
+            </div>
+          }
+        >
+          <EmailRemindersAdminTab onNotify={showAdminToast} />
         </Suspense>
       )}
 

@@ -54,5 +54,11 @@ service cloud.firestore {
       allow read, update: if true;
       allow create, delete: if request.auth != null;
     }
+
+    // Contratos com Assinatura Digital (Admin cria/exclui; cliente lê e assina via link único)
+    match /contratos/{contractId} {
+      allow read, update: if true;
+      allow create, delete: if request.auth != null;
+    }
   }
 }

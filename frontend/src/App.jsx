@@ -3,6 +3,7 @@ const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
 const UploadQueue = lazy(() => import('./components/UploadQueue'));
 const PhotoVirtualGrid = lazy(() => import('./components/PhotoVirtualGrid'));
 const AlbumProof3DViewer = lazy(() => import('./components/AlbumProof3DViewer'));
+const ContractSignViewer = lazy(() => import('./components/ContractSignViewer'));
 import { sendClientCredentialsEmail, sendSelectionFinalizedEmails } from './lib/brevo';
 import { notifyOfficialWhatsAppEvent } from './lib/whatsappApi';
 import { logActivity, deleteActivityLog, ACTIVITY_TYPES } from './lib/activityLog';
@@ -162,6 +163,7 @@ export default function App() {
   const [selectedGalleryToken, setSelectedGalleryToken] = useState(null);
   const [selectedGalleryClientParam, setSelectedGalleryClientParam] = useState(null);
   const [selectedAlbumSlug, setSelectedAlbumSlug] = useState(null);
+  const [selectedContractSlug, setSelectedContractSlug] = useState(null);
 
   // Estados do Portfólio Público
   const [portfolioCategory, setPortfolioCategory] = useState('todos');
@@ -435,8 +437,14 @@ export default function App() {
     const handleUrlRoute = () => {
       const params = new URLSearchParams(window.location.search);
       const albumSlug = params.get('album');
+      const contractSlug = params.get('contrato');
       const galleryToken = params.get('gallery');
       const clientParam = params.get('c') || params.get('client') || params.get('cliente');
+      if (contractSlug) {
+        setSelectedContractSlug(contractSlug);
+        setActiveTab('contract-sign');
+        return;
+      }
       if (albumSlug) {
         setSelectedAlbumSlug(albumSlug);
         setActiveTab('album-proof');
@@ -4348,6 +4356,22 @@ export default function App() {
           </div>
         </div>
       </div>
+    );
+  }
+
+  // Renderização específica para Assinatura Digital de Contrato (?contrato=slug)
+  if (activeTab === 'contract-sign' && selectedContractSlug) {
+    return (
+      <Suspense
+        fallback={
+          <div className="min-h-screen bg-stone-100 flex flex-col items-center justify-center text-stone-700">
+            <div className="w-10 h-10 rounded-full border-2 border-stone-300 border-t-stone-800 animate-spin mb-3" />
+            <p className="text-xs font-semibold uppercase tracking-widest">Carregando Contrato...</p>
+          </div>
+        }
+      >
+        <ContractSignViewer slug={selectedContractSlug} />
+      </Suspense>
     );
   }
 

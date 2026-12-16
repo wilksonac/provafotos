@@ -1273,6 +1273,21 @@ export default function AdminDashboard({
               >
                 <span>📖</span> Álbuns 3D
               </button>
+              <button
+                onClick={() => setActiveSubTab('history')}
+                className={`inline-flex items-center justify-center gap-1.5 text-center min-h-[38px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-[9px] font-bold uppercase tracking-wider sm:tracking-widest transition-all rounded-lg sm:rounded border ${
+                  activeSubTab === 'history'
+                    ? 'bg-stone-900 text-white border-stone-900 shadow-sm'
+                    : 'bg-sky-50 hover:bg-sky-100 text-sky-800 border-sky-200/70'
+                }`}
+              >
+                <span>🕒</span> Histórico
+                {unreadLogsCount > 0 && activeSubTab !== 'history' && (
+                  <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-sky-600 text-white text-[9px] font-bold leading-tight">
+                    {unreadLogsCount > 99 ? '99+' : unreadLogsCount}
+                  </span>
+                )}
+              </button>
             </>
           ) : activeModule === 'gestao' ? (
             <>

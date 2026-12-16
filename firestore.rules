@@ -31,34 +31,76 @@ service cloud.firestore {
       allow write: if request.auth != null;
     }
 
-    // Regras de Clientes
+    // Regras de Clientes (autocadastro cria perfil; edição e exclusão somente Admin)
     match /clientes/{clientId} {
       allow read: if true;
       allow create: if true;
       allow update, delete: if request.auth != null;
     }
 
-    // Regras de Eventos / Provas (Gravação pública para as seleções dos noivos)
+    // Regras de Eventos / Provas:
+    // - Criar e excluir: somente Admin autenticado
+    // - Atualizar sem login: apenas campos de interação do cliente (seleções, views, autocadastro)
+    //   Bloqueia alteração de preços, limites, fotos, senha, marca d'água ou exclusão!
     match /eventos/{document} {
-      allow read, write: if true;
+      allow read: if true;
+      allow create, delete: if request.auth != null;
+      allow update: if request.auth != null
+        || (
+          document != 'config_fornecedores'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'selecoes_clientes',
+            'clientes_permitidos',
+            'views',
+            'views_diarias',
+            'ultima_visualizacao_data',
+            'lembretes_enviados'
+          ])
+        );
     }
 
-    // Histórico / Log de Atividades (Clientes registram; somente Admin lê e apaga)
+    // Histórico / Log de Atividades (Clientes registram; somente Admin lê, edita e apaga)
     match /activity_logs/{document} {
       allow create: if true;
-      allow read, delete: if request.auth != null;
+      allow read, update, delete: if request.auth != null;
     }
 
-    // Provas 3D de Álbuns (Publicadas pelo Diagramador; cliente aprova e comenta)
+    // Provas 3D de Álbuns (Publicadas pelo Diagramador; cliente só grava aprovação e comentários)
     match /provas_albuns/{albumId} {
-      allow read, update: if true;
+      allow read: if true;
       allow create, delete: if request.auth != null;
+      allow update: if request.auth != null
+        || request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'review',
+          'generalNote',
+          'approvedCount',
+          'changesCount',
+          'totalItems',
+          'approvalStatus',
+          'lastClientInteractionAt'
+        ]);
     }
 
-    // Contratos com Assinatura Digital (Admin cria/exclui; cliente lê e assina via link único)
+    // Contratos com Assinatura Digital:
+    // - Admin cria, edita e exclui
+    // - Cliente só pode assinar 1x (quando status ainda não é 'assinado') e só nos campos da assinatura
     match /contratos/{contractId} {
-      allow read, update: if true;
+      allow read: if true;
       allow create, delete: if request.auth != null;
+      allow update: if request.auth != null
+        || (
+          resource.data.status != 'assinado'
+          && request.resource.data.status == 'assinado'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status',
+            'clientName',
+            'clientCpf',
+            'signatureDataUrl',
+            'authCode',
+            'signedAt',
+            'signerUserAgent'
+          ])
+        );
     }
   }
 }

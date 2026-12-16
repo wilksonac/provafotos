@@ -173,6 +173,9 @@ export default function ContractSignViewer({ slug }) {
           {contract.paymentTerms && (
             <div className="sm:col-span-2"><span className="text-stone-500">Pagamento:</span> <strong>{contract.paymentTerms}</strong></div>
           )}
+          {contract.notes && (
+            <div className="sm:col-span-2"><span className="text-stone-500">Observações:</span> <strong>{contract.notes}</strong></div>
+          )}
         </div>
 
         {/* Cláusulas */}

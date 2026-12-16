@@ -11,64 +11,176 @@ const EVENT_TYPES = [
 ];
 
 const DEFAULT_TEMPLATES = {
-  casamento: `CLÁUSULA 1ª — DO OBJETO E ITENS CONTRATADOS
-O presente contrato tem por objeto a prestação de serviços fotográficos pela CONTRATADA (WILKSON FOTOGRAFIAS) no pacote {NOME_PACOTE}, contemplando os seguintes entregáveis:
+  casamento: `PARTES
+CONTRATANTE: {NOME_CONTRATANTE}, CPF nº {CPF_CONTRATANTE}, e-mail: {EMAIL_CONTRATANTE}, telefone: {TELEFONE_CONTRATANTE}, doravante denominado(a) CONTRATANTE.
+CONTRATADO: WILKSON FOTOGRAFIAS, fotógrafo profissional, doravante denominado CONTRATADO.
+
+CLÁUSULA 1ª – DO OBJETO
+1.1. O presente contrato tem por objeto a prestação de serviços de cobertura fotográfica do casamento "{EVENTO}", a realizar-se em {DATA_EVENTO}, no local: {LOCAL_EVENTO}.
+1.2. O serviço contratado compreende a cobertura das etapas previstas no pacote escolhido (incluindo making of da noiva, cerimônia, recepção e ensaio pré-casamento, quando contemplados no pacote).
+
+CLÁUSULA 2ª – DO PACOTE E ENTREGA DO MATERIAL
+2.1. O material a ser entregue pelo CONTRATADO ao(à) CONTRATANTE consiste no Pacote {NOME_PACOTE}, incluindo os seguintes itens:
 {ITENS_PACOTE}
+{OBSERVACOES}
+2.2. O prazo para entrega do material final é de até 60 (sessenta) dias úteis, contados a partir da data do evento (e, havendo álbum, após a aprovação final da seleção/diagramação).
+2.3. Fica expressamente acordado que os arquivos brutos (formato RAW) não serão entregues em nenhuma hipótese, garantindo o padrão artístico e profissional da edição.
 
-CLÁUSULA 2ª — DO PRAZO E ENTREGA
-As fotos em baixa resolução para seleção serão disponibilizadas no sistema online PROVA_FOTOS em até 10 dias úteis após o evento. Após a seleção finalizada pelo(a) CONTRATANTE, as fotos tratadas em alta resolução serão entregues em até 30 dias úteis.
+CLÁUSULA 3ª – DAS OBRIGAÇÕES
+3.1. Compete ao CONTRATADO: prestar o serviço com zelo, pontualidade, utilizar equipamentos adequados e realizar o backup seguro dos arquivos digitais por um período mínimo de 12 (doze) meses.
+3.2. Compete ao CONTRATANTE: realizar os pagamentos nas datas e valores acordados, informar previamente o cronograma do casamento e garantir acesso adequado à equipe fotográfica durante o making of, cerimônia e recepção.
 
-CLÁUSULA 3ª — DO VALOR E PAGAMENTO
-O valor total dos serviços é de {VALOR_TOTAL}, com pagamento acordado em: {FORMA_PAGAMENTO}. O sinal garante a reserva exclusiva da data na agenda da CONTRATADA e não é reembolsável em caso de desistência unilateral.
+CLÁUSULA 4ª – DO VALOR E FORMA DE PAGAMENTO
+4.1. O valor total do presente contrato é de {VALOR_TOTAL}.
+4.2. O pagamento será realizado da seguinte forma: {FORMA_PAGAMENTO}.
 
-CLÁUSULA 4ª — DOS DIREITOS AUTORAIS E USO DE IMAGEM
-O(A) CONTRATANTE autoriza a CONTRATADA a utilizar imagens selecionadas do evento em seu portfólio, site oficial e redes sociais para fins de divulgação artística, respeitando sempre a dignidade e privacidade dos envolvidos.`,
+CLÁUSULA 5ª – DO CANCELAMENTO
+5.1. Em caso de rescisão imotivada por parte do(a) CONTRATANTE antes do início dos trabalhos, será retido o valor correspondente a 30% do total contratado a título de multa compensatória, reserva exclusiva de data e custos administrativos. Valores pagos excedentes serão restituídos.
 
-  quinze_anos: `CLÁUSULA 1ª — DO OBJETO E ITENS CONTRATADOS
-Prestação de serviços de cobertura fotográfica do evento de 15 anos/aniversário no pacote {NOME_PACOTE}, incluindo:
+CLÁUSULA 6ª – DO DIREITO DE USO DE IMAGEM
+6.1. O(A) CONTRATANTE autoriza o CONTRATADO a utilizar fotografias selecionadas do evento em seu portfólio, site oficial, mostruários e redes sociais para fins de divulgação artística e profissional, respeitando sempre a dignidade dos envolvidos, salvo solicitação expressa em contrário por escrito.
+
+CLÁUSULA 7ª – DO FORO
+7.1. As partes elegem o foro da Comarca de {CIDADE_FORO} para dirimir quaisquer dúvidas ou litígios decorrentes do presente contrato, com renúncia expressa a qualquer outro.
+
+{CIDADE_FORO}, {DATA_EXTENSO}.`,
+
+  quinze_anos: `PARTES
+CONTRATANTE: {NOME_CONTRATANTE}, CPF nº {CPF_CONTRATANTE}, e-mail: {EMAIL_CONTRATANTE}, telefone: {TELEFONE_CONTRATANTE}, doravante denominado(a) CONTRATANTE.
+CONTRATADO: WILKSON FOTOGRAFIAS, fotógrafo profissional, doravante denominado CONTRATADO.
+
+CLÁUSULA 1ª – DO OBJETO
+1.1. O presente contrato tem por objeto a prestação de serviços de cobertura fotográfica do evento de 15 anos / debutante "{EVENTO}", a realizar-se em {DATA_EVENTO}, no local: {LOCAL_EVENTO}.
+1.2. O serviço contratado compreende a cobertura das etapas previstas no pacote escolhido (a partir do making of da debutante até o encerramento após todos os protocolos oficiais da festa, além do ensaio fotográfico quando incluso no pacote).
+
+CLÁUSULA 2ª – DO PACOTE E ENTREGA DO MATERIAL
+2.1. O material a ser entregue pelo CONTRATADO ao(à) CONTRATANTE consiste no Pacote {NOME_PACOTE}, incluindo os seguintes itens:
 {ITENS_PACOTE}
+{OBSERVACOES}
+2.2. O prazo para entrega do material final é de até 60 (sessenta) dias úteis, contados a partir da data do evento (e, havendo álbum, após a aprovação final da seleção/diagramação).
+2.3. Fica expressamente acordado que os arquivos brutos (formato RAW) não serão entregues em nenhuma hipótese, garantindo o padrão artístico e profissional da edição.
 
-CLÁUSULA 2ª — SELEÇÃO E ENTREGA
-A galeria online para seleção será enviada em até 7 dias úteis após o evento. As fotos finais tratadas serão entregues em até 20 dias úteis após a conclusão da seleção. Fotos extras escolhidas além do pacote serão cobradas conforme tabela vigente na galeria.
+CLÁUSULA 3ª – DAS OBRIGAÇÕES
+3.1. Compete ao CONTRATADO: prestar o serviço com zelo, pontualidade, utilizar equipamentos adequados e realizar o backup seguro dos arquivos digitais por um período mínimo de 12 (doze) meses.
+3.2. Compete ao CONTRATANTE: realizar os pagamentos nas datas e valores acordados, informar previamente o roteiro/protocolos da festa e conduzir a debutante aos locais e horários programados para o ensaio e making of.
 
-CLÁUSULA 3ª — PAGAMENTO E RESERVA
-Valor total de {VALOR_TOTAL}, na condição: {FORMA_PAGAMENTO}. A reserva da data é confirmada mediante o pagamento do sinal acordado.
+CLÁUSULA 4ª – DO VALOR E FORMA DE PAGAMENTO
+4.1. O valor total do presente contrato é de {VALOR_TOTAL}.
+4.2. O pagamento será realizado da seguinte forma: {FORMA_PAGAMENTO}.
 
-CLÁUSULA 4ª — DIREITOS AUTORAIS
-Fica autorizada a exibição de fotografias do evento no portfólio profissional da CONTRATADA, salvo solicitação expressa em contrário por escrito.`,
+CLÁUSULA 5ª – DO CANCELAMENTO
+5.1. Em caso de rescisão imotivada por parte do(a) CONTRATANTE antes do início dos trabalhos, será retido o valor correspondente a 30% do total contratado a título de multa compensatória, reserva de data e custos administrativos. Valores pagos excedentes serão restituídos.
 
-  ensaio: `CLÁUSULA 1ª — DO OBJETO E ITENS CONTRATADOS
-Realização de ensaio fotográfico profissional no pacote {NOME_PACOTE}, incluindo:
+CLÁUSULA 6ª – DO DIREITO DE USO DE IMAGEM
+6.1. O(A) CONTRATANTE, inclusive na qualidade de responsável legal quando aplicável, autoriza o CONTRATADO a utilizar fotografias selecionadas do evento em seu portfólio, site oficial e redes sociais para fins de divulgação artística e profissional, salvo solicitação expressa em contrário por escrito.
+
+CLÁUSULA 7ª – DO FORO
+7.1. As partes elegem o foro da Comarca de {CIDADE_FORO} para dirimir quaisquer dúvidas ou litígios decorrentes do presente contrato, com renúncia expressa a qualquer outro.
+
+{CIDADE_FORO}, {DATA_EXTENSO}.`,
+
+  formatura: `PARTES
+CONTRATANTE: {NOME_CONTRATANTE}, CPF nº {CPF_CONTRATANTE}, e-mail: {EMAIL_CONTRATANTE}, telefone: {TELEFONE_CONTRATANTE}, responsável legal pelo(a) formando(a) referente ao evento "{EVENTO}", doravante denominado(a) CONTRATANTE.
+CONTRATADO: WILKSON FOTOGRAFIAS, fotógrafo profissional, doravante denominado CONTRATADO.
+
+CLÁUSULA 1ª – DO OBJETO
+1.1. O presente contrato tem por objeto a prestação de serviços de cobertura fotográfica dos eventos relacionados à formatura infantil "{EVENTO}" ({DATA_EVENTO} – {LOCAL_EVENTO}).
+1.2. O serviço contratado compreende a cobertura das etapas e sessões fotográficas oficiais da formatura infantil (FOTOS CONVITE, AULA DA SAUDADE, NANACOC / NOITE DO PIJAMA, BAILE DE FORMATURA).
+
+CLÁUSULA 2ª – DO PACOTE E ENTREGA DO MATERIAL
+2.1. O material a ser entregue pelo CONTRATADO ao(à) CONTRATANTE consiste no Pacote {NOME_PACOTE}, incluindo os seguintes itens:
 {ITENS_PACOTE}
+{OBSERVACOES}
+2.2. O prazo para entrega do material final é de até 60 (sessenta) dias úteis, contados a partir da data do último evento da formatura.
+2.3. Fica expressamente acordado que os arquivos brutos (formato RAW) não serão entregues em nenhuma hipótese, garantindo o padrão artístico e profissional da edição.
 
-CLÁUSULA 2ª — SELEÇÃO, EXTRAS E ENTREGA
-O link da galeria online de prova será enviado em até 5 dias úteis após o ensaio. Após a escolha das fotos incluídas no pacote (e eventuais fotos extras), a entrega das imagens editadas em alta resolução ocorrerá em até 15 dias úteis.
+CLÁUSULA 3ª – DAS OBRIGAÇÕES
+3.1. Compete ao CONTRATADO: prestar o serviço com zelo, pontualidade, utilizar equipamentos adequados e realizar o backup seguro dos arquivos digitais por um período mínimo de 12 (doze) meses.
+3.2. Compete ao CONTRATANTE: realizar os pagamentos nas datas e valores acordados e conduzir o(a) formando(a) aos locais e horários programados para as sessões fotográficas.
 
-CLÁUSULA 3ª — PAGAMENTO E REAGENDAMENTO
-Valor total de {VALOR_TOTAL} ({FORMA_PAGAMENTO}). Em caso de chuva (ensaios externos) ou imprevisto justificado com aviso prévio de 48h, o ensaio poderá ser reagendado sem custo adicional conforme disponibilidade de agenda.`,
+CLÁUSULA 4ª – DO VALOR E FORMA DE PAGAMENTO
+4.1. O valor total do presente contrato é de {VALOR_TOTAL}.
+4.2. O pagamento será realizado da seguinte forma: {FORMA_PAGAMENTO}.
 
-  formatura: `CLÁUSULA 1ª — DO OBJETO E ITENS CONTRATADOS
-Prestação de serviços fotográficos para cobertura de Formatura ABC no pacote {NOME_PACOTE}, contemplando:
+CLÁUSULA 5ª – DO CANCELAMENTO
+5.1. Em caso de rescisão imotivada por parte do(a) CONTRATANTE antes do início dos trabalhos, será retido o valor correspondente a 30% do total contratado a título de multa compensatória e custos administrativos. Valores pagos excedentes serão restituídos.
+
+CLÁUSULA 6ª – DO DIREITO DE USO DE IMAGEM
+6.1. O(A) CONTRATANTE, na qualidade de responsável legal pelo(a) formando(a), autoriza o CONTRATADO a utilizar fotografias selecionadas em seu portfólio, site oficial e redes sociais para fins de divulgação artística e profissional, salvo solicitação expressa em contrário por escrito.
+
+CLÁUSULA 7ª – DO FORO
+7.1. As partes elegem o foro da Comarca de {CIDADE_FORO} para dirimir quaisquer dúvidas ou litígios decorrentes do presente contrato, com renúncia expressa a qualquer outro.
+
+{CIDADE_FORO}, {DATA_EXTENSO}.`,
+
+  infantil: `PARTES
+CONTRATANTE: {NOME_CONTRATANTE}, CPF nº {CPF_CONTRATANTE}, e-mail: {EMAIL_CONTRATANTE}, telefone: {TELEFONE_CONTRATANTE}, doravante denominado(a) CONTRATANTE.
+CONTRATADO: WILKSON FOTOGRAFIAS, fotógrafo profissional, doravante denominado CONTRATADO.
+
+CLÁUSULA 1ª – DO OBJETO
+1.1. O presente contrato tem por objeto a prestação de serviços de cobertura fotográfica da festa infantil "{EVENTO}", a realizar-se em {DATA_EVENTO}, no local: {LOCAL_EVENTO}.
+1.2. O serviço contratado compreende a cobertura fotográfica completa da celebração (decoração, momentos em família, brincadeiras, convidados e parabéns), bem como ensaio fotográfico prévio apenas quando expressamente incluído no pacote escolhido.
+
+CLÁUSULA 2ª – DO PACOTE E ENTREGA DO MATERIAL
+2.1. O material a ser entregue pelo CONTRATADO ao(à) CONTRATANTE consiste no Pacote {NOME_PACOTE}, incluindo os seguintes itens:
 {ITENS_PACOTE}
+{OBSERVACOES}
+2.2. O prazo para entrega do material final digital é de até 30 (trinta) dias úteis após a festa; nos pacotes com álbum impresso, o prazo de produção e entrega será contado após a aprovação da seleção/diagramação.
+2.3. Fica expressamente acordado que os arquivos brutos (formato RAW) não serão entregues em nenhuma hipótese, garantindo o padrão artístico e profissional da edição.
 
-CLÁUSULA 2ª — SELEÇÃO E ÁLBUM
-As fotografias serão disponibilizadas em galeria online para seleção. Caso o pacote inclua álbum impresso, a diagramação será enviada para aprovação antes do envio à gráfica.
+CLÁUSULA 3ª – DAS OBRIGAÇÕES
+3.1. Compete ao CONTRATADO: prestar o serviço com zelo, pontualidade, utilizar equipamentos adequados e realizar o backup seguro dos arquivos digitais por um período mínimo de 12 (doze) meses.
+3.2. Compete ao CONTRATANTE: realizar os pagamentos nas datas e valores acordados, informar o horário exato de início da festa e garantir condições adequadas para a realização dos registros fotográficos.
 
-CLÁUSULA 3ª — PAGAMENTO
-Valor total de {VALOR_TOTAL}, com forma de pagamento: {FORMA_PAGAMENTO}.`,
+CLÁUSULA 4ª – DO VALOR E FORMA DE PAGAMENTO
+4.1. O valor total do presente contrato é de {VALOR_TOTAL}.
+4.2. O pagamento será realizado da seguinte forma: {FORMA_PAGAMENTO}.
 
-  infantil: `CLÁUSULA 1ª — DO OBJETO E ITENS CONTRATADOS
-Prestação de serviços de cobertura fotográfica para festa infantil no pacote {NOME_PACOTE}, contemplando:
+CLÁUSULA 5ª – DO CANCELAMENTO
+5.1. Em caso de rescisão imotivada por parte do(a) CONTRATANTE antes do início dos trabalhos, será retido o valor correspondente a 30% do total contratado a título de multa compensatória, reserva de data e custos administrativos. Valores pagos excedentes serão restituídos.
+
+CLÁUSULA 6ª – DO DIREITO DE USO DE IMAGEM
+6.1. O(A) CONTRATANTE, na qualidade de responsável legal pela criança, autoriza o CONTRATADO a utilizar fotografias selecionadas da festa em seu portfólio, site oficial e redes sociais para fins de divulgação artística e profissional, salvo solicitação expressa em contrário por escrito.
+
+CLÁUSULA 7ª – DO FORO
+7.1. As partes elegem o foro da Comarca de {CIDADE_FORO} para dirimir quaisquer dúvidas ou litígios decorrentes do presente contrato, com renúncia expressa a qualquer outro.
+
+{CIDADE_FORO}, {DATA_EXTENSO}.`,
+
+  ensaio: `PARTES
+CONTRATANTE: {NOME_CONTRATANTE}, CPF nº {CPF_CONTRATANTE}, e-mail: {EMAIL_CONTRATANTE}, telefone: {TELEFONE_CONTRATANTE}, doravante denominado(a) CONTRATANTE.
+CONTRATADO: WILKSON FOTOGRAFIAS, fotógrafo profissional, doravante denominado CONTRATADO.
+
+CLÁUSULA 1ª – DO OBJETO
+1.1. O presente contrato tem por objeto a realização de ensaio fotográfico "{EVENTO}", agendado para {DATA_EVENTO}, no local: {LOCAL_EVENTO}.
+1.2. O serviço contratado compreende exclusivamente a sessão fotográfica programada e a edição artística das imagens previstas no pacote escolhido.
+
+CLÁUSULA 2ª – DO PACOTE E ENTREGA DO MATERIAL
+2.1. O material a ser entregue pelo CONTRATADO ao(à) CONTRATANTE consiste no Pacote {NOME_PACOTE}, incluindo os seguintes itens:
 {ITENS_PACOTE}
+{OBSERVACOES}
+2.2. O link da galeria online para seleção será enviado em até 5 (cinco) dias úteis após o ensaio, e a entrega final das fotos editadas em alta resolução ocorrerá em até 15 (quinze) dias úteis após a conclusão da seleção. Fotos extras escolhidas além do pacote serão cobradas conforme tabela vigente.
+2.3. Fica expressamente acordado que os arquivos brutos (formato RAW) não serão entregues em nenhuma hipótese, garantindo o padrão artístico e profissional da edição.
 
-CLÁUSULA 2ª — SELEÇÃO E ENTREGA
-As fotografias em baixa resolução para conferência/seleção serão disponibilizadas em galeria online em até 7 dias úteis após o evento. Após a confirmação, o material final em alta resolução (e álbum, quando incluso) será entregue conforme prazo combinado.
+CLÁUSULA 3ª – DAS OBRIGAÇÕES
+3.1. Compete ao CONTRATADO: prestar o serviço com zelo, pontualidade, utilizar equipamentos adequados e realizar o backup seguro dos arquivos digitais por um período mínimo de 12 (doze) meses.
+3.2. Compete ao CONTRATANTE: realizar os pagamentos nas datas e valores acordados e comparecer pontualmente ao local e horário combinados para a sessão.
 
-CLÁUSULA 3ª — VALOR E PAGAMENTO
-O valor total dos serviços é de {VALOR_TOTAL}, na condição de pagamento: {FORMA_PAGAMENTO}. A reserva da data é confirmada mediante o pagamento da primeira parcela/sinal.
+CLÁUSULA 4ª – DO VALOR E FORMA DE PAGAMENTO
+4.1. O valor total do presente contrato é de {VALOR_TOTAL}.
+4.2. O pagamento será realizado da seguinte forma: {FORMA_PAGAMENTO}.
 
-CLÁUSULA 4ª — DIREITOS AUTORAIS E USO DE IMAGEM
-Fica autorizada a exibição de fotografias do evento no portfólio profissional e redes sociais da CONTRATADA, salvo manifestação expressa em contrário pelos responsáveis.`,
+CLÁUSULA 5ª – DO REAGENDAMENTO E CANCELAMENTO
+5.1. Em caso de chuva (ensaios externos) ou imprevisto justificado com aviso prévio mínimo de 48 horas, o ensaio poderá ser reagendado sem custo adicional conforme disponibilidade de agenda.
+5.2. Em caso de cancelamento definitivo por parte do(a) CONTRATANTE antes da realização do ensaio, será retido o valor correspondente a 30% do total contratado a título de multa compensatória e reserva de agenda. Valores pagos excedentes serão restituídos.
+
+CLÁUSULA 6ª – DO DIREITO DE USO DE IMAGEM
+6.1. O(A) CONTRATANTE autoriza o CONTRATADO a utilizar fotografias selecionadas do ensaio em seu portfólio, site oficial e redes sociais para fins de divulgação artística e profissional, salvo solicitação expressa em contrário por escrito.
+
+CLÁUSULA 7ª – DO FORO
+7.1. As partes elegem o foro da Comarca de {CIDADE_FORO} para dirimir quaisquer dúvidas ou litígios decorrentes do presente contrato, com renúncia expressa a qualquer outro.
+
+{CIDADE_FORO}, {DATA_EXTENSO}.`,
 };
 
 const DEFAULT_PACKAGES = [
@@ -308,13 +420,31 @@ function formatPriceDisplay(raw) {
   return s.toLowerCase().startsWith('r$') ? s : `R$ ${s}`;
 }
 
-function interpolateClauses(templateText, { packageName, packageItems, totalValue, paymentTerms, notes }) {
+function formatDateExtenso(date = new Date()) {
+  const meses = [
+    'janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho',
+    'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro',
+  ];
+  return `${date.getDate()} de ${meses[date.getMonth()]} de ${date.getFullYear()}`;
+}
+
+function interpolateClauses(templateText, data) {
+  const obsFormatted = data.notes?.trim() ? `\nObservações adicionais: ${data.notes.trim()}` : '';
   return String(templateText || '')
-    .replace(/\{NOME_PACOTE\}/g, packageName || 'Personalizado')
-    .replace(/\{ITENS_PACOTE\}/g, packageItems || '- Conforme acordado entre as partes.')
-    .replace(/\{VALOR_TOTAL\}/g, formatPriceDisplay(totalValue) || 'A combinar')
-    .replace(/\{FORMA_PAGAMENTO\}/g, paymentTerms || 'A combinar')
-    .replace(/\{OBSERVACOES\}/g, notes || '');
+    .replace(/\{NOME_CONTRATANTE\}/g, data.clientName || '____________________')
+    .replace(/\{CPF_CONTRATANTE\}/g, data.clientCpf || 'a informar na assinatura')
+    .replace(/\{EMAIL_CONTRATANTE\}/g, data.clientEmail || 'não informado')
+    .replace(/\{TELEFONE_CONTRATANTE\}/g, data.clientPhone || 'não informado')
+    .replace(/\{EVENTO\}/g, data.eventTitle || 'Evento Fotográfico')
+    .replace(/\{DATA_EVENTO\}/g, data.eventDate || 'a combinar')
+    .replace(/\{LOCAL_EVENTO\}/g, data.eventLocation || 'a combinar')
+    .replace(/\{NOME_PACOTE\}/g, data.packageName || 'Personalizado')
+    .replace(/\{ITENS_PACOTE\}/g, data.packageItems || '- Conforme acordado entre as partes.')
+    .replace(/\{VALOR_TOTAL\}/g, formatPriceDisplay(data.totalValue) || 'A combinar')
+    .replace(/\{FORMA_PAGAMENTO\}/g, data.paymentTerms || 'A combinar')
+    .replace(/\{OBSERVACOES\}/g, obsFormatted)
+    .replace(/\{CIDADE_FORO\}/g, data.cityForo || 'Rio Branco - AC')
+    .replace(/\{DATA_EXTENSO\}/g, formatDateExtenso());
 }
 
 export default function ContractsAdminTab({ onNotify }) {
@@ -441,11 +571,19 @@ export default function ContractsAdminTab({ onNotify }) {
       const slug = makeSlug(`${form.clientName}-${form.eventTitle}`);
       const typeLabel = EVENT_TYPES.find((t) => t.key === form.eventType)?.label || 'Contrato';
       const resolvedClauses = interpolateClauses(templates[form.eventType] || DEFAULT_TEMPLATES.casamento, {
+        clientName: form.clientName.trim(),
+        clientCpf: form.clientCpf.trim(),
+        clientPhone: form.clientPhone.trim(),
+        clientEmail: form.clientEmail.trim(),
+        eventTitle: form.eventTitle.trim(),
+        eventDate: form.eventDate.trim(),
+        eventLocation: form.eventLocation.trim(),
         packageName: form.packageName || 'Personalizado',
         packageItems: form.packageItems,
         totalValue: form.totalValue,
         paymentTerms: form.paymentTerms,
         notes: form.notes,
+        cityForo: 'Rio Branco - AC',
       });
 
       await setDoc(doc(db, 'contratos', slug), {
@@ -510,6 +648,11 @@ export default function ContractsAdminTab({ onNotify }) {
   const handleRestoreOfficialPackages = async () => {
     if (!window.confirm('Restaurar todos os pacotes oficiais 2026 (Casamento, Debutante, Formatura ABC, Infantil e Ensaio)? Isso substituirá a lista atual de pacotes salvos.')) return;
     await persistPresets(DEFAULT_PACKAGES, templates, 'Pacotes oficiais 2026 carregados com sucesso!');
+  };
+
+  const handleRestoreDefaultTemplates = async () => {
+    if (!window.confirm('Restaurar todos os textos-modelo jurídicos padrão (personalizados para Casamento, Debutante, Formatura ABC, Festa Infantil e Ensaio)?')) return;
+    await persistPresets(packages, DEFAULT_TEMPLATES, 'Textos-modelo jurídicos atualizados com sucesso!');
   };
 
   const getContractUrl = (slug) => `${window.location.origin}/?contrato=${encodeURIComponent(slug)}`;
@@ -859,23 +1002,38 @@ export default function ContractsAdminTab({ onNotify }) {
             ))}
           </div>
 
-          <div className="text-xs text-stone-600 bg-sky-50 border border-sky-200 rounded-lg p-3">
-            Variáveis preenchidas automaticamente pelo pacote selecionado:{' '}
+          <div className="text-xs text-stone-600 bg-sky-50 border border-sky-200 rounded-lg p-3 leading-relaxed">
+            Variáveis preenchidas automaticamente:{' '}
+            <code className="bg-white px-1.5 py-0.5 rounded border border-sky-200">{'{NOME_CONTRATANTE}'}</code>{' '}
+            <code className="bg-white px-1.5 py-0.5 rounded border border-sky-200">{'{CPF_CONTRATANTE}'}</code>{' '}
+            <code className="bg-white px-1.5 py-0.5 rounded border border-sky-200">{'{EVENTO}'}</code>{' '}
+            <code className="bg-white px-1.5 py-0.5 rounded border border-sky-200">{'{DATA_EVENTO}'}</code>{' '}
+            <code className="bg-white px-1.5 py-0.5 rounded border border-sky-200">{'{LOCAL_EVENTO}'}</code>{' '}
             <code className="bg-white px-1.5 py-0.5 rounded border border-sky-200">{'{NOME_PACOTE}'}</code>{' '}
             <code className="bg-white px-1.5 py-0.5 rounded border border-sky-200">{'{ITENS_PACOTE}'}</code>{' '}
             <code className="bg-white px-1.5 py-0.5 rounded border border-sky-200">{'{VALOR_TOTAL}'}</code>{' '}
             <code className="bg-white px-1.5 py-0.5 rounded border border-sky-200">{'{FORMA_PAGAMENTO}'}</code>{' '}
-            <code className="bg-white px-1.5 py-0.5 rounded border border-sky-200">{'{OBSERVACOES}'}</code>
+            <code className="bg-white px-1.5 py-0.5 rounded border border-sky-200">{'{OBSERVACOES}'}</code>{' '}
+            <code className="bg-white px-1.5 py-0.5 rounded border border-sky-200">{'{CIDADE_FORO}'}</code>{' '}
+            <code className="bg-white px-1.5 py-0.5 rounded border border-sky-200">{'{DATA_EXTENSO}'}</code>
           </div>
 
           <textarea
-            rows={14}
+            rows={18}
             value={templates[modelType] || ''}
             onChange={(e) => setTemplates((prev) => ({ ...prev, [modelType]: e.target.value }))}
             className="w-full px-3 py-2.5 border border-stone-300 rounded-lg text-xs font-mono leading-relaxed"
           />
 
-          <div className="flex justify-end">
+          <div className="flex flex-wrap justify-between gap-2">
+            <button
+              type="button"
+              disabled={saving}
+              onClick={handleRestoreDefaultTemplates}
+              className="px-4 py-2.5 bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-300 rounded-lg text-xs font-bold"
+            >
+              🔄 Restaurar Modelos Padrão (7 Cláusulas)
+            </button>
             <button
               type="button"
               disabled={saving}

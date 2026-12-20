@@ -53,11 +53,11 @@ export default function WhatsAppOfficialSettingsCard({ contatoForm, setContatoFo
   const [testFeedback, setTestFeedback] = useState(null);
   const [saving, setSaving] = useState(false);
 
-  const isConfigured = Boolean(
+  const hasCustomCredentials = Boolean(
     String(contatoForm.wa_oficial_phone_id || '').trim() &&
       String(contatoForm.wa_oficial_token || '').trim()
   );
-  const isActive = Boolean(contatoForm.wa_oficial_ativo && isConfigured);
+  const isActive = Boolean(contatoForm.wa_oficial_ativo);
 
   const handleSave = async () => {
     if (!onSaveContato) return;
@@ -75,10 +75,6 @@ export default function WhatsAppOfficialSettingsCard({ contatoForm, setContatoFo
   const handleTest = async () => {
     if (!testPhone.trim()) {
       setTestFeedback({ ok: false, msg: 'Informe um número de WhatsApp com DDD para testar.' });
-      return;
-    }
-    if (!isConfigured) {
-      setTestFeedback({ ok: false, msg: 'Preencha primeiro o Phone Number ID e o Access Token acima.' });
       return;
     }
     setTesting(true);
@@ -117,12 +113,12 @@ export default function WhatsAppOfficialSettingsCard({ contatoForm, setContatoFo
           className={`px-2.5 py-0.5 rounded text-[8.5px] font-extrabold uppercase tracking-wider border whitespace-nowrap ${
             isActive
               ? 'bg-emerald-50 text-emerald-800 border-emerald-250'
-              : isConfigured
+              : hasCustomCredentials
               ? 'bg-blue-50 text-blue-800 border-blue-200'
               : 'bg-amber-50 text-amber-800 border-amber-250'
           }`}
         >
-          {isActive ? '✓ Ativo' : isConfigured ? 'Configurado (Pausado)' : 'Pendente'}
+          {isActive ? '✓ Ativo' : hasCustomCredentials ? 'Configurado (Pausado)' : 'Pausado'}
         </span>
       </div>
 
@@ -150,7 +146,7 @@ export default function WhatsAppOfficialSettingsCard({ contatoForm, setContatoFo
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div className="space-y-1">
             <label className="text-[10px] font-bold uppercase tracking-widest text-stone-400 block">
-              Phone Number ID (Número brasileiro +55)
+              Phone Number ID (opcional se já estiver na Vercel)
             </label>
             <input
               type="text"
@@ -177,7 +173,7 @@ export default function WhatsAppOfficialSettingsCard({ contatoForm, setContatoFo
         <div className="space-y-1">
           <div className="flex items-center justify-between">
             <label className="text-[10px] font-bold uppercase tracking-widest text-stone-400">
-              Access Token Permanente da Meta (Usuário do Sistema)
+              Access Token Permanente (opcional se já estiver na Vercel)
             </label>
             <button
               type="button"

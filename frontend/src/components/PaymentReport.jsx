@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { createPortal } from 'react-dom';
+import WhatsAppOfficialSettingsCard from './WhatsAppOfficialSettingsCard';
 
 /**
  * PaymentReport - Relatório e Log Completo de Pagamentos (Fotos Extras)
@@ -821,6 +822,14 @@ export default function PaymentReport({
                 <span>💾</span> Salvar Configurações do PIX
               </button>
             </div>
+          </div>
+
+          <div className="mt-6">
+            <WhatsAppOfficialSettingsCard
+              contatoForm={contatoForm}
+              setContatoForm={setContatoForm}
+              onSaveContato={onSaveContato}
+            />
           </div>
         </div>
       )}

@@ -14,12 +14,7 @@ async function getAdminAuthHeader() {
 }
 
 export function isOfficialWhatsAppReady(contato) {
-  return Boolean(
-    contato &&
-      contato.wa_oficial_ativo &&
-      String(contato.wa_oficial_phone_id || '').trim() &&
-      String(contato.wa_oficial_token || '').trim()
-  );
+  return Boolean(contato && contato.wa_oficial_ativo);
 }
 
 export async function testOfficialWhatsApp({ contato, to, templateName = 'hello_world', languageCode }) {

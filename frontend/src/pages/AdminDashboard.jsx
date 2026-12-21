@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import SearchableClientSelect from '../components/SearchableClientSelect';
 import WhatsAppOfficialSettingsCard from '../components/WhatsAppOfficialSettingsCard';
 import { isOfficialWhatsAppReady, sendOfficialGalleryLink } from '../lib/whatsappApi';
+import { fetchR2Usage } from '../lib/r2Storage';
 const PaymentReport = lazy(() => import('../components/PaymentReport'));
 const ActivityHistory = lazy(() => import('../components/ActivityHistory'));
 const HdArchiveSearch = lazy(() => import('../components/HdArchiveSearch'));
@@ -280,6 +281,41 @@ export default function AdminDashboard({
     return { hasDownloaded, vezes, fotosCount, lastAt };
   };
   
+  // Consumo real do Cloudflare R2 (cota gratuita de 10 GB)
+  const [r2Usage, setR2Usage] = useState({
+    loading: true,
+    totalBytes: 0,
+    objectCount: 0,
+    quotaBytes: 10 * 1024 * 1024 * 1024,
+    error: ''
+  });
+
+  const refreshR2Usage = async () => {
+    setR2Usage((prev) => ({ ...prev, loading: true, error: '' }));
+    try {
+      const data = await fetchR2Usage();
+      if (data) {
+        setR2Usage({
+          loading: false,
+          totalBytes: Number(data.totalBytes || 0),
+          objectCount: Number(data.objectCount || 0),
+          quotaBytes: Number(data.quotaBytes || 10 * 1024 * 1024 * 1024),
+          error: ''
+        });
+      } else {
+        setR2Usage((prev) => ({ ...prev, loading: false }));
+      }
+    } catch (err) {
+      setR2Usage((prev) => ({ ...prev, loading: false, error: err?.message || 'Erro R2' }));
+    }
+  };
+
+  useEffect(() => {
+    refreshR2Usage();
+  }, []);
+
+  const r2Percentage = Math.min(100, (r2Usage.totalBytes / (r2Usage.quotaBytes || 10 * 1024 * 1024 * 1024)) * 100).toFixed(1);
+
   // Calcular métricas do Firebase (Cotas Gratuitas) com memoização para evitar recálculos a cada digitação/render
   const totalStorageBytes = useMemo(() => {
     return eventos.reduce((sum, evt) => {
@@ -289,6 +325,7 @@ export default function AdminDashboard({
       }
       return sum + photos.reduce((fSum, f) => {
         if (!f || f.storage_removido || !(f.storagePath || f.url_storage || f.url)) return fSum;
+        if (f.storageProvider === 'r2' || String(f.url_storage || f.url || '').includes('.r2.dev')) return fSum;
         return fSum + (Number(f.size) || 150 * 1024);
       }, 0);
     }, 0);
@@ -1488,9 +1525,9 @@ export default function AdminDashboard({
 
         return (
         <div className="animate-scale-in">
-          {/* Painel Unificado e Compacto: Armazenamento + Tráfego + Uso Estimado do Storage */}
+          {/* Painel Unificado e Compacto: Armazenamento Firebase + Tráfego + Storage Est. + Cloudflare R2 */}
           <div className="bg-white border border-stone-200/80 rounded-xl p-2.5 sm:p-3 shadow-2xs mb-4 space-y-2">
-            <div className="grid grid-cols-3 divide-x divide-stone-100">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-y-3 sm:gap-y-0 sm:divide-x divide-stone-100">
               {/* 1. Armazenamento */}
               <div className="pr-2 sm:pr-3 space-y-1 min-w-0">
                 <div className="flex items-center justify-between gap-1">
@@ -1553,7 +1590,7 @@ export default function AdminDashboard({
               </div>
 
               {/* 3. Uso Estimado do Storage (Galerias) */}
-              <div className="pl-2 sm:pl-3 space-y-1 min-w-0">
+              <div className="pr-2 sm:px-3 space-y-1 min-w-0">
                 <div className="flex items-center justify-between gap-1">
                   <span className="text-[8px] sm:text-[9px] font-bold uppercase tracking-wider text-stone-500 truncate">
                     Storage Est.
@@ -1580,6 +1617,47 @@ export default function AdminDashboard({
                 <span className="block text-[7.5px] sm:text-[8px] text-stone-400 truncate">
                   de 5 GB galerias
                 </span>
+              </div>
+
+              {/* 4. Cloudflare R2 (10 GB grátis) */}
+              <div className="pl-2 sm:pl-3 space-y-1 min-w-0">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[8px] sm:text-[9px] font-bold uppercase tracking-wider text-stone-500 truncate">
+                    Cloudflare R2
+                  </span>
+                  <span className="text-[8px] sm:text-[9px] font-mono font-bold text-stone-700">
+                    {r2Usage.loading ? '...' : `${r2Percentage}%`}
+                  </span>
+                </div>
+                <p className="text-xs sm:text-sm font-serif-editorial font-semibold text-stone-900 leading-tight truncate">
+                  {r2Usage.loading ? 'Medindo...' : formatBytesCompact(r2Usage.totalBytes)}
+                </p>
+                <div className="w-full bg-stone-100 rounded-full h-1.5 overflow-hidden">
+                  <div
+                    className={`h-full transition-all duration-700 ${
+                      parseFloat(r2Percentage) >= 85
+                        ? 'bg-red-500'
+                        : parseFloat(r2Percentage) >= 65
+                          ? 'bg-amber-500'
+                          : 'bg-emerald-500'
+                    }`}
+                    style={{ width: `${Math.max(1.5, parseFloat(r2Percentage) || 0)}%` }}
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-1 text-[7.5px] sm:text-[8px] text-stone-400">
+                  <span className="truncate" title={r2Usage.error || `${r2Usage.objectCount} arquivos no bucket`}>
+                    {r2Usage.error ? 'Indisponível' : `de 10 GB (${r2Usage.objectCount} arqs)`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={refreshR2Usage}
+                    disabled={r2Usage.loading}
+                    className="font-bold text-stone-500 hover:text-stone-900 underline flex-shrink-0"
+                    title="Atualizar consumo real do bucket R2"
+                  >
+                    ↻
+                  </button>
+                </div>
               </div>
             </div>
           </div>

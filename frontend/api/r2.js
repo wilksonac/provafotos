@@ -150,6 +150,101 @@ async function deleteObjectFromR2({ accountId, accessKeyId, secretAccessKey, buc
   return res.ok || res.status === 404;
 }
 
+async function getR2BucketUsage({ accountId, accessKeyId, secretAccessKey, bucketName }) {
+  const host = `${accountId}.r2.cloudflarestorage.com`;
+  const region = 'auto';
+  const service = 's3';
+  const canonicalUri = `/${rfc3986Encode(bucketName)}`;
+
+  let totalBytes = 0;
+  let objectCount = 0;
+  let continuationToken = '';
+  let truncated = false;
+
+  for (let page = 0; page < 25; page += 1) {
+    const { amzDate, dateStamp } = getAmzDates();
+    const credentialScope = `${dateStamp}/${region}/${service}/aws4_request`;
+
+    const queryPairs = [['list-type', '2'], ['max-keys', '1000']];
+    if (continuationToken) {
+      queryPairs.unshift(['continuation-token', continuationToken]);
+    }
+    queryPairs.sort((a, b) => a[0].localeCompare(b[0]));
+
+    const canonicalQueryString = queryPairs
+      .map(([k, v]) => `${rfc3986Encode(k)}=${rfc3986Encode(v)}`)
+      .join('&');
+
+    const canonicalHeaders =
+      `host:${host}\n` +
+      `x-amz-content-sha256:${EMPTY_PAYLOAD_HASH}\n` +
+      `x-amz-date:${amzDate}\n`;
+    const signedHeaders = 'host;x-amz-content-sha256;x-amz-date';
+
+    const canonicalRequest = [
+      'GET',
+      canonicalUri,
+      canonicalQueryString,
+      canonicalHeaders,
+      signedHeaders,
+      EMPTY_PAYLOAD_HASH
+    ].join('\n');
+
+    const stringToSign = [
+      'AWS4-HMAC-SHA256',
+      amzDate,
+      credentialScope,
+      sha256Hex(canonicalRequest)
+    ].join('\n');
+
+    const signingKey = getSigningKey(secretAccessKey, dateStamp, region, service);
+    const signature = hmacHex(signingKey, stringToSign);
+    const authorization = `AWS4-HMAC-SHA256 Credential=${accessKeyId}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
+
+    const res = await fetch(`https://${host}${canonicalUri}?${canonicalQueryString}`, {
+      method: 'GET',
+      headers: {
+        'x-amz-content-sha256': EMPTY_PAYLOAD_HASH,
+        'x-amz-date': amzDate,
+        Authorization: authorization
+      }
+    });
+
+    if (!res.ok) {
+      throw new Error(`Falha ao consultar uso do R2 (HTTP ${res.status})`);
+    }
+
+    const xml = await res.text();
+    const sizeMatches = xml.match(/<Size>(\d+)<\/Size>/g) || [];
+    for (const tag of sizeMatches) {
+      const val = parseInt(tag.replace(/<\/?Size>/g, ''), 10);
+      if (!Number.isNaN(val)) totalBytes += val;
+    }
+    objectCount += sizeMatches.length;
+
+    const isTrunc = /<IsTruncated>true<\/IsTruncated>/i.test(xml);
+    const tokenMatch = xml.match(/<NextContinuationToken>([^<]+)<\/NextContinuationToken>/);
+    if (isTrunc && tokenMatch && tokenMatch[1]) {
+      continuationToken = tokenMatch[1]
+        .replace(/&amp;/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&apos;/g, "'");
+      if (page === 24) truncated = true;
+    } else {
+      break;
+    }
+  }
+
+  return {
+    totalBytes,
+    objectCount,
+    quotaBytes: 10 * 1024 * 1024 * 1024,
+    truncated
+  };
+}
+
 function sanitizeRelativeKey(rawPath = '') {
   return String(rawPath || '')
     .replace(/\\/g, '/')
@@ -193,6 +288,16 @@ export default async function handler(req, res) {
   try {
     if (action === 'health') {
       return res.status(200).json({ ok: true, provider: 'cloudflare-r2', bucket: config.bucketName });
+    }
+
+    if (action === 'usage') {
+      const usage = await getR2BucketUsage({
+        accountId: config.accountId,
+        accessKeyId: config.accessKeyId,
+        secretAccessKey: config.secretAccessKey,
+        bucketName: config.bucketName
+      });
+      return res.status(200).json({ ok: true, bucket: config.bucketName, ...usage });
     }
 
     if (action === 'presign') {
@@ -261,7 +366,7 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true, deleted, failed });
     }
 
-    return res.status(400).json({ error: `Ação inválida: ${action}. Use 'presign', 'delete' ou 'health'.` });
+    return res.status(400).json({ error: `Ação inválida: ${action}. Use 'presign', 'delete', 'usage' ou 'health'.` });
   } catch (err) {
     console.error('[R2 API] Erro:', err);
     return res.status(500).json({ error: err?.message || 'Erro interno ao comunicar com o Cloudflare R2.' });

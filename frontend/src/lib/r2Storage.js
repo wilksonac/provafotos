@@ -138,3 +138,26 @@ export async function deleteKeysFromR2(keys = []) {
 
   return res.json().catch(() => ({ ok: false, deleted: 0, failed: cleanKeys.length }));
 }
+
+/**
+ * Consulta o uso real (bytes e quantidade de arquivos) do bucket no Cloudflare R2.
+ */
+export async function fetchR2Usage() {
+  const idToken = await getAdminToken();
+  if (!idToken) return null;
+
+  const res = await fetch('/api/r2', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`
+    },
+    body: JSON.stringify({ action: 'usage' })
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.ok) {
+    throw new Error(data?.error || 'Não foi possível consultar o consumo do Cloudflare R2.');
+  }
+  return data;
+}

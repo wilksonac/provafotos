@@ -1,6 +1,7 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import WhatsAppOfficialSettingsCard from './WhatsAppOfficialSettingsCard';
+import { checkMercadoPagoServerConfig } from '../lib/mercadopago';
 
 /**
  * PaymentReport - Relatório e Log Completo de Pagamentos (Fotos Extras)
@@ -25,6 +26,24 @@ export default function PaymentReport({
   const [selectedTxModal, setSelectedTxModal] = useState(null);
   const [isSyncingPix, setIsSyncingPix] = useState(false);
   const [syncPixNotice, setSyncPixNotice] = useState(null);
+  const [hasServerMpToken, setHasServerMpToken] = useState(false);
+  const [checkingServerMpToken, setCheckingServerMpToken] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    checkMercadoPagoServerConfig().then((res) => {
+      if (!active) return;
+      setHasServerMpToken(Boolean(res?.configured));
+      setCheckingServerMpToken(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const hasMercadoPagoToken = Boolean(
+    String(contatoForm?.mercado_pago_token || '').trim() || hasServerMpToken
+  );
 
   const handleSyncPixClick = async () => {
     if (!onSyncMercadoPagoPayments || isSyncingPix) return;
@@ -359,11 +378,11 @@ export default function PaymentReport({
             }`}
           >
             <span>⚙️</span> Configurar Mercado Pago
-            {contatoForm.mercado_pago_token ? (
+            {hasMercadoPagoToken ? (
               <span className="w-2 h-2 rounded-full bg-emerald-500" title="Ativo" />
-            ) : (
+            ) : !checkingServerMpToken ? (
               <span className="w-2 h-2 rounded-full bg-amber-500" title="Pendente" />
-            )}
+            ) : null}
           </button>
         </div>
         </div>
@@ -381,7 +400,7 @@ export default function PaymentReport({
       )}
 
       {/* AVISO SE TOKEN NÃO ESTÁ CONFIGURADO */}
-      {!contatoForm.mercado_pago_token && activeTab === 'report' && (
+      {!checkingServerMpToken && !hasMercadoPagoToken && activeTab === 'report' && (
         <div className="p-3.5 bg-amber-50/90 border border-amber-250 rounded-xl flex items-center justify-between gap-3 text-xs text-amber-900">
           <div className="flex items-center gap-2.5">
             <span className="text-lg">⚠️</span>
@@ -718,11 +737,24 @@ export default function PaymentReport({
                 </p>
               </div>
               <span className={`inline-flex items-center px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider border w-fit ${
-                contatoForm.mercado_pago_token ? 'bg-emerald-50 text-emerald-800 border-emerald-300' : 'bg-amber-50 text-amber-800 border-amber-300'
+                hasMercadoPagoToken ? 'bg-emerald-50 text-emerald-800 border-emerald-300' : 'bg-amber-50 text-amber-800 border-amber-300'
               }`}>
-                {contatoForm.mercado_pago_token ? '✓ Ativo / Configurado' : '⚠️ Token Pendente'}
+                {hasMercadoPagoToken
+                  ? (hasServerMpToken && !String(contatoForm.mercado_pago_token || '').trim()
+                      ? '✓ Ativo via Servidor (Vercel)'
+                      : '✓ Ativo / Configurado')
+                  : '⚠️ Token Pendente'}
               </span>
             </div>
+
+            {hasServerMpToken && !String(contatoForm.mercado_pago_token || '').trim() && (
+              <div className="mb-5 p-3.5 bg-emerald-50/90 border border-emerald-200 rounded-xl flex items-start gap-2.5 text-xs text-emerald-900">
+                <span className="text-base leading-none">✅</span>
+                <span>
+                  <strong>Conectado via Variável de Ambiente (Vercel):</strong> O <code className="bg-emerald-100 px-1 py-0.5 rounded text-[10px]">MERCADO_PAGO_ACCESS_TOKEN</code> já está ativo no servidor. O campo abaixo é opcional e só precisa ser preenchido se você quiser sobrescrever o token pelo painel.
+                </span>
+              </div>
+            )}
 
             <div className="space-y-5">
               {/* Switch de Ativação */}

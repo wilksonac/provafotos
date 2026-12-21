@@ -199,3 +199,21 @@ export async function searchApprovedPixPayments({ accessToken = "", limit = 100 
     return { success: false, error: err.message, results: [] };
   }
 }
+
+/**
+ * Verifica se o Access Token do Mercado Pago está configurado nas variáveis de ambiente do servidor (Vercel).
+ */
+export async function checkMercadoPagoServerConfig() {
+  try {
+    const authHeaders = await getAdminAuthHeaders();
+    const response = await fetch(`${MERCADO_PAGO_ENDPOINT}?action=status`, {
+      method: "GET",
+      headers: { ...authHeaders }
+    });
+    if (!response.ok) return { configured: false };
+    const data = await response.json().catch(() => ({}));
+    return { configured: Boolean(data.configured), source: data.source || null };
+  } catch {
+    return { configured: false };
+  }
+}

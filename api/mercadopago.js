@@ -33,10 +33,11 @@ function pickPublicPixCreate(data) {
 }
 
 module.exports = async function handler(req, res) {
+  const isStatusCheck = req.method === "GET" && req.query && req.query.action === "status";
   const isSearchApproved = req.method === "GET" && req.query && req.query.action === "searchApproved";
 
   let adminCheck = { ok: false };
-  if (isSearchApproved) {
+  if (isStatusCheck || isSearchApproved) {
     adminCheck = await verifyFirebaseAdmin(req);
     if (!adminCheck.ok) {
       return res.status(adminCheck.status).json({ message: adminCheck.error });
@@ -56,6 +57,14 @@ module.exports = async function handler(req, res) {
     process.env.VITE_MERCADO_PAGO_ACCESS_TOKEN ||
     ""
   ).trim();
+
+  if (isStatusCheck) {
+    return res.status(200).json({
+      configured: Boolean(envToken),
+      source: envToken ? "env" : null
+    });
+  }
+
   const headerToken = (adminCheck.ok || isAllowedOrigin(req)) ? String(req.headers["x-mp-token"] || "").trim() : "";
   const accessToken = envToken || headerToken;
 

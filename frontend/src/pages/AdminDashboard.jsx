@@ -181,7 +181,9 @@ export default function AdminDashboard({
   onDeleteActivityLog,
   onClearAllActivityLogs,
   onReopenAlbum,
-  onUpdateClientAlbumLimit
+  onUpdateClientAlbumLimit,
+  isAdminDataLoading = false,
+  onEnsureEventPhotosLoaded = null
 }) {
   const [activeModule, setActiveModule] = useState('prova'); // 'prova' | 'gestao' | 'site'
   const [activeSubTab, setActiveSubTab] = useState('overview'); // 'overview' | 'clients' | 'new-client' | 'new-gallery' | 'history' | 'portfolio' | 'real-weddings' | 'blog'
@@ -278,39 +280,48 @@ export default function AdminDashboard({
     return { hasDownloaded, vezes, fotosCount, lastAt };
   };
   
-  // Calcular métricas do Firebase (Cotas Gratuitas)
-  const totalStorageBytes = eventos.reduce((sum, evt) => {
-    return sum + (evt.fotos || []).reduce((fSum, f) => {
-      if (!f || f.storage_removido || !(f.storagePath || f.url_storage || f.url)) return fSum;
-      return fSum + (Number(f.size) || 150 * 1024);
+  // Calcular métricas do Firebase (Cotas Gratuitas) com memoização para evitar recálculos a cada digitação/render
+  const totalStorageBytes = useMemo(() => {
+    return eventos.reduce((sum, evt) => {
+      const photos = evt.fotos || [];
+      if (evt.fotos_em_lotes && photos.length === 0 && !evt.storage_limpo && (evt.fotos_count || 0) > 0) {
+        return sum + Number(evt.fotos_count) * 150 * 1024;
+      }
+      return sum + photos.reduce((fSum, f) => {
+        if (!f || f.storage_removido || !(f.storagePath || f.url_storage || f.url)) return fSum;
+        return fSum + (Number(f.size) || 150 * 1024);
+      }, 0);
     }, 0);
-  }, 0);
-  
+  }, [eventos]);
+
   const storagePercentage = Math.min(100, (totalStorageBytes / (5 * 1024 * 1024 * 1024)) * 100).toFixed(1);
-  
+
   const todayStr = new Date().toISOString().split('T')[0];
-  let totalDailyViews = 0;
-  const totalBandwidthBytes = eventos.reduce((sum, evt) => {
-    const dailyViews = evt.ultima_visualizacao_data === todayStr ? (evt.views_diarias || 0) : 0;
-    if (dailyViews <= 0) return sum;
-    totalDailyViews += dailyViews;
+  const { totalDailyViews, totalBandwidthBytes } = useMemo(() => {
+    let dailyViewsSum = 0;
+    const bandwidthSum = eventos.reduce((sum, evt) => {
+      const dailyViews = evt.ultima_visualizacao_data === todayStr ? (evt.views_diarias || 0) : 0;
+      if (dailyViews <= 0) return sum;
+      dailyViewsSum += dailyViews;
 
-    const activePhotos = (evt.fotos || []).filter(
-      (f) => f && !f.storage_removido && (f.storagePath || f.url_storage || f.url)
-    );
-    if (activePhotos.length === 0) return sum;
+      const activePhotos = (evt.fotos || []).filter(
+        (f) => f && !f.storage_removido && (f.storagePath || f.url_storage || f.url)
+      );
+      if (activePhotos.length === 0) return sum;
 
-    // Estima o tráfego real considerando virtualização (~35% da grade rolada), miniaturas 420px (~22 KB) e cache longo em revisitas
-    const avgFullBytes = activePhotos.reduce((acc, f) => acc + (Number(f.size) || 120 * 1024), 0) / activePhotos.length;
-    const avgGridItemBytes = activePhotos.reduce((acc, f) => acc + (f.url_thumb ? 22 * 1024 : (Number(f.size) || 110 * 1024)), 0) / activePhotos.length;
-    const viewedInGrid = Math.min(activePhotos.length, Math.max(20, Math.round(activePhotos.length * 0.35)));
-    const openedInLightbox = Math.min(activePhotos.length, 12);
-    const bytesPerUniqueVisit = viewedInGrid * avgGridItemBytes + openedInLightbox * avgFullBytes;
-    const effectiveVisitsAfterCache = dailyViews <= 1 ? dailyViews : 1 + (dailyViews - 1) * 0.35;
+      // Estima o tráfego real considerando virtualização (~35% da grade rolada), miniaturas 420px (~22 KB) e cache longo em revisitas
+      const avgFullBytes = activePhotos.reduce((acc, f) => acc + (Number(f.size) || 120 * 1024), 0) / activePhotos.length;
+      const avgGridItemBytes = activePhotos.reduce((acc, f) => acc + (f.url_thumb ? 22 * 1024 : (Number(f.size) || 110 * 1024)), 0) / activePhotos.length;
+      const viewedInGrid = Math.min(activePhotos.length, Math.max(20, Math.round(activePhotos.length * 0.35)));
+      const openedInLightbox = Math.min(activePhotos.length, 12);
+      const bytesPerUniqueVisit = viewedInGrid * avgGridItemBytes + openedInLightbox * avgFullBytes;
+      const effectiveVisitsAfterCache = dailyViews <= 1 ? dailyViews : 1 + (dailyViews - 1) * 0.35;
 
-    return sum + effectiveVisitsAfterCache * bytesPerUniqueVisit;
-  }, 0);
-  
+      return sum + effectiveVisitsAfterCache * bytesPerUniqueVisit;
+    }, 0);
+    return { totalDailyViews: dailyViewsSum, totalBandwidthBytes: bandwidthSum };
+  }, [eventos, todayStr]);
+
   const bandwidthPercentage = Math.min(100, (totalBandwidthBytes / (1 * 1024 * 1024 * 1024)) * 100).toFixed(1);
   
   // Form states
@@ -435,7 +446,30 @@ export default function AdminDashboard({
     setAutoOpenAssociateEvent({ id: eventId, ts: Date.now() });
   };
 
+  // Carrega fotos em lotes sob demanda apenas quando o usuário abre um modal que precisa da lista de fotos
+  useEffect(() => {
+    if (!onEnsureEventPhotosLoaded) return;
+    if (photosModalEventId) onEnsureEventPhotosLoaded(photosModalEventId);
+  }, [photosModalEventId, onEnsureEventPhotosLoaded]);
+
+  useEffect(() => {
+    if (!onEnsureEventPhotosLoaded) return;
+    if (selectedPhotosModal?.eventId) onEnsureEventPhotosLoaded(selectedPhotosModal.eventId);
+  }, [selectedPhotosModal?.eventId, onEnsureEventPhotosLoaded]);
+
+  useEffect(() => {
+    if (!onEnsureEventPhotosLoaded) return;
+    if (turmaModalEventId) onEnsureEventPhotosLoaded(turmaModalEventId);
+  }, [turmaModalEventId, onEnsureEventPhotosLoaded]);
+
   const toggleExpandEvent = (eventId) => {
+    const willExpand = !expandedEventIds.has(eventId);
+    if (willExpand && onEnsureEventPhotosLoaded) {
+      const evt = eventos.find((e) => e.id === eventId);
+      if (evt && (evt.modo_turma || evt.tipo_galeria === 'turma')) {
+        onEnsureEventPhotosLoaded(eventId);
+      }
+    }
     setExpandedEventIds((prev) => {
       const next = new Set(prev);
       if (next.has(eventId)) {
@@ -1643,7 +1677,11 @@ export default function AdminDashboard({
             };
 
             const getEventStorageBytes = (evt) => {
-              return (evt.fotos || []).reduce((acc, p) => {
+              const photos = evt.fotos || [];
+              if (evt.fotos_em_lotes && photos.length === 0 && !evt.storage_limpo && (evt.fotos_count || 0) > 0) {
+                return Number(evt.fotos_count) * 150 * 1024;
+              }
+              return photos.reduce((acc, p) => {
                 if (p && (p.storagePath || p.url_storage || p.url)) {
                   return acc + (Number(p?.size) || 150 * 1024);
                 }
@@ -2000,7 +2038,26 @@ export default function AdminDashboard({
                   </div>
                 </div>
 
-                {filteredEventos.length === 0 ? (
+                {isAdminDataLoading && eventos.length === 0 ? (
+                  <div className="space-y-2.5">
+                    {[0, 1, 2, 3].map((n) => (
+                      <div key={n} className="border border-stone-200 rounded-xl bg-white p-4 flex items-center justify-between gap-4 animate-pulse">
+                        <div className="flex items-center gap-3 flex-1 min-w-0">
+                          <div className="w-7 h-7 rounded-lg bg-stone-200/80 flex-shrink-0" />
+                          <div className="space-y-2 flex-1 max-w-xs">
+                            <div className="h-4 bg-stone-200/80 rounded w-3/4" />
+                            <div className="h-3 bg-stone-100 rounded w-1/3" />
+                          </div>
+                        </div>
+                        <div className="hidden md:flex items-center gap-2">
+                          <div className="h-7 w-24 bg-stone-100 rounded" />
+                          <div className="h-7 w-24 bg-stone-100 rounded" />
+                          <div className="h-7 w-20 bg-stone-200/70 rounded" />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : filteredEventos.length === 0 ? (
                   <div className="text-center py-12 border border-dashed border-stone-200 rounded-xl bg-stone-50/20 text-stone-400 font-serif-editorial">
                     <p className="text-sm">
                       {gallerySearchQuery.trim()

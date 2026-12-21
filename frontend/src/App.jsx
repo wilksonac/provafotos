@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, lazy, Suspense } from 'react';
-const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
+const loadAdminDashboardModule = () => import('./pages/AdminDashboard');
+const AdminDashboard = lazy(loadAdminDashboardModule);
 const UploadQueue = lazy(() => import('./components/UploadQueue'));
 const PhotoVirtualGrid = lazy(() => import('./components/PhotoVirtualGrid'));
 const AlbumProof3DViewer = lazy(() => import('./components/AlbumProof3DViewer'));
@@ -74,9 +75,29 @@ const defaultPortfolio = [
 ];
 
 export default function App() {
-  // Firestore é a única fonte de dados — estados iniciam vazios
-  const [clientes, setClientes] = useState([]);
-  const [eventos, setEventos] = useState([]);
+  // Firestore é a única fonte de dados — estados iniciam vazios ou com cache local leve para renderização instantânea
+  const [clientes, setClientes] = useState(() => {
+    try {
+      const cached = localStorage.getItem('wilkson_admin_clientes_v1');
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch (e) {}
+    return [];
+  });
+  const [eventos, setEventos] = useState(() => {
+    try {
+      const cached = localStorage.getItem('wilkson_admin_eventos_v1');
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch (e) {}
+    return [];
+  });
+  const [isAdminDataLoading, setIsAdminDataLoading] = useState(false);
+  const loadedChunkEventsRef = React.useRef(new Set());
   const [portfolio, setPortfolio] = useState(() => {
     try {
       const cached = localStorage.getItem('wilkson_portfolio_destaques_v1');
@@ -465,25 +486,49 @@ export default function App() {
     return () => window.removeEventListener('popstate', handleUrlRoute);
   }, []);
 
-  // Sincroniza Clientes e Eventos de forma "Lazy" apenas para Administradores
+  // Sincroniza Clientes e Eventos apenas para Administradores dentro do Painel/Uploader (com cache local e lotes sob demanda)
   useEffect(() => {
     if (!db || !isAdminAuthenticated) {
       setClientes([]);
       setEventos([]);
       setActivityLogs([]);
+      setIsAdminDataLoading(false);
+      loadedChunkEventsRef.current.clear();
       return;
     }
 
-    console.log("[FIREBASE] Administrador autenticado: Iniciando carregamento completo de clientes e eventos...");
+    if (activeTab !== 'admin' && activeTab !== 'uploader') {
+      return;
+    }
+
+    console.log("[FIREBASE] Administrador autenticado: Iniciando carregamento leve de clientes e eventos...");
+    let clientesLoaded = false;
+    let eventosLoaded = false;
+    setIsAdminDataLoading(true);
+    const markAdminSectionLoaded = (section) => {
+      if (section === 'clientes') clientesLoaded = true;
+      if (section === 'eventos') eventosLoaded = true;
+      if (clientesLoaded && eventosLoaded) {
+        setIsAdminDataLoading(false);
+      }
+    };
 
     const unsubscribeClientes = onSnapshot(collection(db, "clientes"), (snapshot) => {
       const docs = [];
-      snapshot.forEach((doc) => {
-        docs.push({ id: doc.id, ...doc.data() });
+      snapshot.forEach((docSnap) => {
+        docs.push({ id: docSnap.id, ...docSnap.data() });
       });
       setClientes(docs);
+      try {
+        const lightweightClients = docs.map(({ id, nome, email, telefone, telefone_normalizado, origem, createdAt }) => ({
+          id, nome, email, telefone, telefone_normalizado, origem, createdAt
+        }));
+        localStorage.setItem('wilkson_admin_clientes_v1', JSON.stringify(lightweightClients));
+      } catch (e) {}
+      markAdminSectionLoaded('clientes');
     }, (error) => {
       console.error("[FIREBASE] Erro ao sincronizar clientes para o admin:", error);
+      markAdminSectionLoaded('clientes');
     });
 
     const defaultCats = [
@@ -553,7 +598,7 @@ export default function App() {
 
       setEventos((prev) => {
         const prevMap = new Map(prev.map((e) => [e.id, e]));
-        return docs.map((d) => {
+        const nextList = docs.map((d) => {
           const existing = prevMap.get(d.id);
           const mergedSelecoes = existing?._visiveisFromChunks
             ? mergeVisiveisIntoSelecoes(d.selecoes_clientes, existing._visiveisFromChunks)
@@ -569,36 +614,19 @@ export default function App() {
             ...(existing?._visiveisFromChunks ? { _visiveisFromChunks: existing._visiveisFromChunks } : {})
           };
         });
+        try {
+          const lightweightEvents = nextList.map(({ fotos, _visiveisFromChunks, ...rest }) => ({
+            ...rest,
+            fotos: rest.fotos_em_lotes ? [] : (Array.isArray(fotos) ? fotos.slice(0, 12) : [])
+          }));
+          localStorage.setItem('wilkson_admin_eventos_v1', JSON.stringify(lightweightEvents));
+        } catch (e) {}
+        return nextList;
       });
-
-      const turmaOrChunkedIds = Array.from(
-        new Set([
-          ...chunkedEventIdsToLoad,
-          ...docs.filter((d) => d.modo_turma || d.tipo_galeria === 'turma').map((d) => d.id)
-        ])
-      );
-
-      if (turmaOrChunkedIds.length > 0) {
-        turmaOrChunkedIds.forEach((evtId) => {
-          loadEventChunkedPhotosWithVisiveis(db, evtId)
-            .then(({ photos: chunkPhotos, visiveisByClient }) => {
-              setEventos((prev) =>
-                prev.map((e) => {
-                  if (e.id !== evtId) return e;
-                  return {
-                    ...e,
-                    fotos: e.fotos_em_lotes ? chunkPhotos : e.fotos,
-                    selecoes_clientes: mergeVisiveisIntoSelecoes(e.selecoes_clientes, visiveisByClient),
-                    _visiveisFromChunks: visiveisByClient
-                  };
-                })
-              );
-            })
-            .catch((err) => console.error(`[FIREBASE] Erro ao carregar lotes da galeria ${evtId}:`, err));
-        });
-      }
+      markAdminSectionLoaded('eventos');
     }, (error) => {
       console.error("[FIREBASE] Erro ao sincronizar eventos para o admin:", error);
+      markAdminSectionLoaded('eventos');
     });
 
     const qLogs = query(
@@ -621,7 +649,36 @@ export default function App() {
       unsubscribeEventos();
       unsubscribeLogs();
     };
-  }, [db, isAdminAuthenticated]);
+  }, [db, isAdminAuthenticated, activeTab]);
+
+  // Carrega fotos em lotes e visíveis de uma galeria específica sob demanda (ao abrir fotos, turma ou upload)
+  const ensureEventPhotosLoaded = async (eventId, force = false) => {
+    if (!db || !eventId) return;
+    if (!force && loadedChunkEventsRef.current.has(eventId)) return;
+    const target = eventos.find((e) => e.id === eventId);
+    if (!target) return;
+    const needsChunks = Boolean(target.fotos_em_lotes || target.modo_turma || target.tipo_galeria === 'turma');
+    if (!needsChunks) return;
+
+    loadedChunkEventsRef.current.add(eventId);
+    try {
+      const { photos: chunkPhotos, visiveisByClient } = await loadEventChunkedPhotosWithVisiveis(db, eventId);
+      setEventos((prev) =>
+        prev.map((e) => {
+          if (e.id !== eventId) return e;
+          return {
+            ...e,
+            fotos: e.fotos_em_lotes ? chunkPhotos : e.fotos,
+            selecoes_clientes: mergeVisiveisIntoSelecoes(e.selecoes_clientes, visiveisByClient),
+            _visiveisFromChunks: visiveisByClient
+          };
+        })
+      );
+    } catch (err) {
+      loadedChunkEventsRef.current.delete(eventId);
+      console.error(`[FIREBASE] Erro ao carregar lotes da galeria ${eventId}:`, err);
+    }
+  };
 
   // Registra acesso do cliente à galeria (uma vez por sessão por galeria/cliente)
   useEffect(() => {
@@ -4059,6 +4116,7 @@ export default function App() {
 
   // Redirecionamento da ação "Fazer Upload" no Dashboard
   const triggerEventUpload = (eventId) => {
+    ensureEventPhotosLoaded(eventId);
     setActiveEventId(eventId);
     setActiveTab('uploader');
   };
@@ -4325,6 +4383,11 @@ export default function App() {
 
   const handleAdminLogout = async () => {
     if (auth) await signOut(auth);
+    try {
+      localStorage.removeItem('wilkson_admin_clientes_v1');
+      localStorage.removeItem('wilkson_admin_eventos_v1');
+    } catch (e) {}
+    loadedChunkEventsRef.current.clear();
     setActiveTab('client');
   };
 
@@ -4340,24 +4403,8 @@ export default function App() {
     ? coverPortfolioPhoto.url
     : (!isLoading ? 'https://images.unsplash.com/photo-1519741497674-611481863552?auto=format&fit=crop&w=1200&q=75&fm=webp' : '');
 
-  // Renderização do Estado de Carregamento Editorial (apenas quando não está na home pública, para não bloquear o First Paint / Speed Index)
-  if (isLoading && activeTab !== 'client') {
-    return (
-      <div className="min-h-screen bg-[#FAF9F6] flex flex-col items-center justify-center font-sans text-stone-900 animate-fade-in">
-        <div className="text-center space-y-4">
-          <div className="w-12 h-12 bg-stone-900 text-white rounded flex items-center justify-center font-serif text-lg tracking-widest shadow-sm mx-auto animate-spin" style={{ animationDuration: '3s' }}>
-            W
-          </div>
-          <p className="text-[10px] font-bold uppercase tracking-[0.3em] text-stone-400">Wilkson Fotografias</p>
-          <div className="flex justify-center items-center gap-1.5 pt-2">
-            <span className="w-1.5 h-1.5 bg-stone-900 rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
-            <span className="w-1.5 h-1.5 bg-stone-900 rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
-            <span className="w-1.5 h-1.5 bg-stone-900 rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
-          </div>
-        </div>
-      </div>
-    );
-  }
+  // Carregamento inicial do portfólio destacado não bloqueia mais outras rotas (Admin, Histórias, Dicas, etc.)
+  // Cada rota possui seu próprio carregamento leve ou skeleton/cache local.
 
   // Renderização específica para Assinatura Digital de Contrato (?contrato=slug)
   if (activeTab === 'contract-sign' && selectedContractSlug) {
@@ -4807,7 +4854,10 @@ export default function App() {
               Seleção
             </button>
             <button
+              onMouseEnter={loadAdminDashboardModule}
+              onFocus={loadAdminDashboardModule}
               onClick={() => {
+                loadAdminDashboardModule();
                 setActiveTab('admin');
                 setLightboxIndex(null);
                 setSelectedWeddingId(null);
@@ -5562,6 +5612,8 @@ export default function App() {
                 activityLogs={activityLogs}
                 onDeleteActivityLog={handleDeleteActivityLog}
                 onClearAllActivityLogs={handleClearAllActivityLogs}
+                isAdminDataLoading={isAdminDataLoading && eventos.length === 0}
+                onEnsureEventPhotosLoaded={ensureEventPhotosLoaded}
               />
             </Suspense>
           )

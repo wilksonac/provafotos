@@ -1,5 +1,5 @@
-const crypto = require('crypto');
-const { verifyFirebaseAdmin, isAllowedOrigin } = require('./_verifyAdmin');
+import crypto from 'crypto';
+import { verifyFirebaseAdmin, isAllowedOrigin } from './_verifyAdmin.js';
 
 const EMPTY_PAYLOAD_HASH = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
 
@@ -162,7 +162,7 @@ function isAllowedKeyPrefix(key) {
   return key.startsWith('eventos/') || key.startsWith('provas_albuns/');
 }
 
-module.exports = async function handler(req, res) {
+export default async function handler(req, res) {
   if (!isAllowedOrigin(req)) {
     return res.status(403).json({ error: 'Origem não autorizada.' });
   }

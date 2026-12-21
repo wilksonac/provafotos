@@ -243,6 +243,7 @@ export default function App() {
 
   // Estados de Autenticação do Administrador (Firebase Auth)
   const [isAdminAuthenticated, setIsAdminAuthenticated] = useState(false);
+  const [isAdminAuthChecked, setIsAdminAuthChecked] = useState(!auth);
   const [adminEmail, setAdminEmail] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
   const [adminLoginError, setAdminLoginError] = useState('');
@@ -486,18 +487,20 @@ export default function App() {
     return () => window.removeEventListener('popstate', handleUrlRoute);
   }, []);
 
-  // Sincroniza Clientes e Eventos apenas para Administradores dentro do Painel/Uploader (com cache local e lotes sob demanda)
+  // Sincroniza Clientes e Eventos apenas para Administradores autenticados (com cache local e lotes sob demanda)
   useEffect(() => {
     if (!db || !isAdminAuthenticated) {
-      setClientes([]);
-      setEventos([]);
-      setActivityLogs([]);
-      setIsAdminDataLoading(false);
-      loadedChunkEventsRef.current.clear();
-      return;
-    }
-
-    if (activeTab !== 'admin' && activeTab !== 'uploader') {
+      if (isAdminAuthChecked && !isAdminAuthenticated) {
+        setClientes([]);
+        setEventos([]);
+        setActivityLogs([]);
+        setIsAdminDataLoading(false);
+        loadedChunkEventsRef.current.clear();
+        try {
+          localStorage.removeItem('wilkson_admin_clientes_v1');
+          localStorage.removeItem('wilkson_admin_eventos_v1');
+        } catch (e) {}
+      }
       return;
     }
 
@@ -649,7 +652,7 @@ export default function App() {
       unsubscribeEventos();
       unsubscribeLogs();
     };
-  }, [db, isAdminAuthenticated, activeTab]);
+  }, [db, isAdminAuthenticated, isAdminAuthChecked]);
 
   // Carrega fotos em lotes e visíveis de uma galeria específica sob demanda (ao abrir fotos, turma ou upload)
   const ensureEventPhotosLoaded = async (eventId, force = false) => {
@@ -4351,9 +4354,13 @@ export default function App() {
 
   // Autenticação do Administrador via Firebase Auth
   useEffect(() => {
-    if (!auth) return;
+    if (!auth) {
+      setIsAdminAuthChecked(true);
+      return;
+    }
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setIsAdminAuthenticated(!!user);
+      setIsAdminAuthChecked(true);
     });
     return () => unsubscribe();
   }, []);

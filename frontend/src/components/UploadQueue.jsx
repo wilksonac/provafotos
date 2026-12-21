@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 
 import { storage } from '../lib/firebase';
 import { ref, uploadBytes, uploadBytesResumable, getDownloadURL } from 'firebase/storage';
+import { isR2Available, uploadBlobToR2 } from '../lib/r2Storage';
 
 const formatBytes = (bytes, decimals = 2) => {
   if (bytes === 0) return '0 Bytes';
@@ -475,14 +476,6 @@ const compressImage = (file, highQuality = false) => {
 };
 
   const realFirebaseUpload = useCallback(async (item) => {
-    if (!storage || !ref || !uploadBytesResumable || !getDownloadURL) {
-      updateFileState(item.id, {
-        status: 'failed',
-        error: "Firebase Storage não configurado."
-      });
-      return;
-    }
-
     try {
       // Mostra progresso inicial indicando compressão
       updateFileState(item.id, { status: 'uploading', progress: 5 });
@@ -499,6 +492,99 @@ const compressImage = (file, highQuality = false) => {
       const isWebp = fileToUpload.type === 'image/webp';
       const storageFileName = isWebp ? `${baseCleanName}.webp` : item.name;
       const storagePath = `eventos/${eventId}/${uploadTimestamp}_${storageFileName}`;
+
+      // Prepara caminho da miniatura
+      let thumbStoragePath = thumbBlob
+        ? `eventos/${eventId}/thumbs/${uploadTimestamp}_${baseCleanName}_thumb.${thumbBlob.type === 'image/webp' ? 'webp' : 'jpg'}`
+        : null;
+
+      // Se reconhecimento facial estiver ligado para este item, indexa na AWS Rekognition em paralelo ao upload
+      let facePromise = Promise.resolve(null);
+      if (item.indexFaces && onSaveFaceDescriptors && eventId) {
+        facePromise = import('../lib/faceRecognition')
+          .then((faceMod) => faceMod.indexPhotoFaceAws(eventId, item.id, item.file || fileToUpload, { maxDim: 1600 }))
+          .catch((err) => {
+            console.warn(`[FACE AWS] Falha isolada ao indexar ${item.name} (upload continua normal):`, err);
+            return null;
+          });
+      }
+
+      const finalizeUpload = async (downloadURL, thumbDownloadURL, storageProvider) => {
+        const faceResult = await facePromise;
+        if (item.indexFaces && faceResult && typeof faceResult.facesCount === 'number' && onSaveFaceDescriptors) {
+          facePendingMapRef.current[item.id] = faceResult.facesCount;
+          if (Object.keys(facePendingMapRef.current).length >= 15) {
+            flushFaceDescriptors();
+          } else {
+            if (faceFlushTimerRef.current) clearTimeout(faceFlushTimerRef.current);
+            faceFlushTimerRef.current = setTimeout(() => flushFaceDescriptors(), 3500);
+          }
+        }
+        updateFileState(item.id, {
+          status: 'completed',
+          progress: 100,
+          url: downloadURL
+        });
+        if (onUploadSuccess) {
+          onUploadSuccess({
+            id: item.id,
+            name: item.name,
+            url: downloadURL,
+            thumbUrl: thumbDownloadURL || '',
+            storagePath,
+            thumbStoragePath: thumbStoragePath || '',
+            storageProvider,
+            size: fileToUpload.size + (thumbBlob?.size || 0),
+            originalSize: item.size,
+            hash: item.hash || null,
+            forceDuplicate: !!item.forceDuplicate,
+            cena: item.categoria || '',
+            destaque: !!item.destaque
+          });
+        }
+        if ((item.targetClientIds && item.targetClientIds.length > 0) || item.isGeneral) {
+          recordTurmaAssignment(item.id, item.targetClientIds, !!item.isGeneral);
+        }
+      };
+
+      // Modo híbrido: usa Cloudflare R2 se estiver configurado no servidor; senão cai no Firebase Storage
+      const useR2 = await isR2Available();
+      if (useR2) {
+        const r2ThumbPromise = thumbBlob && thumbStoragePath
+          ? uploadBlobToR2(thumbStoragePath, thumbBlob)
+              .then((res) => res.url)
+              .catch((err) => {
+                console.warn(`[UPLOAD R2] Miniatura falhou para ${item.name} (usando principal):`, err);
+                thumbStoragePath = null;
+                return null;
+              })
+          : Promise.resolve(null);
+
+        const [mainR2, thumbR2Url] = await Promise.all([
+          uploadBlobToR2(storagePath, fileToUpload, {
+            onProgress: (loaded, total) => {
+              const progress = Math.round((loaded / total) * 100);
+              updateFileState(item.id, {
+                progress: Math.max(5, progress),
+                bytesTransferred: loaded,
+                totalBytes: total
+              });
+            },
+            onRegisterCancel: (cancelFn) => {
+              uploadTasksRef.current[item.id] = { cancel: cancelFn };
+            }
+          }),
+          r2ThumbPromise
+        ]);
+
+        await finalizeUpload(mainR2.url, thumbR2Url, 'r2');
+        return;
+      }
+
+      if (!storage || !ref || !uploadBytesResumable || !getDownloadURL) {
+        throw new Error('Firebase Storage não configurado.');
+      }
+
       const storageRef = ref(storage, storagePath);
       const uploadMetadata = {
         contentType: fileToUpload.type || 'image/webp',
@@ -506,11 +592,8 @@ const compressImage = (file, highQuality = false) => {
       };
 
       // Envia a miniatura em paralelo (arquivo bem leve, ~15-25 KB)
-      let thumbStoragePath = null;
       let thumbUploadPromise = Promise.resolve(null);
-      if (thumbBlob && uploadBytes) {
-        const isThumbWebp = thumbBlob.type === 'image/webp';
-        thumbStoragePath = `eventos/${eventId}/thumbs/${uploadTimestamp}_${baseCleanName}_thumb.${isThumbWebp ? 'webp' : 'jpg'}`;
+      if (thumbBlob && uploadBytes && thumbStoragePath) {
         const thumbRef = ref(storage, thumbStoragePath);
         const thumbMetadata = {
           contentType: thumbBlob.type || 'image/webp',
@@ -521,17 +604,6 @@ const compressImage = (file, highQuality = false) => {
           .catch((err) => {
             console.warn(`[UPLOAD] Miniatura falhou para ${item.name} (usando imagem principal):`, err);
             thumbStoragePath = null;
-            return null;
-          });
-      }
-
-      // Se reconhecimento facial estiver ligado para este item, indexa na AWS Rekognition em paralelo ao upload
-      let facePromise = Promise.resolve(null);
-      if (item.indexFaces && onSaveFaceDescriptors && eventId) {
-        facePromise = import('../lib/faceRecognition')
-          .then((faceMod) => faceMod.indexPhotoFaceAws(eventId, item.id, item.file || fileToUpload, { maxDim: 1600 }))
-          .catch((err) => {
-            console.warn(`[FACE AWS] Falha isolada ao indexar ${item.name} (upload continua normal):`, err);
             return null;
           });
       }
@@ -559,44 +631,11 @@ const compressImage = (file, highQuality = false) => {
         },
         async () => {
           try {
-            const [downloadURL, thumbDownloadURL, faceResult] = await Promise.all([
+            const [downloadURL, thumbDownloadURL] = await Promise.all([
               getDownloadURL(uploadTask.snapshot.ref),
-              thumbUploadPromise,
-              facePromise
+              thumbUploadPromise
             ]);
-            if (item.indexFaces && faceResult && typeof faceResult.facesCount === 'number' && onSaveFaceDescriptors) {
-              facePendingMapRef.current[item.id] = faceResult.facesCount;
-              if (Object.keys(facePendingMapRef.current).length >= 15) {
-                flushFaceDescriptors();
-              } else {
-                if (faceFlushTimerRef.current) clearTimeout(faceFlushTimerRef.current);
-                faceFlushTimerRef.current = setTimeout(() => flushFaceDescriptors(), 3500);
-              }
-            }
-            updateFileState(item.id, {
-              status: 'completed',
-              progress: 100,
-              url: downloadURL
-            });
-            if (onUploadSuccess) {
-              onUploadSuccess({
-                id: item.id,
-                name: item.name,
-                url: downloadURL,
-                thumbUrl: thumbDownloadURL || '',
-                storagePath,
-                thumbStoragePath: thumbStoragePath || '',
-                size: fileToUpload.size + (thumbBlob?.size || 0),
-                originalSize: item.size,
-                hash: item.hash || null,
-                forceDuplicate: !!item.forceDuplicate,
-                cena: item.categoria || '',
-                destaque: !!item.destaque
-              });
-            }
-            if ((item.targetClientIds && item.targetClientIds.length > 0) || item.isGeneral) {
-              recordTurmaAssignment(item.id, item.targetClientIds, !!item.isGeneral);
-            }
+            await finalizeUpload(downloadURL, thumbDownloadURL, 'firebase');
           } catch (err) {
             console.error(`[UPLOAD] ❌ Erro ao obter URL de ${item.name}:`, err);
             updateFileState(item.id, {

@@ -80,10 +80,25 @@ export default function WhatsAppOfficialSettingsCard({ contatoForm, setContatoFo
     setTesting(true);
     setTestFeedback(null);
     try {
+      const tplName = testTemplate.trim() || 'hello_world';
+      const tplConvite = String(contatoForm.wa_tpl_convite || 'convite_galeria').trim();
+      const tplPixCli = String(contatoForm.wa_tpl_pix_cliente || 'confirmacao_pix').trim();
+      const tplPixAdm = String(contatoForm.wa_tpl_pix_admin || 'aviso_admin_pix').trim();
+      let sampleParams = [];
+      if (tplName !== 'hello_world') {
+        if (tplName === tplConvite) {
+          sampleParams = ['Cliente Teste', 'Galeria Teste', 'https://wilksonfotografias.com.br'];
+        } else if (tplName === tplPixCli || tplName === tplPixAdm) {
+          sampleParams = ['Cliente Teste', 'Galeria Teste', 'R$ 150,00'];
+        } else {
+          sampleParams = ['Cliente Teste', 'Galeria Teste', '25 fotos'];
+        }
+      }
       const res = await testOfficialWhatsApp({
         contato: contatoForm,
         to: testPhone.trim(),
-        templateName: testTemplate.trim() || 'hello_world',
+        templateName: tplName,
+        bodyParams: sampleParams,
       });
       const msgId = res?.data?.messages?.[0]?.id || '';
       setTestFeedback({

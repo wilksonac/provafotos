@@ -364,6 +364,7 @@ export default function AdminDashboard({
   // Form states
   const [clientForm, setClientForm] = useState({ nome: '', email: '', telefone: '', senha: '' });
   const [contatoForm, setContatoForm] = useState({
+    ...(contato || {}),
     telefone: contato?.telefone || '',
     whatsapp: contato?.whatsapp || '',
     instagram: contato?.instagram || '',
@@ -377,6 +378,7 @@ export default function AdminDashboard({
   React.useEffect(() => {
     if (contato) {
       setContatoForm({
+        ...contato,
         telefone: contato.telefone || '',
         whatsapp: contato.whatsapp || '',
         instagram: contato.instagram || '',
@@ -2500,7 +2502,7 @@ export default function AdminDashboard({
                                       </div>
                                       <div className="px-1" title="Total de fotos na galeria">
                                         <span className="block text-[7.5px] uppercase tracking-wider text-stone-400 font-bold">Fotos</span>
-                                        <span className="text-[10px] font-semibold text-stone-800">{photosCount}</span>
+                                        <span className="text-[10px] font-semibold text-stone-800">{effectivePhotosCount}</span>
                                       </div>
                                       <div className="px-1" title="Total de clientes vinculados">
                                         <span className="block text-[7.5px] uppercase tracking-wider text-stone-400 font-bold">Clientes</span>
@@ -3539,7 +3541,7 @@ export default function AdminDashboard({
                                         onClick={() => setPhotosModalEventId(evento.id)}
                                         className="min-h-[38px] sm:min-h-0 py-2 sm:py-1.5 px-2.5 border border-stone-250 hover:bg-stone-50 text-stone-700 rounded-lg sm:rounded text-[10px] font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-1"
                                       >
-                                        <span>📷 Fotos ({photosCount})</span>
+                                        <span>📷 Fotos ({effectivePhotosCount})</span>
                                       </button>
 
                                       {/* Compartilhar */}

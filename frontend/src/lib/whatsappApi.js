@@ -17,7 +17,7 @@ export function isOfficialWhatsAppReady(contato) {
   return Boolean(contato && contato.wa_oficial_ativo);
 }
 
-export async function testOfficialWhatsApp({ contato, to, templateName = 'hello_world', languageCode }) {
+export async function testOfficialWhatsApp({ contato, to, templateName = 'hello_world', languageCode, bodyParams = [] }) {
   const authHeader = await getAdminAuthHeader();
   const resp = await fetch('/api/whatsapp', {
     method: 'POST',
@@ -32,6 +32,7 @@ export async function testOfficialWhatsApp({ contato, to, templateName = 'hello_
       to,
       templateName,
       languageCode: languageCode || (templateName === 'hello_world' ? 'en_US' : 'pt_BR'),
+      bodyParams: Array.isArray(bodyParams) ? bodyParams : [],
     }),
   });
   const data = await resp.json().catch(() => ({}));

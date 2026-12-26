@@ -362,7 +362,7 @@ export default function AdminDashboard({
   const bandwidthPercentage = Math.min(100, (totalBandwidthBytes / (1 * 1024 * 1024 * 1024)) * 100).toFixed(1);
   
   // Form states
-  const [clientForm, setClientForm] = useState({ nome: '', email: '', telefone: '', senha: '' });
+  const [clientForm, setClientForm] = useState({ nome: '', email: '', telefone: '', senha: '', cliente_coc: false });
   const [contatoForm, setContatoForm] = useState({
     ...(contato || {}),
     telefone: contato?.telefone || '',
@@ -459,6 +459,7 @@ export default function AdminDashboard({
   const [galleryClientSearch, setGalleryClientSearch] = useState({}); // { [eventId]: string }
   const [galleryClientFilter, setGalleryClientFilter] = useState({}); // { [eventId]: 'all' | 'finalizada' | 'aberto' | 'pago' | 'pendente_pgto' }
   const [clientSearchQuery, setClientSearchQuery] = useState('');
+  const [clientTagFilter, setClientTagFilter] = useState('all'); // 'all' | 'coc' | 'other'
   const [modalClientSearch, setModalClientSearch] = useState('');
   const [shareModalClientSearch, setShareModalClientSearch] = useState('');
 
@@ -886,10 +887,11 @@ export default function AdminDashboard({
     
     onAddCliente({
       id: editingClientId || undefined,
-      ...clientForm
+      ...clientForm,
+      cliente_coc: Boolean(clientForm.cliente_coc)
     });
     
-    setClientForm({ nome: '', email: '', telefone: '', senha: '' });
+    setClientForm({ nome: '', email: '', telefone: '', senha: '', cliente_coc: false });
     setEditingClientId(null);
     setActiveSubTab('clients'); // Redireciona para a lista de clientes para ver o cadastro!
   };
@@ -3790,14 +3792,76 @@ export default function AdminDashboard({
       {/* Sub-tab 2: Clientes */}
       {activeSubTab === 'clients' && (() => {
         const q = (clientSearchQuery || '').trim().toLowerCase();
+        const cocCount = clientes.filter((c) => Boolean(c.cliente_coc)).length;
+        const otherCount = clientes.length - cocCount;
         const filteredClients = clientes.filter((c) => {
+          if (clientTagFilter === 'coc' && !c.cliente_coc) return false;
+          if (clientTagFilter === 'other' && c.cliente_coc) return false;
           if (!q) return true;
           return (
             (c.nome || '').toLowerCase().includes(q) ||
             (c.email || '').toLowerCase().includes(q) ||
-            (c.telefone || '').toLowerCase().includes(q)
+            (c.telefone || '').toLowerCase().includes(q) ||
+            (c.aluno_nome || '').toLowerCase().includes(q)
           );
         });
+
+        const handleCopyFilteredPhones = () => {
+          const phones = Array.from(
+            new Set(
+              filteredClients
+                .map((c) => String(c.telefone || c.telefone_normalizado || '').replace(/\D/g, ''))
+                .filter((d) => d.length >= 10)
+                .map((d) => (d.startsWith('55') && d.length >= 12 ? d : `55${d}`))
+            )
+          );
+          if (phones.length === 0) {
+            showAdminToast('Nenhum telefone válido encontrado na lista filtrada.', 'error');
+            return;
+          }
+          navigator.clipboard.writeText(phones.join('\n')).then(() => {
+            showAdminToast(`${phones.length} WhatsApp(s) copiado(s) para a área de transferência!`, 'success');
+          }).catch(() => {
+            showAdminToast('Não foi possível copiar para a área de transferência.', 'error');
+          });
+        };
+
+        const handleExportFilteredCsv = () => {
+          if (filteredClients.length === 0) return;
+          const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+          const header = ['Nome', 'Responsavel', 'Aluno', 'Telefone', 'Email', 'COC'].join(';');
+          const rows = filteredClients.map((c) => [
+            esc(c.nome || ''),
+            esc(c.responsavel_nome || ''),
+            esc(c.aluno_nome || ''),
+            esc(c.telefone || ''),
+            esc(c.email || ''),
+            esc(c.cliente_coc ? 'SIM' : 'NAO')
+          ].join(';'));
+          const blob = new Blob(['\uFEFF' + [header, ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = clientTagFilter === 'coc' ? 'clientes_coc.csv' : 'clientes.csv';
+          a.click();
+          URL.revokeObjectURL(url);
+          showAdminToast(`Lista exportada (${filteredClients.length} clientes).`, 'success');
+        };
+
+        const handleToggleClientCoc = (cliente) => {
+          if (!onAddCliente) return;
+          const nextVal = !cliente.cliente_coc;
+          onAddCliente({
+            id: cliente.id,
+            cliente_coc: nextVal
+          });
+          showAdminToast(
+            nextVal
+              ? `"${cliente.nome}" marcado como Cliente COC.`
+              : `"${cliente.nome}" removido da tag COC.`,
+            'success'
+          );
+        };
 
         // Identifica clientes presentes no Histórico (activityLogs) que ainda não constam na coleção `clientes`
         const existingClientIds = new Set(clientes.map((c) => c.id));
@@ -4079,6 +4143,66 @@ export default function AdminDashboard({
                   </div>
                 </div>
 
+                {/* Filtro rápido COC / Outros + Ações para Promoções */}
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-stone-50/80 border border-stone-200/80 rounded-xl px-3 py-2">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-[10px] font-bold uppercase tracking-widest text-stone-400 mr-1">
+                      Filtrar:
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setClientTagFilter('all')}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                        clientTagFilter === 'all'
+                          ? 'bg-stone-900 text-white'
+                          : 'bg-white text-stone-600 border border-stone-200 hover:bg-stone-100'
+                      }`}
+                    >
+                      Todos ({clientes.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setClientTagFilter('coc')}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                        clientTagFilter === 'coc'
+                          ? 'bg-emerald-700 text-white'
+                          : 'bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100'
+                      }`}
+                    >
+                      🏫 Somente COC ({cocCount})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setClientTagFilter('other')}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                        clientTagFilter === 'other'
+                          ? 'bg-stone-800 text-white'
+                          : 'bg-white text-stone-600 border border-stone-200 hover:bg-stone-100'
+                      }`}
+                    >
+                      Outros ({otherCount})
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={handleCopyFilteredPhones}
+                      className="px-2.5 py-1 bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-300 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer"
+                      title="Copia todos os números de WhatsApp da lista filtrada (um por linha) para enviar promoções"
+                    >
+                      📋 Copiar WhatsApps ({filteredClients.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleExportFilteredCsv}
+                      className="px-2.5 py-1 bg-white hover:bg-stone-100 text-stone-700 border border-stone-250 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer"
+                      title="Exporta a lista filtrada em CSV (Excel/planilha)"
+                    >
+                      📥 Exportar CSV
+                    </button>
+                  </div>
+                </div>
+
                 {filteredClients.length === 0 ? (
                   <div className="text-center py-12 border border-dashed border-stone-200 rounded-xl bg-stone-50/20 text-stone-400 font-serif-editorial">
                     <p className="text-sm">Nenhum cliente encontrado para "{clientSearchQuery}".</p>
@@ -4116,7 +4240,21 @@ export default function AdminDashboard({
                               className={`${idx % 2 === 1 ? 'bg-stone-100/70' : 'bg-white'} hover:bg-stone-200/50 transition-colors`}
                             >
                               <td className="py-4 px-6 font-semibold text-stone-900">
-                                <div>{cliente.nome}</div>
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span>{cliente.nome}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleClientCoc(cliente)}
+                                    title={cliente.cliente_coc ? 'Cliente COC (clique para remover a marcação)' : 'Clique para marcar como Cliente COC'}
+                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border transition-colors cursor-pointer ${
+                                      cliente.cliente_coc
+                                        ? 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100'
+                                        : 'bg-stone-50 border-stone-200 text-stone-400 hover:text-stone-700 hover:border-stone-300'
+                                    }`}
+                                  >
+                                    {cliente.cliente_coc ? '🏫 COC' : '+ COC'}
+                                  </button>
+                                </div>
                                 {(cliente.aluno_nome || cliente.responsavel_nome) && (
                                   <div className="mt-1 flex items-center gap-1.5 flex-wrap text-[11px] font-normal">
                                     {cliente.aluno_nome && (
@@ -4172,9 +4310,10 @@ export default function AdminDashboard({
                                     onClick={() => {
                                       setClientForm({
                                         nome: cliente.nome,
-                                        email: cliente.email,
-                                        telefone: cliente.telefone,
-                                        senha: cliente.senha || ''
+                                        email: cliente.email || '',
+                                        telefone: cliente.telefone || '',
+                                        senha: cliente.senha || '',
+                                        cliente_coc: Boolean(cliente.cliente_coc)
                                       });
                                       setEditingClientId(cliente.id);
                                       setActiveSubTab('new-client');
@@ -4277,6 +4416,18 @@ export default function AdminDashboard({
               className="w-full px-4 py-2 border border-stone-200 rounded text-sm focus:outline-none focus:border-stone-900 bg-stone-50/30"
             />
           </div>
+
+          <label className="flex items-center gap-2.5 p-3 rounded-lg border border-emerald-200 bg-emerald-50/50 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={Boolean(clientForm.cliente_coc)}
+              onChange={(e) => setClientForm({ ...clientForm, cliente_coc: e.target.checked })}
+              className="w-4 h-4 accent-emerald-700 rounded cursor-pointer"
+            />
+            <span className="text-xs font-semibold text-emerald-900">
+              🏫 Cliente Escola COC <span className="font-normal text-emerald-700">(permite filtrar para promoções exclusivas COC)</span>
+            </span>
+          </label>
 
           <div className="pt-2 flex gap-3">
             <button

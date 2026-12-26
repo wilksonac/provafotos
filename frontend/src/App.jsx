@@ -959,17 +959,22 @@ export default function App() {
       }
     }
 
+    const existingById = newClientData.id
+      ? (clientes || []).find((c) => c.id === newClientData.id)
+      : null;
+
     const newClient = {
+      ...(existingById || {}),
       id: newClientData.id || `cli_${Date.now()}`,
-      origem: newClientData.origem || 'admin',
-      createdAt: newClientData.createdAt || new Date().toISOString(),
+      origem: newClientData.origem || existingById?.origem || 'admin',
+      createdAt: newClientData.createdAt || existingById?.createdAt || new Date().toISOString(),
       ...newClientData,
-      email: normEmail,
-      telefone_normalizado: normPhone
+      email: newClientData.email !== undefined ? normEmail : (existingById?.email || ''),
+      telefone_normalizado: newClientData.telefone !== undefined ? normPhone : (existingById?.telefone_normalizado || '')
     };
     
     if (db) {
-      setDoc(doc(db, "clientes", newClient.id), newClient)
+      setDoc(doc(db, "clientes", newClient.id), newClient, { merge: true })
         .then(() => console.log("[FIREBASE] Cliente salvo:", newClient.id))
         .catch(err => console.error("[FIREBASE] Erro ao salvar cliente:", err));
     }

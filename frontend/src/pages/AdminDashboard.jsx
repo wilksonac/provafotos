@@ -4,6 +4,7 @@ import SearchableClientSelect from '../components/SearchableClientSelect';
 import WhatsAppOfficialSettingsCard from '../components/WhatsAppOfficialSettingsCard';
 import { isOfficialWhatsAppReady, sendOfficialGalleryLink } from '../lib/whatsappApi';
 import { fetchR2Usage } from '../lib/r2Storage';
+import { countPendingAnnualOpportunities } from '../lib/annualEvents';
 const PaymentReport = lazy(() => import('../components/PaymentReport'));
 const ActivityHistory = lazy(() => import('../components/ActivityHistory'));
 const HdArchiveSearch = lazy(() => import('../components/HdArchiveSearch'));
@@ -407,6 +408,11 @@ export default function AdminDashboard({
 
   // Categoria de Galeria & Download
   const [tipoGaleria, setTipoGaleria] = useState(categoriasGaleria[0] || 'Ensaios');
+  const [eventoAnual, setEventoAnual] = useState(
+    String(categoriasGaleria[0] || '').toLowerCase().trim() === 'infantil'
+  );
+  const [eventoAnualTouched, setEventoAnualTouched] = useState(false);
+  const [dataReferenciaAnual, setDataReferenciaAnual] = useState('');
   const [permitirDownload, setPermitirDownload] = useState(false);
   const [acessoRestrito, setAcessoRestrito] = useState(false);
   const [permitirAutoCadastro, setPermitirAutoCadastro] = useState(true);
@@ -963,6 +969,8 @@ export default function AdminDashboard({
         marca_dagua_expandida: marcaDaguaExpandida,
         marca_dagua_estilo: marcaDaguaEstilo,
         tipo_galeria: tipoGaleria,
+        evento_anual: Boolean(eventoAnual),
+        data_referencia_anual: eventoAnual && dataReferenciaAnual ? dataReferenciaAnual : '',
         permitir_download: permitirDownload,
         acesso_restrito: acessoRestrito,
         permitir_auto_cadastro: permitirAutoCadastro,
@@ -991,6 +999,8 @@ export default function AdminDashboard({
         marca_dagua_expandida: marcaDaguaExpandida,
         marca_dagua_estilo: marcaDaguaEstilo,
         tipo_galeria: tipoGaleria,
+        evento_anual: Boolean(eventoAnual),
+        data_referencia_anual: eventoAnual && dataReferenciaAnual ? dataReferenciaAnual : '',
         permitir_download: permitirDownload,
         pagamento_extras_confirmado: false,
         acesso_restrito: acessoRestrito,
@@ -1019,6 +1029,9 @@ export default function AdminDashboard({
     setMarcaDaguaExpandida(true);
     setMarcaDaguaEstilo('leve');
     setTipoGaleria(categoriasGaleria[0] || 'Ensaios');
+    setEventoAnual(String(categoriasGaleria[0] || '').toLowerCase().trim() === 'infantil');
+    setEventoAnualTouched(false);
+    setDataReferenciaAnual('');
     setPermitirDownload(true);
     setAcessoRestrito(false);
     setPermitirAutoCadastro(true);
@@ -1054,6 +1067,9 @@ export default function AdminDashboard({
     setMarcaDaguaExpandida(evento.marca_dagua_expandida !== undefined ? !!evento.marca_dagua_expandida : true);
     setMarcaDaguaEstilo(evento.marca_dagua_estilo || 'leve');
     setTipoGaleria(getGalleryCategoryLabel(evento.tipo_galeria));
+    setEventoAnual(Boolean(evento.evento_anual));
+    setEventoAnualTouched(true);
+    setDataReferenciaAnual(evento.data_referencia_anual || '');
     setPermitirDownload(evento.permitir_download !== undefined ? !!evento.permitir_download : false);
     setAcessoRestrito(!!evento.acesso_restrito);
     setPermitirAutoCadastro(evento.permitir_auto_cadastro !== undefined ? !!evento.permitir_auto_cadastro : true);
@@ -1394,7 +1410,12 @@ export default function AdminDashboard({
                     : 'bg-rose-50 hover:bg-rose-100 text-rose-900 border-rose-200/70'
                 }`}
               >
-                <span>✉️</span> E-mails Auto
+                <span>✉️</span> E-mails & Promoções
+                {countPendingAnnualOpportunities(eventos, 30) > 0 && (
+                  <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[9px] font-extrabold leading-tight">
+                    {countPendingAnnualOpportunities(eventos, 30)}
+                  </span>
+                )}
               </button>
               <button
                 onClick={() => {
@@ -2423,6 +2444,15 @@ export default function AdminDashboard({
                                   <span className="text-[8px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded bg-stone-100 text-stone-700 border border-stone-200/70 flex-shrink-0">
                                     {getGalleryCategoryLabel(evento.tipo_galeria)}
                                   </span>
+
+                                  {evento.evento_anual && (
+                                    <span
+                                      className="text-[8px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded border bg-rose-50 border-rose-200 text-rose-800 flex-shrink-0"
+                                      title="Evento recorrente anual — entra nos alertas de promoção ~30 dias antes"
+                                    >
+                                      🔁 Anual
+                                    </span>
+                                  )}
 
                                   <span className={`text-[8px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded border flex-shrink-0 ${
                                     evento.acesso_restrito
@@ -4486,7 +4516,13 @@ export default function AdminDashboard({
               <select
                 required
                 value={tipoGaleria}
-                onChange={(e) => setTipoGaleria(e.target.value)}
+                onChange={(e) => {
+                  const nextCat = e.target.value;
+                  setTipoGaleria(nextCat);
+                  if (!editingEventId && !eventoAnualTouched) {
+                    setEventoAnual(String(nextCat).toLowerCase().trim() === 'infantil');
+                  }
+                }}
                 className="w-full px-4 py-2 border border-stone-200 rounded text-sm focus:outline-none focus:border-stone-900 bg-white cursor-pointer"
               >
                 {tipoGaleria && !categoriasGaleria.some(c => c.toLowerCase() === String(tipoGaleria).toLowerCase()) && (
@@ -5127,6 +5163,57 @@ export default function AdminDashboard({
             />
           </div>
 
+          {/* Evento Recorrente Anual (Promoção ~30 dias antes) */}
+          <div className="p-3.5 border border-rose-200/80 rounded-lg bg-rose-50/40 space-y-2.5">
+            <label className="flex items-start gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={eventoAnual}
+                onChange={(e) => {
+                  setEventoAnual(e.target.checked);
+                  setEventoAnualTouched(true);
+                }}
+                className="mt-0.5 rounded border-rose-300 text-rose-700 focus:ring-rose-600"
+              />
+              <div>
+                <span className="block text-xs font-bold text-stone-900">
+                  🔁 Evento recorrente anual (avisar para promoção ~30 dias antes)
+                </span>
+                <span className="block text-[11px] text-stone-600 mt-0.5">
+                  Ideal para festas infantis, aniversários, ensaios anuais ou eventos que se repetem todo ano. Vem marcado automaticamente na categoria Infantil.
+                </span>
+              </div>
+            </label>
+
+            {eventoAnual && (
+              <div className="pt-1 pl-6">
+                <label className="block text-[10px] font-bold uppercase tracking-widest text-stone-500 mb-1">
+                  Data de Referência do Evento (opcional)
+                </label>
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                  <input
+                    type="date"
+                    value={dataReferenciaAnual}
+                    onChange={(e) => setDataReferenciaAnual(e.target.value)}
+                    className="w-full sm:w-56 px-3 py-1.5 border border-stone-200 rounded text-sm focus:outline-none focus:border-stone-900 bg-white cursor-pointer"
+                  />
+                  {dataReferenciaAnual && (
+                    <button
+                      type="button"
+                      onClick={() => setDataReferenciaAnual('')}
+                      className="text-[10px] font-bold uppercase tracking-wider text-stone-500 hover:text-stone-900 underline self-start sm:self-center"
+                    >
+                      Usar data da galeria
+                    </button>
+                  )}
+                </div>
+                <p className="text-[10px] text-stone-500 mt-1">
+                  Se deixar em branco, o sistema usa automaticamente a data da galeria ({galleryForm.data || 'não definida'}). Preencha aqui apenas se a data real da festa/aniversário for diferente.
+                </p>
+              </div>
+            )}
+          </div>
+
           <div className="pt-2 flex gap-3">
             <button
               type="button"
@@ -5474,7 +5561,13 @@ export default function AdminDashboard({
             </div>
           }
         >
-          <EmailRemindersAdminTab onNotify={showAdminToast} />
+          <EmailRemindersAdminTab
+            onNotify={showAdminToast}
+            eventos={eventos}
+            clientes={clientes}
+            onUpdateEvento={onUpdateEvento}
+            onOpenWhatsApp={openWhatsAppSmart}
+          />
         </Suspense>
       )}
 

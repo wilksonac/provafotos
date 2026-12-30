@@ -4,7 +4,7 @@ service firebase.storage {
     function isAdmin() {
       return request.auth != null
         && request.auth.token.email != null
-        && request.auth.token.email.lower() == 'wilksonfotografias@gmail.com';
+        && request.auth.token.email.lower() == 'wilkson@gmail.com';
     }
 
     // Leitura das imagens das galerias e portfólio; escrita pública estritamente bloqueada (somente Admin)

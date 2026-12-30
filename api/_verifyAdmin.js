@@ -47,7 +47,7 @@ async function verifyFirebaseAdmin(req) {
     const allowedEmailsRaw = (
       process.env.ADMIN_EMAILS ||
       process.env.VITE_ADMIN_EMAILS ||
-      "wilksonfotografias@gmail.com"
+      "wilkson@gmail.com"
     ).trim();
     if (allowedEmailsRaw) {
       const allowedSet = new Set(

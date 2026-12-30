@@ -51,7 +51,7 @@ import {
 
 // Allowlist de contas administradoras autorizadas no painel
 const ADMIN_ALLOWLIST = String(
-  import.meta.env.VITE_ADMIN_EMAILS || 'wilksonfotografias@gmail.com'
+  import.meta.env.VITE_ADMIN_EMAILS || 'wilkson@gmail.com'
 )
   .split(',')
   .map((e) => e.trim().toLowerCase())

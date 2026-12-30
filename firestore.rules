@@ -6,7 +6,7 @@ service cloud.firestore {
     function isAdmin() {
       return request.auth != null
         && request.auth.token.email != null
-        && request.auth.token.email.lower() == 'wilksonfotografias@gmail.com';
+        && request.auth.token.email.lower() == 'wilkson@gmail.com';
     }
 
     // Cofre privado de integrações (tokens Mercado Pago, WhatsApp API, etc.)

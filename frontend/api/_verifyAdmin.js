@@ -43,8 +43,12 @@ export async function verifyFirebaseAdmin(req) {
       return { ok: false, status: 401, error: "Usuário administrador não encontrado." };
     }
 
-    // Se ADMIN_EMAILS estiver definida na Vercel, restringe aos e-mails listados
-    const allowedEmailsRaw = (process.env.ADMIN_EMAILS || "").trim();
+    // Allowlist estrita de administradores (usa ADMIN_EMAILS na Vercel ou fallback oficial do admin)
+    const allowedEmailsRaw = (
+      process.env.ADMIN_EMAILS ||
+      process.env.VITE_ADMIN_EMAILS ||
+      "wilkson@gmail.com"
+    ).trim();
     if (allowedEmailsRaw) {
       const allowedSet = new Set(
         allowedEmailsRaw.split(",").map((e) => e.trim().toLowerCase()).filter(Boolean)

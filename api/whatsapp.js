@@ -84,9 +84,10 @@ module.exports = async function handler(req, res) {
   const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
   const action = String(body.action || "").trim();
 
-  // Credenciais: prioriza env vars da Vercel; permite fallback do painel Admin apenas para origem autorizada
-  const headerToken = allowedOrigin ? String(req.headers["x-wa-token"] || "").trim() : "";
-  const headerPhoneId = allowedOrigin ? String(req.headers["x-wa-phone-id"] || "").trim() : "";
+  // Credenciais: prioriza env vars da Vercel; fallback via header permitido apenas para ações autenticadas de Admin
+  const isAdminAction = action === "test" || action === "send_gallery_link";
+  const headerToken = isAdminAction && allowedOrigin ? String(req.headers["x-wa-token"] || "").trim() : "";
+  const headerPhoneId = isAdminAction && allowedOrigin ? String(req.headers["x-wa-phone-id"] || "").trim() : "";
   const token = (process.env.META_WHATSAPP_TOKEN || headerToken).trim();
   const phoneId = (process.env.META_WHATSAPP_PHONE_ID || headerPhoneId).trim();
 

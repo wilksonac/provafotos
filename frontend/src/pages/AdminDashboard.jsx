@@ -3,8 +3,11 @@ import { createPortal } from 'react-dom';
 import SearchableClientSelect from '../components/SearchableClientSelect';
 import WhatsAppOfficialSettingsCard from '../components/WhatsAppOfficialSettingsCard';
 import { isOfficialWhatsAppReady, sendOfficialGalleryLink } from '../lib/whatsappApi';
-import { fetchR2Usage } from '../lib/r2Storage';
+import { fetchR2Usage, isR2Available } from '../lib/r2Storage';
+import { checkMercadoPagoServerConfig } from '../lib/mercadopago';
+import { DEFAULT_PORTFOLIO_CATEGORIES, FOCAL_POINT_OPTIONS } from '../lib/siteConfig';
 import { countPendingAnnualOpportunities } from '../lib/annualEvents';
+const SiteContentAdminTab = lazy(() => import('../components/SiteContentAdminTab'));
 const PaymentReport = lazy(() => import('../components/PaymentReport'));
 const ActivityHistory = lazy(() => import('../components/ActivityHistory'));
 const HdArchiveSearch = lazy(() => import('../components/HdArchiveSearch'));
@@ -165,6 +168,17 @@ export default function AdminDashboard({
   onSetPortfolioBanner,
   contato,
   onSaveContato,
+  onUpdatePortfolioPhoto,
+  siteAbout,
+  onSaveSiteAbout,
+  siteServices = [],
+  onSaveSiteService,
+  onDeleteSiteService,
+  siteTestimonials = [],
+  onSaveSiteTestimonial,
+  onDeleteSiteTestimonial,
+  portfolioCategories = DEFAULT_PORTFOLIO_CATEGORIES,
+  onSavePortfolioCategories,
   templateMensagem,
   onSaveTemplateMensagem,
   templateAutocadastro,
@@ -375,6 +389,49 @@ export default function AdminDashboard({
     mercado_pago_ativo: contato?.mercado_pago_ativo !== undefined ? contato.mercado_pago_ativo : true
   });
   const [showMercadoPagoToken, setShowMercadoPagoToken] = useState(false);
+  const [mpServerStatus, setMpServerStatus] = useState({ checked: false, configured: false, testing: false, msg: '' });
+  const [r2RoutingActive, setR2RoutingActive] = useState(null);
+
+  useEffect(() => {
+    isR2Available().then((ok) => setR2RoutingActive(ok)).catch(() => setR2RoutingActive(false));
+  }, []);
+
+  const handleTestMercadoPagoConnection = async () => {
+    setMpServerStatus((prev) => ({ ...prev, testing: true, msg: '' }));
+    try {
+      const res = await checkMercadoPagoServerConfig();
+      const hasLocalToken = Boolean(String(contatoForm.mercado_pago_token || '').trim());
+      if (res.configured) {
+        setMpServerStatus({
+          checked: true,
+          configured: true,
+          testing: false,
+          msg: 'Conectado: token do Mercado Pago validado nas variáveis seguras do servidor (Vercel).'
+        });
+      } else if (hasLocalToken) {
+        setMpServerStatus({
+          checked: true,
+          configured: true,
+          testing: false,
+          msg: 'Token configurado no cofre privado do painel (somente Admin).'
+        });
+      } else {
+        setMpServerStatus({
+          checked: true,
+          configured: false,
+          testing: false,
+          msg: 'Nenhum token configurado no servidor (MERCADO_PAGO_ACCESS_TOKEN) nem no painel.'
+        });
+      }
+    } catch (err) {
+      setMpServerStatus({
+        checked: true,
+        configured: false,
+        testing: false,
+        msg: 'Erro ao testar conexão: ' + (err?.message || 'tente novamente')
+      });
+    }
+  };
 
   React.useEffect(() => {
     if (contato) {
@@ -1460,6 +1517,16 @@ export default function AdminDashboard({
           ) : (
             <>
               <button
+                onClick={() => setActiveSubTab('site-content')}
+                className={`inline-flex items-center justify-center text-center min-h-[38px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-[9px] font-bold uppercase tracking-wider sm:tracking-widest transition-all rounded-lg sm:rounded border ${
+                  activeSubTab === 'site-content'
+                    ? 'bg-stone-900 text-white border-stone-900 shadow-sm'
+                    : 'bg-stone-100 hover:bg-stone-200/70 text-stone-600 hover:text-stone-900 border-stone-200/70'
+                }`}
+              >
+                Conteúdo &amp; SEO
+              </button>
+              <button
                 onClick={() => setActiveSubTab('portfolio')}
                 className={`inline-flex items-center justify-center text-center min-h-[38px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-[9px] font-bold uppercase tracking-wider sm:tracking-widest transition-all rounded-lg sm:rounded border ${
                   activeSubTab === 'portfolio'
@@ -1548,10 +1615,43 @@ export default function AdminDashboard({
           return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
         };
 
+        const firebaseQuotaBytes = 5 * 1024 * 1024 * 1024;
+        const r2QuotaBytes = r2Usage.quotaBytes || 10 * 1024 * 1024 * 1024;
+        const combinedQuotaBytes = firebaseQuotaBytes + r2QuotaBytes;
+        const combinedUsedBytes = totalStorageBytes + (r2Usage.totalBytes || 0);
+        const combinedPct = Math.min(100, (combinedUsedBytes / combinedQuotaBytes) * 100);
+
         return (
         <div className="animate-scale-in">
-          {/* Painel Unificado e Compacto: Armazenamento Firebase + Tráfego + Storage Est. + Cloudflare R2 */}
-          <div className="bg-white border border-stone-200/80 rounded-xl p-2.5 sm:p-3 shadow-2xs mb-4 space-y-2">
+          {/* Painel Unificado: Cota Combinada (15 GB) + Roteamento + Firebase + Tráfego + Storage Est. + Cloudflare R2 */}
+          <div className="bg-white border border-stone-200/80 rounded-xl p-2.5 sm:p-3.5 shadow-2xs mb-4 space-y-3">
+            {/* Resumo da Cota Combinada e Roteamento entre Bancos */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-stone-100">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-stone-700">
+                  Cota Combinada: {formatBytesCompact(combinedUsedBytes)} / 15.00 GB ({combinedPct.toFixed(1)}%)
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider border ${
+                    r2RoutingActive === true
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                      : r2RoutingActive === false
+                        ? 'bg-amber-50 text-amber-800 border-amber-200'
+                        : 'bg-stone-100 text-stone-600 border-stone-200'
+                  }`}
+                >
+                  {r2RoutingActive === true
+                    ? 'Roteamento: Novos uploads → Cloudflare R2 (10 GB)'
+                    : r2RoutingActive === false
+                      ? 'Roteamento: Firebase Storage (5 GB)'
+                      : 'Verificando roteamento...'}
+                </span>
+              </div>
+              <span className="text-[9px] text-stone-400">
+                Galerias antigas preservadas no Firebase • Nenhuma galeria é apagada automaticamente
+              </span>
+            </div>
+
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-y-3 sm:gap-y-0 sm:divide-x divide-stone-100">
               {/* 1. Armazenamento */}
               <div className="pr-2 sm:pr-3 space-y-1 min-w-0">
@@ -5572,6 +5672,34 @@ export default function AdminDashboard({
       )}
 
       {/* Sub-tab 5: Portfólio */}
+      {/* Sub-tab 5.5: Conteúdo do Site & SEO (Hero, Sobre, Serviços, Depoimentos, Categorias, SEO & Medição) */}
+      {activeSubTab === 'site-content' && (
+        <Suspense
+          fallback={
+            <div className="py-12 text-center text-xs text-stone-500 uppercase tracking-widest">
+              Carregando editor de conteúdo...
+            </div>
+          }
+        >
+          <SiteContentAdminTab
+            contatoForm={contatoForm}
+            setContatoForm={setContatoForm}
+            onSaveContato={onSaveContato}
+            siteAbout={siteAbout}
+            onSaveSiteAbout={onSaveSiteAbout}
+            siteServices={siteServices}
+            onSaveSiteService={onSaveSiteService}
+            onDeleteSiteService={onDeleteSiteService}
+            siteTestimonials={siteTestimonials}
+            onSaveSiteTestimonial={onSaveSiteTestimonial}
+            onDeleteSiteTestimonial={onDeleteSiteTestimonial}
+            portfolioCategories={portfolioCategories}
+            onSavePortfolioCategories={onSavePortfolioCategories}
+            portfolio={portfolio}
+          />
+        </Suspense>
+      )}
+
       {activeSubTab === 'portfolio' && (
         <div className="animate-scale-in space-y-6">
           <div className="flex flex-col md:flex-row items-start md:items-center justify-between border-b border-stone-150 pb-4 gap-4">
@@ -5581,21 +5709,18 @@ export default function AdminDashboard({
               <p className="text-[11px] text-stone-500 mt-1">Selecione uma categoria, suba novas fotos (serão otimizadas) ou remova as existentes.</p>
             </div>
 
-            {/* Categorias Selector */}
-            <div className="flex bg-stone-100 p-0.5 rounded border border-stone-200/60 text-[9px] font-bold">
-              {[
-                { id: 'casamentos', label: 'Casamentos' },
-                { id: 'ensaios', label: 'Ensaios' },
-                { id: 'infantil', label: 'Infantil' },
-                { id: 'formatura', label: 'Formaturas' },
-                { id: 'corporativo', label: 'Corporativo' }
-              ].map((cat) => (
+            {/* Categorias Selector (dinâmico, inclui Debutantes e Eventos Escolares) */}
+            <div className="flex flex-wrap bg-stone-100 p-0.5 rounded border border-stone-200/60 text-[9px] font-bold gap-0.5">
+              {(portfolioCategories && portfolioCategories.length > 0
+                ? portfolioCategories
+                : DEFAULT_PORTFOLIO_CATEGORIES
+              ).map((cat) => (
                 <button
                   key={cat.id}
                   type="button"
                   onClick={() => setPortfolioCategoryAdmin(cat.id)}
                   className={`px-3 py-1.5 rounded transition-all uppercase ${
-                    portfolioCategoryAdmin === cat.id ? 'bg-stone-900 text-white shadow-sm' : 'text-stone-400 hover:text-stone-700'
+                    portfolioCategoryAdmin === cat.id ? 'bg-stone-900 text-white shadow-sm' : 'text-stone-500 hover:text-stone-800'
                   }`}
                 >
                   {cat.label}
@@ -5713,9 +5838,33 @@ export default function AdminDashboard({
                         </svg>
                       </button>
                       
-                      <div className="p-2 border-t border-stone-100 bg-stone-50/50 flex items-center justify-between">
-                        <span className="text-[9px] font-semibold text-stone-500 truncate max-w-[120px]">{photo.name}</span>
-                        <span className="text-[8px] font-mono text-stone-400 uppercase">{(photo.size / 1024).toFixed(0)} KB</span>
+                      <div className="p-2 border-t border-stone-100 bg-stone-50/50 space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[9px] font-semibold text-stone-500 truncate max-w-[120px]">{photo.name}</span>
+                          <span className="text-[8px] font-mono text-stone-400 uppercase">{(photo.size / 1024).toFixed(0)} KB</span>
+                        </div>
+                        <input
+                          type="text"
+                          defaultValue={photo.alt || ''}
+                          placeholder="Texto alternativo (SEO / acessibilidade)"
+                          onBlur={(e) => {
+                            const nextAlt = e.target.value.trim();
+                            if (nextAlt !== (photo.alt || '')) {
+                              onUpdatePortfolioPhoto?.(photo.id, { alt: nextAlt });
+                            }
+                          }}
+                          className="w-full px-2 py-1 text-[10px] bg-white border border-stone-200 rounded focus:outline-none focus:border-stone-900"
+                        />
+                        <select
+                          value={photo.focal_point || '50% 25%'}
+                          onChange={(e) => onUpdatePortfolioPhoto?.(photo.id, { focal_point: e.target.value })}
+                          className="w-full px-2 py-1 text-[9px] bg-white border border-stone-200 rounded text-stone-600 focus:outline-none focus:border-stone-900"
+                          title="Ponto focal da foto (evita cortar rostos)"
+                        >
+                          {FOCAL_POINT_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>{opt.label}</option>
+                          ))}
+                        </select>
                       </div>
                     </div>
                   ))}
@@ -6229,9 +6378,17 @@ export default function AdminDashboard({
                 </p>
               </div>
               <span className={`px-2 py-0.5 rounded text-[8.5px] font-extrabold uppercase tracking-wider border ${
-                contatoForm.mercado_pago_token ? 'bg-emerald-50 text-emerald-800 border-emerald-250' : 'bg-amber-50 text-amber-800 border-amber-250'
+                contatoForm.mercado_pago_ativo === false
+                  ? 'bg-stone-100 text-stone-600 border-stone-200'
+                  : (mpServerStatus.configured || contatoForm.mercado_pago_token)
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-250'
+                    : 'bg-amber-50 text-amber-800 border-amber-250'
               }`}>
-                {contatoForm.mercado_pago_token ? '✓ Configurado' : 'Pendente'}
+                {contatoForm.mercado_pago_ativo === false
+                  ? 'Pausado'
+                  : (mpServerStatus.configured || contatoForm.mercado_pago_token)
+                    ? '✓ Conectado'
+                    : 'Pendente'}
               </span>
             </div>
 
@@ -6288,22 +6445,44 @@ export default function AdminDashboard({
                 </ol>
               </div>
 
-              <button
-                type="button"
-                onClick={async () => {
-                  if (onSaveContato) {
-                    try {
-                      await onSaveContato(contatoForm);
-                      alert("Configurações do Mercado Pago salvas com sucesso!");
-                    } catch (err) {
-                      alert("Erro ao salvar configurações do Mercado Pago: " + err.message);
+              <div className="flex flex-col sm:flex-row gap-2">
+                <button
+                  type="button"
+                  disabled={mpServerStatus.testing}
+                  onClick={handleTestMercadoPagoConnection}
+                  className="sm:w-1/3 py-2.5 bg-white hover:bg-stone-100 border border-stone-300 text-stone-800 font-sans text-[10px] font-bold uppercase tracking-widest rounded-lg transition-all cursor-pointer"
+                >
+                  {mpServerStatus.testing ? 'Testando...' : 'Testar Conexão'}
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (onSaveContato) {
+                      try {
+                        await onSaveContato(contatoForm);
+                        alert("Configurações do Mercado Pago salvas no cofre privado com sucesso!");
+                      } catch (err) {
+                        alert("Erro ao salvar configurações do Mercado Pago: " + err.message);
+                      }
                     }
-                  }
-                }}
-                className="w-full py-2.5 bg-stone-900 hover:bg-stone-850 text-white font-sans text-xs font-bold uppercase tracking-widest rounded-lg transition-all shadow-sm cursor-pointer"
-              >
-                Salvar Configurações do Mercado Pago
-              </button>
+                  }}
+                  className="sm:w-2/3 py-2.5 bg-stone-900 hover:bg-stone-850 text-white font-sans text-xs font-bold uppercase tracking-widest rounded-lg transition-all shadow-sm cursor-pointer"
+                >
+                  Salvar Configurações do Mercado Pago
+                </button>
+              </div>
+              {mpServerStatus.msg && (
+                <div className={`text-[11px] p-2.5 rounded-lg border ${
+                  mpServerStatus.configured
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    : 'bg-amber-50 border-amber-200 text-amber-800'
+                }`}>
+                  {mpServerStatus.msg}
+                </div>
+              )}
+              <p className="text-[10px] text-stone-400">
+                Segurança: tokens de integração são gravados exclusivamente na coleção privada do administrador e nunca ficam acessíveis a visitantes públicos.
+              </p>
             </div>
           </div>
 

@@ -24,6 +24,44 @@ import {
 import { collection, onSnapshot, doc, setDoc, updateDoc, deleteDoc, arrayUnion, deleteField, query, where, getDocs, orderBy, limit } from 'firebase/firestore';
 import { signInWithEmailAndPassword, signOut, onAuthStateChanged } from 'firebase/auth';
 import { ref, uploadBytesResumable, getDownloadURL, deleteObject } from 'firebase/storage';
+import {
+  DEFAULT_ABOUT_CONFIG,
+  DEFAULT_HERO_CONFIG,
+  DEFAULT_PORTFOLIO_CATEGORIES,
+  buildWhatsAppQuoteUrl,
+  formatDateBR,
+  parseSortableDate,
+  getContentSlug,
+  getPortfolioPhotoAlt,
+  getCleanDescription,
+  hasActiveAboutContent,
+  getActiveOrderedItems,
+  splitContactAndSecrets,
+  stripSecretsFromPublicContact
+} from './lib/siteConfig';
+import { applySeoMetadata, applyTrackingTags } from './lib/seo';
+import {
+  WhatsAppCtaBanner,
+  FloatingWhatsAppButton,
+  AboutSection,
+  ServicesSection,
+  TestimonialsSection,
+  NotFoundPage
+} from './components/PublicSiteSections';
+
+// Allowlist de contas administradoras autorizadas no painel
+const ADMIN_ALLOWLIST = String(
+  import.meta.env.VITE_ADMIN_EMAILS || 'wilksonfotografias@gmail.com'
+)
+  .split(',')
+  .map((e) => e.trim().toLowerCase())
+  .filter(Boolean);
+
+function isAllowedAdminEmail(email) {
+  if (!email) return false;
+  if (ADMIN_ALLOWLIST.length === 0) return true;
+  return ADMIN_ALLOWLIST.includes(String(email).trim().toLowerCase());
+}
 
 // Dados iniciais de fallback
 const defaultClientes = [
@@ -217,13 +255,29 @@ export default function App() {
   const [showAllPortfolio, setShowAllPortfolio] = useState(false);
   const [loadFullPortfolio, setLoadFullPortfolio] = useState(false);
   const [loadPreviews, setLoadPreviews] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [pendingStorySlug, setPendingStorySlug] = useState(null);
+  const [pendingBlogSlug, setPendingBlogSlug] = useState(null);
+
+  // Recuperação de acesso/senha da Área do Cliente
+  const [recoveryEmail, setRecoveryEmail] = useState('');
+  const [recoveryLoading, setRecoveryLoading] = useState(false);
+  const [recoveryFeedback, setRecoveryFeedback] = useState(null);
+
+  // Seções editáveis do site público (ocultas quando vazias/inativas)
+  const [siteAbout, setSiteAbout] = useState(DEFAULT_ABOUT_CONFIG);
+  const [siteServices, setSiteServices] = useState([]);
+  const [siteTestimonials, setSiteTestimonials] = useState([]);
+  const [portfolioCategories, setPortfolioCategories] = useState(DEFAULT_PORTFOLIO_CATEGORIES);
+  // Segredos de integrações (lidos APENAS quando o admin está autenticado)
+  const [privateIntegrations, setPrivateIntegrations] = useState({});
+
   const [contato, setContato] = useState({
-    telefone: '(11) 98888-7777',
-    whatsapp: '5511988887777',
-    instagram: '@wilksonfotografia',
-    email: 'contato@wilksonfotografias.com.br',
-    endereco: 'São Paulo - SP',
-    mercado_pago_token: '',
+    telefone: '',
+    whatsapp: '',
+    instagram: '',
+    email: '',
+    endereco: 'Imperatriz - MA',
     mercado_pago_ativo: true
   });
   const [templateMensagem, setTemplateMensagem] = useState(
@@ -265,11 +319,41 @@ export default function App() {
     } catch (e) {}
   }, [authenticatedGalleries]);
 
+  // Bootstrap rápido via Edge Cache (/api/public-bootstrap) para acelerar LCP mobile
+  useEffect(() => {
+    let cancelled = false;
+    const promise =
+      typeof window !== 'undefined' && window.__WILKSON_BOOTSTRAP_PROMISE__
+        ? window.__WILKSON_BOOTSTRAP_PROMISE__
+        : fetch('/api/public-bootstrap').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+
+    Promise.resolve(promise).then((data) => {
+      if (cancelled || !data || !data.ok) return;
+      if (data.contato) {
+        setContato((prev) => ({ ...prev, ...stripSecretsFromPublicContact(data.contato) }));
+      }
+      if (Array.isArray(data.portfolio) && data.portfolio.length > 0) {
+        setPortfolio((prev) => (prev && prev.length > 0 ? prev : data.portfolio));
+        setIsLoading(false);
+      }
+      if (data.about) {
+        setSiteAbout((prev) => ({ ...prev, ...data.about }));
+      }
+      if (Array.isArray(data.portfolioCategories) && data.portfolioCategories.length > 0) {
+        setPortfolioCategories(data.portfolioCategories);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // Dispara o carregamento dos previews em segundo plano após o carregamento principal (evita competir com o Hero/LCP)
   useEffect(() => {
     const timer = setTimeout(() => {
       setLoadPreviews(true);
-    }, 3500);
+    }, 1800);
     return () => clearTimeout(timer);
   }, []);
 
@@ -320,10 +404,28 @@ export default function App() {
 
     const unsubscribeContato = onSnapshot(doc(db, "configuracoes", "contato"), (docSnap) => {
       if (docSnap.exists()) {
-        setContato(docSnap.data());
+        setContato(stripSecretsFromPublicContact(docSnap.data()));
       }
     }, (error) => {
       console.error("[FIREBASE] Erro ao sincronizar contatos:", error);
+    });
+
+    const unsubscribeSiteAbout = onSnapshot(doc(db, "configuracoes", "site_sobre"), (docSnap) => {
+      if (docSnap.exists()) {
+        setSiteAbout({ ...DEFAULT_ABOUT_CONFIG, ...docSnap.data() });
+      }
+    }, (error) => {
+      console.error("[FIREBASE] Erro ao sincronizar Sobre:", error);
+    });
+
+    const unsubscribePortfolioCats = onSnapshot(doc(db, "configuracoes", "categorias_portfolio"), (docSnap) => {
+      if (docSnap.exists() && Array.isArray(docSnap.data().categorias) && docSnap.data().categorias.length > 0) {
+        setPortfolioCategories(docSnap.data().categorias);
+      } else {
+        setPortfolioCategories(DEFAULT_PORTFOLIO_CATEGORIES);
+      }
+    }, (error) => {
+      console.error("[FIREBASE] Erro ao sincronizar categorias do portfólio:", error);
     });
 
     const unsubscribeTemplate = onSnapshot(doc(db, "configuracoes", "template_mensagem"), (docSnap) => {
@@ -354,10 +456,51 @@ export default function App() {
     return () => {
       unsubscribePortfolioDestaques();
       unsubscribeContato();
+      unsubscribeSiteAbout();
+      unsubscribePortfolioCats();
       unsubscribeTemplate();
       unsubscribeCategoriasGaleria();
     };
   }, [db, loadFullPortfolio]);
+
+  // Ouvintes para Serviços e Depoimentos públicos (carregados sob demanda / após boot inicial)
+  useEffect(() => {
+    if (!db || (!isAdminAuthenticated && activeTab !== 'servicos' && !loadPreviews)) return;
+    const unsubServices = onSnapshot(collection(db, "site_servicos"), (snapshot) => {
+      const docs = [];
+      snapshot.forEach((d) => docs.push({ id: d.id, ...d.data() }));
+      setSiteServices(docs);
+    }, (err) => console.error("[FIREBASE] Erro ao sincronizar serviços:", err));
+
+    const unsubTestimonials = onSnapshot(collection(db, "site_depoimentos"), (snapshot) => {
+      const docs = [];
+      snapshot.forEach((d) => docs.push({ id: d.id, ...d.data() }));
+      setSiteTestimonials(docs);
+    }, (err) => console.error("[FIREBASE] Erro ao sincronizar depoimentos:", err));
+
+    return () => {
+      unsubServices();
+      unsubTestimonials();
+    };
+  }, [db, activeTab, loadPreviews, isAdminAuthenticated]);
+
+  // Segredos de integrações: lidos EXCLUSIVAMENTE quando o administrador está autenticado
+  useEffect(() => {
+    if (!db || !isAdminAuthenticated) {
+      setPrivateIntegrations({});
+      return;
+    }
+    const unsubPrivate = onSnapshot(doc(db, "configuracoes_privadas", "integracoes"), (docSnap) => {
+      if (docSnap.exists()) {
+        setPrivateIntegrations(docSnap.data() || {});
+      } else {
+        setPrivateIntegrations({});
+      }
+    }, (err) => {
+      console.warn("[FIREBASE] Não foi possível ler configuracoes_privadas/integracoes:", err?.message || err);
+    });
+    return () => unsubPrivate();
+  }, [db, isAdminAuthenticated]);
 
   // Ouvinte para o Portfólio completo quando solicitado (ou para Administradores)
   useEffect(() => {
@@ -413,9 +556,9 @@ export default function App() {
     return () => unsubscribe();
   }, [db, activeTab, selectedBlogPostId, loadPreviews, isAdminAuthenticated]);
 
-  // Ouvinte para o Guia de Fornecedores carregado sob demanda
+  // Ouvinte para o Guia de Fornecedores carregado sob demanda (ou em background para saber se há parceiro ativo)
   useEffect(() => {
-    if (!db || (!isAdminAuthenticated && activeTab !== 'fornecedores')) return;
+    if (!db || (!isAdminAuthenticated && activeTab !== 'fornecedores' && !loadPreviews)) return;
 
     console.log("[FIREBASE] Ativando ouvinte de Fornecedores sob demanda...");
     
@@ -450,11 +593,29 @@ export default function App() {
     });
 
     return () => unsubscribe();
-  }, [db, activeTab, isAdminAuthenticated]);
+  }, [db, activeTab, loadPreviews, isAdminAuthenticated]);
 
-  // localStorage removido — dados vêm exclusivamente do Firestore em tempo real
+  // Helper de navegação com URLs próprias e indexáveis
+  const navigateToPath = (path, tab, { weddingId = null, blogPostId = null } = {}) => {
+    setActiveTab(tab);
+    setSelectedGalleryToken(null);
+    setSelectedGalleryClientParam(null);
+    setLightboxIndex(null);
+    setSelectedWeddingId(weddingId);
+    setSelectedBlogPostId(blogPostId);
+    setPendingStorySlug(null);
+    setPendingBlogSlug(null);
+    setMobileMenuOpen(false);
+    if (typeof window !== 'undefined' && window.location.pathname !== path) {
+      window.history.pushState({}, '', path);
+    }
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
 
-  // Monitora a URL para simular Links Mágicos (?gallery=token)
+  // Monitora URLs próprias (/sobre, /servicos, /historias/:slug, /dicas/:slug, /fornecedores, /admin, 404)
+  // e mantém total compatibilidade com Links Mágicos (?gallery=, ?album=, ?contrato=)
   useEffect(() => {
     const handleUrlRoute = () => {
       const params = new URLSearchParams(window.location.search);
@@ -477,15 +638,89 @@ export default function App() {
         setSelectedGalleryToken(galleryToken);
         setSelectedGalleryClientParam(clientParam || null);
         setActiveTab('magic-client');
+        return;
       }
+
+      const rawPath = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
+      if (rawPath === '/') {
+        setActiveTab('client');
+        setSelectedWeddingId(null);
+        setSelectedBlogPostId(null);
+        return;
+      }
+      if (rawPath === '/sobre') {
+        setActiveTab('sobre');
+        return;
+      }
+      if (rawPath === '/servicos') {
+        setActiveTab('servicos');
+        return;
+      }
+      if (rawPath === '/historias' || rawPath === '/casamentos') {
+        setActiveTab('real-weddings');
+        setSelectedWeddingId(null);
+        setPendingStorySlug(null);
+        return;
+      }
+      if (rawPath.startsWith('/historias/')) {
+        const slug = decodeURIComponent(rawPath.slice('/historias/'.length));
+        setActiveTab('real-weddings');
+        setPendingStorySlug(slug);
+        return;
+      }
+      if (rawPath === '/dicas' || rawPath === '/blog') {
+        setActiveTab('blog');
+        setSelectedBlogPostId(null);
+        setPendingBlogSlug(null);
+        return;
+      }
+      if (rawPath.startsWith('/dicas/') || rawPath.startsWith('/blog/')) {
+        const prefix = rawPath.startsWith('/dicas/') ? '/dicas/' : '/blog/';
+        const slug = decodeURIComponent(rawPath.slice(prefix.length));
+        setActiveTab('blog');
+        setPendingBlogSlug(slug);
+        return;
+      }
+      if (rawPath === '/fornecedores') {
+        setActiveTab('fornecedores');
+        return;
+      }
+      if (rawPath === '/admin') {
+        loadAdminDashboardModule();
+        setActiveTab('admin');
+        return;
+      }
+      setActiveTab('not-found');
     };
 
     handleUrlRoute();
-    
-    // Escuta eventos de navegação interna (popstate)
     window.addEventListener('popstate', handleUrlRoute);
     return () => window.removeEventListener('popstate', handleUrlRoute);
   }, []);
+
+  // Resolve slug individual de história quando realWeddings carrega
+  useEffect(() => {
+    if (!pendingStorySlug || realWeddings.length === 0) return;
+    const match = realWeddings.find(
+      (w) => w.id === pendingStorySlug || getContentSlug(w) === pendingStorySlug
+    );
+    if (match) {
+      setSelectedWeddingId(match.id);
+      setPendingStorySlug(null);
+    }
+  }, [pendingStorySlug, realWeddings]);
+
+  // Resolve slug individual de artigo quando blogPosts carrega
+  useEffect(() => {
+    if (!pendingBlogSlug || blogPosts.length === 0) return;
+    const match = blogPosts.find(
+      (p) => p.id === pendingBlogSlug || getContentSlug(p) === pendingBlogSlug
+    );
+    if (match) {
+      setSelectedBlogPostId(match.id);
+      setPendingBlogSlug(null);
+    }
+  }, [pendingBlogSlug, blogPosts]);
 
   // Sincroniza Clientes e Eventos apenas para Administradores autenticados (com cache local e lotes sob demanda)
   useEffect(() => {
@@ -3645,6 +3880,21 @@ export default function App() {
     }
   };
 
+  // Atualizar metadados da foto do portfólio (alt text e ponto focal)
+  const handleUpdatePortfolioPhoto = (photoId, updates = {}) => {
+    const cleanUpdates = {};
+    if ('alt' in updates) cleanUpdates.alt = String(updates.alt || '').trim();
+    if ('focal_point' in updates) cleanUpdates.focal_point = String(updates.focal_point || '50% 25%');
+    if (Object.keys(cleanUpdates).length === 0) return;
+
+    if (db) {
+      updateDoc(doc(db, "portfolio", photoId), cleanUpdates)
+        .catch((err) => console.error("[FIREBASE] Erro ao atualizar foto do portfólio:", err));
+    } else {
+      setPortfolio((prev) => prev.map((p) => (p.id === photoId ? { ...p, ...cleanUpdates } : p)));
+    }
+  };
+
   // Excluir foto do portfólio
   const handleDeletePortfolioPhoto = (photoId) => {
     console.log("[PORTFOLIO] Tentando excluir foto do banco de dados com ID:", photoId);
@@ -3942,23 +4192,96 @@ export default function App() {
     }
   };
 
-  // Callback para salvar dados de Contato
+  // Callback para salvar dados de Contato (separa automaticamente segredos de integrações do documento público!)
   const handleSaveContato = async (contatoData) => {
-    console.log("[FIREBASE] Salvando informações de contato:", contatoData);
-    setContato(contatoData);
+    const { publicData, secretData } = splitContactAndSecrets(contatoData || {});
+    setContato(publicData);
+    setPrivateIntegrations((prev) => ({ ...prev, ...secretData }));
+
     try {
-      if (contatoData.mercado_pago_token) {
-        localStorage.setItem('mercado_pago_token', contatoData.mercado_pago_token.trim());
-      }
-      localStorage.setItem('mercado_pago_ativo', JSON.stringify(contatoData.mercado_pago_ativo !== false));
+      // Remove eventual token legado do localStorage (nunca manter segredos no browser)
+      localStorage.removeItem('mercado_pago_token');
+      localStorage.setItem('mercado_pago_ativo', JSON.stringify(publicData.mercado_pago_ativo !== false));
     } catch (e) {}
 
     if (db) {
       try {
-        await setDoc(doc(db, "configuracoes", "contato"), contatoData);
+        // Grava SOMENTE campos públicos em configuracoes/contato (remove tokens legados se existirem)
+        await setDoc(doc(db, "configuracoes", "contato"), {
+          ...publicData,
+          mercado_pago_token: deleteField(),
+          wa_oficial_token: deleteField(),
+          wa_oficial_phone_id: deleteField()
+        }, { merge: true });
+
+        // Grava tokens/segredos exclusivamente na coleção privada (acesso somente Admin nas Firestore Rules)
+        if (Object.keys(secretData).length > 0 && isAdminAuthenticated) {
+          await setDoc(doc(db, "configuracoes_privadas", "integracoes"), secretData, { merge: true });
+        }
       } catch (err) {
         console.error("[FIREBASE] Erro ao sincronizar contato com Firebase:", err);
+        throw err;
       }
+    }
+  };
+
+  // CRUD das seções editáveis do site: Sobre, Serviços, Depoimentos e Categorias do Portfólio
+  const handleSaveSiteAbout = async (aboutData) => {
+    setSiteAbout(aboutData);
+    if (db) {
+      await setDoc(doc(db, "configuracoes", "site_sobre"), {
+        ...aboutData,
+        updatedAt: new Date().toISOString()
+      });
+    }
+  };
+
+  const handleSaveSiteService = async (serviceData) => {
+    const id = serviceData.id || `srv_${Date.now()}`;
+    const payload = { ...serviceData, id, updatedAt: new Date().toISOString() };
+    if (db) {
+      await setDoc(doc(db, "site_servicos", id), payload);
+    } else {
+      setSiteServices((prev) => {
+        const exists = prev.some((s) => s.id === id);
+        return exists ? prev.map((s) => (s.id === id ? payload : s)) : [...prev, payload];
+      });
+    }
+  };
+
+  const handleDeleteSiteService = async (serviceId) => {
+    if (db) {
+      await deleteDoc(doc(db, "site_servicos", serviceId));
+    } else {
+      setSiteServices((prev) => prev.filter((s) => s.id !== serviceId));
+    }
+  };
+
+  const handleSaveSiteTestimonial = async (testimonialData) => {
+    const id = testimonialData.id || `dep_${Date.now()}`;
+    const payload = { ...testimonialData, id, updatedAt: new Date().toISOString() };
+    if (db) {
+      await setDoc(doc(db, "site_depoimentos", id), payload);
+    } else {
+      setSiteTestimonials((prev) => {
+        const exists = prev.some((d) => d.id === id);
+        return exists ? prev.map((d) => (d.id === id ? payload : d)) : [...prev, payload];
+      });
+    }
+  };
+
+  const handleDeleteSiteTestimonial = async (testimonialId) => {
+    if (db) {
+      await deleteDoc(doc(db, "site_depoimentos", testimonialId));
+    } else {
+      setSiteTestimonials((prev) => prev.filter((d) => d.id !== testimonialId));
+    }
+  };
+
+  const handleSavePortfolioCategories = async (cats) => {
+    setPortfolioCategories(cats);
+    if (db) {
+      await setDoc(doc(db, "configuracoes", "categorias_portfolio"), { categorias: cats });
     }
   };
 
@@ -4150,17 +4473,26 @@ export default function App() {
       const clientSnap = await getDocs(clientQuery);
       
       if (clientSnap.empty) {
-        setLoginError('E-mail ou senha incorretos.');
+        setLoginError(
+          'Não encontramos este e-mail cadastrado. Use o mesmo e-mail informado ao fotógrafo ou fale conosco pelo WhatsApp para confirmar seu acesso.'
+        );
         return;
       }
       
       const clientDoc = clientSnap.docs[0];
       const client = { id: clientDoc.id, ...clientDoc.data() };
       
-      // 2. Verificar a senha (se cadastrada)
-      if (client.senha && String(client.senha || '').trim() !== String(loginPassword || '').trim()) {
-        setLoginError('E-mail ou senha incorretos.');
-        return;
+      // 2. Verificar a senha (apenas quando o cadastro do cliente possui senha definida)
+      const clientHasPassword = Boolean(String(client.senha || '').trim());
+      if (clientHasPassword) {
+        if (!String(loginPassword || '').trim()) {
+          setLoginError('Esta galeria exige senha de acesso. Informe sua senha ou clique em "Esqueci minha senha".');
+          return;
+        }
+        if (String(client.senha || '').trim() !== String(loginPassword || '').trim()) {
+          setLoginError('Senha incorreta para este e-mail. Verifique e tente novamente ou use "Esqueci minha senha".');
+          return;
+        }
       }
       
       // 3. Procurar a galeria vinculada a este cliente usando uma query no Firestore
@@ -4357,13 +4689,65 @@ export default function App() {
     window.history.pushState({}, '', '/');
   };
 
-  // Autenticação do Administrador via Firebase Auth
+  // Recuperação de senha/acesso na Área do Cliente via /api/client-recovery
+  const handleClientPasswordRecovery = async (e) => {
+    e.preventDefault();
+    setRecoveryFeedback(null);
+    const cleanEmail = String(recoveryEmail || '').trim().toLowerCase();
+    if (!cleanEmail) {
+      setRecoveryFeedback({ ok: false, message: 'Informe o e-mail cadastrado pelo fotógrafo.' });
+      return;
+    }
+    setRecoveryLoading(true);
+    try {
+      const resp = await fetch('/api/client-recovery', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: cleanEmail })
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.ok) {
+        setRecoveryFeedback({
+          ok: false,
+          message:
+            data.error ||
+            'Não foi possível enviar a recuperação agora. Fale com o fotógrafo pelo WhatsApp.'
+        });
+      } else {
+        setRecoveryFeedback({
+          ok: true,
+          message:
+            data.message ||
+            'Enviamos seus dados de acesso para o e-mail informado. Verifique também a caixa de spam.'
+        });
+      }
+    } catch {
+      setRecoveryFeedback({
+        ok: false,
+        message: 'Erro de conexão ao solicitar recuperação. Tente novamente ou chame no WhatsApp.'
+      });
+    } finally {
+      setRecoveryLoading(false);
+    }
+  };
+
+  // Autenticação do Administrador via Firebase Auth + Allowlist estrita
   useEffect(() => {
     if (!auth) {
       setIsAdminAuthChecked(true);
       return;
     }
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (user && !isAllowedAdminEmail(user.email)) {
+        console.warn('[AUTH] Conta sem permissão de administrador bloqueada:', user.email);
+        setAdminLoginError('Esta conta não tem permissão de acesso ao painel administrativo.');
+        try {
+          await signOut(auth);
+        } catch {}
+        setIsAdminAuthenticated(false);
+        setIsAdminAuthChecked(true);
+        return;
+      }
       setIsAdminAuthenticated(!!user);
       setIsAdminAuthChecked(true);
     });
@@ -4377,8 +4761,13 @@ export default function App() {
       setAdminLoginError('Firebase Auth não configurado.');
       return;
     }
+    const emailTrim = adminEmail.trim().toLowerCase();
+    if (!isAllowedAdminEmail(emailTrim)) {
+      setAdminLoginError('Acesso restrito exclusivamente à conta administradora autorizada.');
+      return;
+    }
     try {
-      await signInWithEmailAndPassword(auth, adminEmail.trim(), adminPassword.trim());
+      await signInWithEmailAndPassword(auth, emailTrim, adminPassword.trim());
       setAdminEmail('');
       setAdminPassword('');
     } catch (err) {
@@ -4405,15 +4794,185 @@ export default function App() {
 
   const activeEvent = eventos.find((e) => e.id === activeEventId);
 
+  // Histórias ordenadas da mais recente para a mais antiga
+  const sortedRealWeddings = useMemo(() => {
+    return [...realWeddings].sort((a, b) => parseSortableDate(b) - parseSortableDate(a));
+  }, [realWeddings]);
+
+  // Artigos ordenados do mais recente para o mais antigo
+  const sortedBlogPosts = useMemo(() => {
+    return [...blogPosts].sort((a, b) => parseSortableDate(b) - parseSortableDate(a));
+  }, [blogPosts]);
+
+  // Visibilidade condicional no menu público: seções sem registro ativo ficam ocultas
+  const showAboutNav = useMemo(() => hasActiveAboutContent(siteAbout), [siteAbout]);
+  const activeSiteServices = useMemo(() => getActiveOrderedItems(siteServices), [siteServices]);
+  const showServicesNav = activeSiteServices.length > 0;
+  const activeFornecedores = useMemo(
+    () => (Array.isArray(fornecedores) ? fornecedores.filter((f) => f && f.ativo !== false) : []),
+    [fornecedores]
+  );
+  const showVendorsNav = activeFornecedores.length > 0;
+
+  // Categorias públicas do portfólio: categoria sem foto ativa não aparece no filtro público
+  const publicPortfolioCategories = useMemo(() => {
+    const baseCats = (portfolioCategories && portfolioCategories.length > 0
+      ? portfolioCategories
+      : DEFAULT_PORTFOLIO_CATEGORIES
+    )
+      .filter((c) => c && c.active !== false)
+      .sort((a, b) => (Number(a.order) || 999) - (Number(b.order) || 999));
+
+    const catsWithPhotos = baseCats.filter((cat) =>
+      portfolio.some((p) => p && p.category === cat.id && p.ativo !== false)
+    );
+    return [{ id: 'todos', label: 'Todos' }, ...catsWithPhotos];
+  }, [portfolioCategories, portfolio]);
+
   // Filtrar fotos do portfólio pela categoria
   const filteredPortfolio = portfolioCategory === 'todos'
     ? (showAllPortfolio ? portfolio : (portfolio.filter(p => p.destaque === true).length > 0 ? portfolio.filter(p => p.destaque === true) : portfolio.slice(0, 6)))
     : portfolio.filter((p) => p.category === portfolioCategory);
 
-  const coverPortfolioPhoto = portfolio.find((p) => p.banner === true) || portfolio.find((p) => p.destaque === true);
+  const coverPortfolioPhoto = portfolio.find((p) => p.banner === true) || portfolio.find((p) => p.destaque === true) || portfolio[0];
   const coverPortfolioUrl = coverPortfolioPhoto
     ? coverPortfolioPhoto.url
-    : (!isLoading ? 'https://images.unsplash.com/photo-1519741497674-611481863552?auto=format&fit=crop&w=1200&q=75&fm=webp' : '');
+    : '';
+
+  // Preload imediato da imagem do Hero quando disponível (acelera LCP)
+  useEffect(() => {
+    if (!coverPortfolioUrl || !/^https?:\/\//i.test(coverPortfolioUrl)) return;
+    let link = document.head.querySelector('link[data-wilkson-hero-preload="true"]');
+    if (!link) {
+      link = document.createElement('link');
+      link.rel = 'preload';
+      link.as = 'image';
+      link.setAttribute('fetchpriority', 'high');
+      link.setAttribute('data-wilkson-hero-preload', 'true');
+      document.head.appendChild(link);
+    }
+    link.href = coverPortfolioUrl;
+  }, [coverPortfolioUrl]);
+
+  // Aplica SEO dinâmico, canonical, OG/Twitter e LocalBusiness JSON-LD por rota
+  useEffect(() => {
+    if (activeTab === 'admin' || activeTab === 'uploader') {
+      applySeoMetadata({
+        title: 'Painel Administrativo | Wilkson Fotografias',
+        description: 'Área administrativa restrita.',
+        path: '/admin',
+        noindex: true,
+        contato
+      });
+      return;
+    }
+    if (activeTab === 'magic-client' || activeTab === 'album-proof' || activeTab === 'contract-sign') {
+      applySeoMetadata({
+        title: 'Área do Cliente | Wilkson Fotografias',
+        description: 'Galeria privada de seleção de fotos — Wilkson Fotografias.',
+        path: '/',
+        noindex: true,
+        contato
+      });
+      return;
+    }
+    if (activeTab === 'not-found') {
+      applySeoMetadata({
+        title: 'Página não encontrada (404) | Wilkson Fotografias',
+        description: 'A página solicitada não foi encontrada.',
+        path: window.location.pathname || '/404',
+        noindex: true,
+        contato
+      });
+      return;
+    }
+    if (activeTab === 'sobre') {
+      applySeoMetadata({
+        title: `${siteAbout?.titulo || 'Sobre'} | Wilkson Fotografias — Imperatriz/MA`,
+        description: siteAbout?.texto ? String(siteAbout.texto).slice(0, 155) : undefined,
+        path: '/sobre',
+        ogImage: siteAbout?.foto || contato?.seo_og_image || coverPortfolioUrl || '',
+        contato
+      });
+      return;
+    }
+    if (activeTab === 'servicos') {
+      applySeoMetadata({
+        title: 'Serviços de Fotografia em Imperatriz/MA | Wilkson Fotografias',
+        description: 'Conheça os serviços de fotografia de casamentos, debutantes, formaturas e eventos em Imperatriz/MA.',
+        path: '/servicos',
+        ogImage: contato?.seo_og_image || coverPortfolioUrl || '',
+        contato
+      });
+      return;
+    }
+    if (activeTab === 'real-weddings') {
+      const wed = selectedWeddingId ? realWeddings.find((w) => w.id === selectedWeddingId) : null;
+      if (wed) {
+        const cleanDesc = getCleanDescription(wed.descricao, wed.titulo);
+        applySeoMetadata({
+          title: `${wed.titulo} | Histórias — Wilkson Fotografias`,
+          description: cleanDesc ? cleanDesc.slice(0, 155) : `História fotográfica: ${wed.titulo} por Wilkson Fotografias em Imperatriz/MA.`,
+          path: `/historias/${getContentSlug(wed)}`,
+          ogImage: wed.capa || contato?.seo_og_image || '',
+          ogType: 'article',
+          contato
+        });
+      } else {
+        applySeoMetadata({
+          title: 'Histórias de Casamentos e Ensaios em Imperatriz/MA | Wilkson Fotografias',
+          description: 'Histórias reais de casamentos, debutantes, formaturas e ensaios fotografados por Wilkson Fotografias em Imperatriz/MA.',
+          path: '/historias',
+          ogImage: contato?.seo_og_image || coverPortfolioUrl || '',
+          contato
+        });
+      }
+      return;
+    }
+    if (activeTab === 'blog') {
+      const post = selectedBlogPostId ? blogPosts.find((p) => p.id === selectedBlogPostId) : null;
+      if (post) {
+        applySeoMetadata({
+          title: `${post.titulo} | Dicas — Wilkson Fotografias`,
+          description: post.conteudo ? String(post.conteudo).slice(0, 155) : undefined,
+          path: `/dicas/${getContentSlug(post)}`,
+          ogImage: post.capa || contato?.seo_og_image || '',
+          ogType: 'article',
+          contato
+        });
+      } else {
+        applySeoMetadata({
+          title: 'Dicas de Fotografia e Eventos em Imperatriz/MA | Wilkson Fotografias',
+          description: 'Artigos e dicas para planejar seu casamento, festa de 15 anos, formatura ou ensaio em Imperatriz/MA.',
+          path: '/dicas',
+          ogImage: contato?.seo_og_image || coverPortfolioUrl || '',
+          contato
+        });
+      }
+      return;
+    }
+    if (activeTab === 'fornecedores') {
+      applySeoMetadata({
+        title: 'Guia de Fornecedores em Imperatriz/MA | Wilkson Fotografias',
+        description: 'Fornecedores parceiros recomendados para eventos e casamentos em Imperatriz/MA.',
+        path: '/fornecedores',
+        ogImage: contato?.seo_og_image || coverPortfolioUrl || '',
+        contato
+      });
+      return;
+    }
+    applySeoMetadata({
+      path: '/',
+      ogImage: contato?.seo_og_image || coverPortfolioUrl || '',
+      contato
+    });
+  }, [activeTab, selectedWeddingId, selectedBlogPostId, realWeddings, blogPosts, siteAbout, contato, coverPortfolioUrl]);
+
+  // Injeta tags de medição (GA4, GTM, Meta Pixel, Search Console) SOMENTE se preenchidas no painel
+  useEffect(() => {
+    if (activeTab === 'admin' || activeTab === 'uploader') return;
+    applyTrackingTags(contato);
+  }, [contato, activeTab]);
 
   // Carregamento inicial do portfólio destacado não bloqueia mais outras rotas (Admin, Histórias, Dicas, etc.)
   // Cada rota possui seu próprio carregamento leve ou skeleton/cache local.
@@ -4757,134 +5316,254 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#F1EFEA] text-stone-800 flex flex-col font-sans selection:bg-stone-200">
       
-      {/* Cabeçalho Fixo Translúcido (Sticky Glassmorphic) */}
-      <header className="sticky top-0 z-[50] bg-white/95 backdrop-blur-md border-b border-stone-200 px-4 sm:px-6 py-2.5 sm:py-3.5 flex flex-col sm:flex-row items-center justify-between gap-2.5 sm:gap-2 shadow-sm">
-        <div 
-          onClick={() => {
-            setActiveTab('client');
-            setSelectedGalleryToken(null);
-            setSelectedGalleryClientParam(null);
-            setSelectedWeddingId(null);
-            setSelectedBlogPostId(null);
-            setLightboxIndex(null);
-            setPortfolioCategory('todos');
-            setShowAllPortfolio(false);
-          }}
-          className="flex items-center gap-2 justify-center sm:justify-start w-full sm:w-auto cursor-pointer hover:opacity-80 transition-opacity select-none"
-        >
-          <div className="w-6 h-6 bg-stone-900 rounded flex items-center justify-center font-serif text-white font-light text-xs tracking-widest shadow-xs flex-shrink-0">
-            W
-          </div>
-          <div className="min-w-0">
-            <h1 className="font-sans text-[10px] sm:text-[11px] font-light tracking-[0.3em] text-stone-900 uppercase truncate">
-              WILKSON FOTOGRAFIAS
-            </h1>
+      {/* Cabeçalho Fixo Translúcido com Menu Mobile Real (Hambúrguer) */}
+      <header className="sticky top-0 z-[50] bg-white/95 backdrop-blur-md border-b border-stone-200 px-4 sm:px-6 py-3 shadow-sm">
+        <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
+          <a
+            href="/"
+            onClick={(e) => {
+              e.preventDefault();
+              setPortfolioCategory('todos');
+              setShowAllPortfolio(false);
+              navigateToPath('/', 'client');
+            }}
+            className="flex items-center gap-2.5 cursor-pointer hover:opacity-80 transition-opacity select-none min-w-0"
+          >
+            <div className="w-7 h-7 bg-stone-900 rounded flex items-center justify-center font-serif text-white font-light text-xs tracking-widest shadow-xs flex-shrink-0">
+              W
+            </div>
+            <div className="min-w-0">
+              <span className="font-sans text-[11px] font-light tracking-[0.28em] text-stone-900 uppercase truncate block">
+                WILKSON FOTOGRAFIAS
+              </span>
+            </div>
+          </a>
+
+          {/* Navegação Desktop (md+) */}
+          <nav aria-label="Navegação principal" className="hidden md:flex items-center flex-shrink-0">
+            <div className="flex items-center bg-stone-100 p-1 rounded-lg border border-stone-200/60 gap-0.5">
+              <button
+                type="button"
+                onClick={() => navigateToPath('/', 'client')}
+                className={`px-3 py-1.5 rounded-md text-[10px] font-bold uppercase tracking-widest whitespace-nowrap transition-all ${
+                  activeTab === 'client' ? 'bg-stone-900 text-white shadow-xs' : 'text-stone-600 hover:text-stone-900'
+                }`}
+              >
+                Portfólio
+              </button>
+              {showAboutNav && (
+                <button
+                  type="button"
+                  onClick={() => navigateToPath('/sobre', 'sobre')}
+                  className={`px-3 py-1.5 rounded-md text-[10px] font-bold uppercase tracking-widest whitespace-nowrap transition-all ${
+                    activeTab === 'sobre' ? 'bg-stone-900 text-white shadow-xs' : 'text-stone-600 hover:text-stone-900'
+                  }`}
+                >
+                  Sobre
+                </button>
+              )}
+              {showServicesNav && (
+                <button
+                  type="button"
+                  onClick={() => navigateToPath('/servicos', 'servicos')}
+                  className={`px-3 py-1.5 rounded-md text-[10px] font-bold uppercase tracking-widest whitespace-nowrap transition-all ${
+                    activeTab === 'servicos' ? 'bg-stone-900 text-white shadow-xs' : 'text-stone-600 hover:text-stone-900'
+                  }`}
+                >
+                  Serviços
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => navigateToPath('/historias', 'real-weddings')}
+                className={`px-3 py-1.5 rounded-md text-[10px] font-bold uppercase tracking-widest whitespace-nowrap transition-all ${
+                  activeTab === 'real-weddings' ? 'bg-stone-900 text-white shadow-xs' : 'text-stone-600 hover:text-stone-900'
+                }`}
+              >
+                Histórias
+              </button>
+              <button
+                type="button"
+                onClick={() => navigateToPath('/dicas', 'blog')}
+                className={`px-3 py-1.5 rounded-md text-[10px] font-bold uppercase tracking-widest whitespace-nowrap transition-all ${
+                  activeTab === 'blog' ? 'bg-stone-900 text-white shadow-xs' : 'text-stone-600 hover:text-stone-900'
+                }`}
+              >
+                Dicas
+              </button>
+              {showVendorsNav && (
+                <button
+                  type="button"
+                  onClick={() => navigateToPath('/fornecedores', 'fornecedores')}
+                  className={`px-3 py-1.5 rounded-md text-[10px] font-bold uppercase tracking-widest whitespace-nowrap transition-all ${
+                    activeTab === 'fornecedores' ? 'bg-stone-900 text-white shadow-xs' : 'text-stone-600 hover:text-stone-900'
+                  }`}
+                >
+                  Fornecedores
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowClientLogin(true)}
+                className={`px-3 py-1.5 rounded-md text-[10px] font-bold uppercase tracking-widest whitespace-nowrap transition-all ${
+                  activeTab === 'magic-client' || showClientLogin
+                    ? 'bg-stone-900 text-white shadow-xs'
+                    : 'text-stone-600 hover:text-stone-900'
+                }`}
+              >
+                Seleção
+              </button>
+              <button
+                type="button"
+                onMouseEnter={loadAdminDashboardModule}
+                onFocus={loadAdminDashboardModule}
+                onClick={() => {
+                  loadAdminDashboardModule();
+                  navigateToPath('/admin', 'admin');
+                }}
+                className={`px-3 py-1.5 rounded-md text-[10px] font-bold uppercase tracking-widest whitespace-nowrap transition-all ${
+                  activeTab === 'admin' || activeTab === 'uploader'
+                    ? 'bg-stone-900 text-white shadow-xs'
+                    : 'text-stone-600 hover:text-stone-900'
+                }`}
+              >
+                Admin
+              </button>
+            </div>
+          </nav>
+
+          {/* Botão Hambúrguer Mobile (< md) */}
+          <div className="flex items-center gap-2 md:hidden flex-shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowClientLogin(true)}
+              className="min-h-[40px] px-3 py-1.5 rounded-lg border border-stone-300 text-stone-800 text-[10px] font-bold uppercase tracking-wider hover:bg-stone-100"
+            >
+              Seleção
+            </button>
+            <button
+              type="button"
+              aria-label={mobileMenuOpen ? 'Fechar menu' : 'Abrir menu de navegação'}
+              aria-expanded={mobileMenuOpen}
+              aria-controls="mobile-nav-drawer"
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+              className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-lg border border-stone-200 bg-stone-50 text-stone-900 hover:bg-stone-100 transition-colors"
+            >
+              {mobileMenuOpen ? (
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              ) : (
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+                </svg>
+              )}
+            </button>
           </div>
         </div>
 
-        {/* Abas Superiores de Controle */}
-        <div className="flex items-center w-full sm:w-auto max-w-full flex-shrink-0 justify-center overflow-x-auto scrollbar-none">
-          <div className="flex bg-stone-100 p-0.5 rounded border border-stone-200/50 w-full sm:w-auto justify-between sm:justify-start flex-nowrap gap-0.5 min-w-0">
+        {/* Drawer Mobile (< md) com alvos de toque confortáveis (>= 44px) */}
+        {mobileMenuOpen && (
+          <nav
+            id="mobile-nav-drawer"
+            aria-label="Menu mobile"
+            className="md:hidden mt-3 pt-3 border-t border-stone-200 flex flex-col gap-1.5 animate-fade-in"
+          >
             <button
-              onClick={() => {
-                setActiveTab('client');
-                setSelectedGalleryToken(null);
-                setSelectedGalleryClientParam(null);
-                setLightboxIndex(null);
-                setSelectedWeddingId(null);
-                setSelectedBlogPostId(null);
-              }}
-              className={`flex-grow sm:flex-grow-0 text-center px-1 sm:px-2.5 py-1.5 sm:py-1 rounded text-[7.5px] sm:text-[9px] font-bold uppercase tracking-normal sm:tracking-widest whitespace-nowrap transition-all ${
-                activeTab === 'client'
-                  ? 'bg-stone-900 text-white shadow-xs'
-                  : 'text-stone-600 hover:text-stone-900'
+              type="button"
+              onClick={() => navigateToPath('/', 'client')}
+              className={`w-full text-left min-h-[44px] px-4 py-2.5 rounded-lg text-xs font-bold uppercase tracking-widest ${
+                activeTab === 'client' ? 'bg-stone-900 text-white' : 'text-stone-700 hover:bg-stone-100'
               }`}
             >
               Portfólio
             </button>
+            {showAboutNav && (
+              <button
+                type="button"
+                onClick={() => navigateToPath('/sobre', 'sobre')}
+                className={`w-full text-left min-h-[44px] px-4 py-2.5 rounded-lg text-xs font-bold uppercase tracking-widest ${
+                  activeTab === 'sobre' ? 'bg-stone-900 text-white' : 'text-stone-700 hover:bg-stone-100'
+                }`}
+              >
+                Sobre
+              </button>
+            )}
+            {showServicesNav && (
+              <button
+                type="button"
+                onClick={() => navigateToPath('/servicos', 'servicos')}
+                className={`w-full text-left min-h-[44px] px-4 py-2.5 rounded-lg text-xs font-bold uppercase tracking-widest ${
+                  activeTab === 'servicos' ? 'bg-stone-900 text-white' : 'text-stone-700 hover:bg-stone-100'
+                }`}
+              >
+                Serviços
+              </button>
+            )}
             <button
-              onClick={() => {
-                setActiveTab('real-weddings');
-                setSelectedGalleryToken(null);
-                setSelectedGalleryClientParam(null);
-                setLightboxIndex(null);
-                setSelectedWeddingId(null);
-                setSelectedBlogPostId(null);
-              }}
-              className={`flex-grow sm:flex-grow-0 text-center px-1 sm:px-2.5 py-1.5 sm:py-1 rounded text-[7.5px] sm:text-[9px] font-bold uppercase tracking-normal sm:tracking-widest whitespace-nowrap transition-all ${
-                activeTab === 'real-weddings'
-                  ? 'bg-stone-900 text-white shadow-xs'
-                  : 'text-stone-600 hover:text-stone-900'
+              type="button"
+              onClick={() => navigateToPath('/historias', 'real-weddings')}
+              className={`w-full text-left min-h-[44px] px-4 py-2.5 rounded-lg text-xs font-bold uppercase tracking-widest ${
+                activeTab === 'real-weddings' ? 'bg-stone-900 text-white' : 'text-stone-700 hover:bg-stone-100'
               }`}
             >
               Histórias
             </button>
             <button
-              onClick={() => {
-                setActiveTab('blog');
-                setSelectedGalleryToken(null);
-                setSelectedGalleryClientParam(null);
-                setLightboxIndex(null);
-                setSelectedWeddingId(null);
-                setSelectedBlogPostId(null);
-              }}
-              className={`flex-grow sm:flex-grow-0 text-center px-1 sm:px-2.5 py-1.5 sm:py-1 rounded text-[7.5px] sm:text-[9px] font-bold uppercase tracking-normal sm:tracking-widest whitespace-nowrap transition-all ${
-                activeTab === 'blog'
-                  ? 'bg-stone-900 text-white shadow-xs'
-                  : 'text-stone-600 hover:text-stone-900'
+              type="button"
+              onClick={() => navigateToPath('/dicas', 'blog')}
+              className={`w-full text-left min-h-[44px] px-4 py-2.5 rounded-lg text-xs font-bold uppercase tracking-widest ${
+                activeTab === 'blog' ? 'bg-stone-900 text-white' : 'text-stone-700 hover:bg-stone-100'
               }`}
             >
               Dicas
             </button>
+            {showVendorsNav && (
+              <button
+                type="button"
+                onClick={() => navigateToPath('/fornecedores', 'fornecedores')}
+                className={`w-full text-left min-h-[44px] px-4 py-2.5 rounded-lg text-xs font-bold uppercase tracking-widest ${
+                  activeTab === 'fornecedores' ? 'bg-stone-900 text-white' : 'text-stone-700 hover:bg-stone-100'
+                }`}
+              >
+                Fornecedores
+              </button>
+            )}
             <button
+              type="button"
               onClick={() => {
-                setActiveTab('fornecedores');
-                setSelectedGalleryToken(null);
-                setSelectedGalleryClientParam(null);
-                setLightboxIndex(null);
-                setSelectedWeddingId(null);
-                setSelectedBlogPostId(null);
-              }}
-              className={`flex-grow sm:flex-grow-0 text-center px-1 sm:px-2.5 py-1.5 sm:py-1 rounded text-[7.5px] sm:text-[9px] font-bold uppercase tracking-normal sm:tracking-widest whitespace-nowrap transition-all ${
-                activeTab === 'fornecedores'
-                  ? 'bg-stone-900 text-white shadow-xs'
-                  : 'text-stone-600 hover:text-stone-900'
-              }`}
-            >
-              Fornecedores
-            </button>
-            <button
-              onClick={() => {
+                setMobileMenuOpen(false);
                 setShowClientLogin(true);
               }}
-              className={`flex-grow sm:flex-grow-0 text-center px-1 sm:px-2.5 py-1.5 sm:py-1 rounded text-[7.5px] sm:text-[9px] font-bold uppercase tracking-normal sm:tracking-widest whitespace-nowrap transition-all ${
-                activeTab === 'magic-client' || showClientLogin
-                  ? 'bg-stone-900 text-white shadow-xs'
-                  : 'text-stone-600 hover:text-stone-900'
-              }`}
+              className="w-full text-left min-h-[44px] px-4 py-2.5 rounded-lg text-xs font-bold uppercase tracking-widest text-stone-700 hover:bg-stone-100"
             >
-              Seleção
+              Área do Cliente (Seleção)
             </button>
             <button
-              onMouseEnter={loadAdminDashboardModule}
-              onFocus={loadAdminDashboardModule}
+              type="button"
               onClick={() => {
                 loadAdminDashboardModule();
-                setActiveTab('admin');
-                setLightboxIndex(null);
-                setSelectedWeddingId(null);
-                setSelectedBlogPostId(null);
+                navigateToPath('/admin', 'admin');
               }}
-              className={`flex-grow sm:flex-grow-0 text-center px-1 sm:px-2.5 py-1.5 sm:py-1 rounded text-[7.5px] sm:text-[9px] font-bold uppercase tracking-normal sm:tracking-widest whitespace-nowrap transition-all ${
-                activeTab === 'admin' || activeTab === 'uploader'
-                  ? 'bg-stone-900 text-white shadow-xs'
-                  : 'text-stone-600 hover:text-stone-900'
+              className={`w-full text-left min-h-[44px] px-4 py-2.5 rounded-lg text-xs font-bold uppercase tracking-widest ${
+                activeTab === 'admin' || activeTab === 'uploader' ? 'bg-stone-900 text-white' : 'text-stone-500 hover:bg-stone-100'
               }`}
             >
               Admin
             </button>
-          </div>
-        </div>
+            {buildWhatsAppQuoteUrl(contato) && (
+              <a
+                href={buildWhatsAppQuoteUrl(contato)}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setMobileMenuOpen(false)}
+                className="w-full text-center min-h-[46px] px-4 py-3 mt-1 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold uppercase tracking-widest flex items-center justify-center"
+              >
+                {contato?.hero_cta_texto || DEFAULT_HERO_CONFIG.cta_texto}
+              </a>
+            )}
+          </nav>
+        )}
       </header>
 
       {/* Main Content Render */}
@@ -4894,63 +5573,84 @@ export default function App() {
         {activeTab === 'client' && (
           <div className="flex-grow flex flex-col space-y-8 animate-fade-in pb-12">
             
-            {/* Seção de Destaque - Hero Portfolio */}
-            <div className="text-center py-12 sm:py-16 px-4 sm:px-6 rounded-xl shadow-sm relative overflow-hidden bg-stone-950">
+            {/* Seção de Destaque - Hero Portfolio (otimizado para LCP e conversão) */}
+            <section className="text-center py-12 sm:py-20 px-4 sm:px-8 rounded-2xl shadow-sm relative overflow-hidden bg-stone-950 min-h-[280px] sm:min-h-[360px] flex items-center justify-center">
               {coverPortfolioUrl && (
                 <img
                   src={coverPortfolioUrl}
-                  alt=""
-                  aria-hidden="true"
+                  alt={getPortfolioPhotoAlt(coverPortfolioPhoto, portfolioCategories)}
                   width={1200}
-                  height={600}
+                  height={675}
                   fetchPriority="high"
+                  loading="eager"
                   decoding="async"
-                  className="absolute inset-0 w-full h-full object-cover object-center"
+                  style={{
+                    objectPosition:
+                      contato?.hero_focal_point ||
+                      coverPortfolioPhoto?.focal_point ||
+                      DEFAULT_HERO_CONFIG.focal_point
+                  }}
+                  className="absolute inset-0 w-full h-full object-cover"
                 />
               )}
-              <div className="absolute inset-0 bg-black/60 backdrop-blur-[1px]"></div>
+              <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-black/60 to-black/75"></div>
               <div className="relative z-10 max-w-2xl mx-auto space-y-4">
-                <h2 className="font-serif-editorial text-3xl sm:text-5xl text-white font-light tracking-wide px-2">
-                  Wilkson Fotografias
-                </h2>
-                <div className="h-px w-12 bg-white/30 mx-auto"></div>
-                <p className="text-stone-200 font-serif-editorial italic text-xs sm:text-sm max-w-lg mx-auto font-light leading-relaxed px-4">
-                  "Capturando sentimentos sinceros, luzes naturais e momentos inesquecíveis que duram para sempre."
+                <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.28em] text-stone-300">
+                  Imperatriz/MA e Região
                 </p>
-
+                <h1 className="font-serif-editorial text-3xl sm:text-5xl text-white font-light tracking-wide px-2 leading-tight">
+                  {contato?.hero_titulo || DEFAULT_HERO_CONFIG.titulo}
+                </h1>
+                <div className="h-px w-12 bg-white/35 mx-auto"></div>
+                <p className="text-stone-100 font-sans text-sm sm:text-base max-w-xl mx-auto font-light leading-relaxed px-2">
+                  {contato?.hero_subtitulo || DEFAULT_HERO_CONFIG.subtitulo}
+                </p>
+                {contato?.hero_frase && (
+                  <p className="text-stone-300 font-serif-editorial italic text-xs sm:text-sm max-w-lg mx-auto font-light leading-relaxed px-4">
+                    {contato.hero_frase}
+                  </p>
+                )}
+                {buildWhatsAppQuoteUrl(contato) && (
+                  <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
+                    <a
+                      href={buildWhatsAppQuoteUrl(contato)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center justify-center gap-2 min-h-[48px] px-6 py-3 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold uppercase tracking-widest rounded-xl shadow-lg transition-all w-full sm:w-auto"
+                    >
+                      <span>{contato?.hero_cta_texto || DEFAULT_HERO_CONFIG.cta_texto}</span>
+                    </a>
+                  </div>
+                )}
               </div>
-            </div>
+            </section>
 
-            {/* Filtros de Categoria (Fluido e sem sobras laterais) */}
-            <div className="flex justify-center border-b border-stone-200 pb-3">
-              <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
-                {[
-                  { id: 'todos', label: 'Todos' },
-                  { id: 'casamentos', label: 'Casamentos' },
-                  { id: 'ensaios', label: 'Ensaios' },
-                  { id: 'infantil', label: 'Infantil' },
-                  { id: 'formatura', label: 'Formaturas' },
-                  { id: 'corporativo', label: 'Corporativo' }
-                ].map((cat) => (
-                  <button
-                    key={cat.id}
-                    onClick={() => {
-                      setPortfolioCategory(cat.id);
-                      setLightboxIndex(null);
-                      setShowAllPortfolio(false);
-                      setLoadFullPortfolio(true);
-                    }}
-                    className={`px-3 py-1.5 text-[9px] sm:text-[10px] font-bold uppercase tracking-widest transition-all rounded ${
-                      portfolioCategory === cat.id
-                        ? 'bg-stone-900 text-white shadow-sm'
-                        : 'text-stone-600 hover:text-stone-900 hover:bg-stone-100'
-                    }`}
-                  >
-                    {cat.label}
-                  </button>
-                ))}
+            {/* Filtros de Categoria Dinâmicos (categoria sem foto ativa não aparece no filtro público) */}
+            {publicPortfolioCategories.length > 1 && (
+              <div className="flex justify-center border-b border-stone-200 pb-3">
+                <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
+                  {publicPortfolioCategories.map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => {
+                        setPortfolioCategory(cat.id);
+                        setLightboxIndex(null);
+                        setShowAllPortfolio(false);
+                        setLoadFullPortfolio(true);
+                      }}
+                      className={`min-h-[40px] px-3.5 py-2 text-[10px] font-bold uppercase tracking-widest transition-all rounded-lg ${
+                        portfolioCategory === cat.id
+                          ? 'bg-stone-900 text-white shadow-sm'
+                          : 'text-stone-600 hover:text-stone-900 hover:bg-stone-100'
+                      }`}
+                    >
+                      {cat.label}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
 
             {/* Grid de Portfólio */}
             {isLoading && filteredPortfolio.length === 0 ? (
@@ -4975,11 +5675,12 @@ export default function App() {
                     <div className="w-full bg-stone-50 overflow-hidden relative">
                       <img
                         src={photo.url}
-                        alt={photo.name || 'Foto do portfólio Wilkson Fotografias'}
+                        alt={getPortfolioPhotoAlt(photo, portfolioCategories)}
                         width={800}
                         height={600}
+                        style={{ objectPosition: photo.focal_point || '50% 25%' }}
                         className="w-full h-auto object-cover group-hover:scale-[1.02] transition-all duration-500 ease-out"
-                        loading="lazy"
+                        loading={index < 2 ? 'eager' : 'lazy'}
                         decoding="async"
                       />
                       <div className="absolute inset-0 bg-black/10 opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
@@ -5004,106 +5705,154 @@ export default function App() {
               </div>
             )}
 
+            {/* CTA de Orçamento após o Portfólio */}
+            <WhatsAppCtaBanner
+              contato={contato}
+              heading="Gostou do nosso trabalho? Peça seu orçamento em Imperatriz/MA"
+              subheading="Envie o tipo de evento, a data prevista e o local pelo WhatsApp para verificarmos disponibilidade."
+            />
+
+            {/* Seções Editáveis (somente renderizam quando ativas e com conteúdo cadastrado no painel) */}
+            <AboutSection about={siteAbout} contato={contato} />
+            <ServicesSection services={siteServices} contato={contato} />
+            <TestimonialsSection testimonials={siteTestimonials} />
+
             {/* Seção de Casamentos Reais na Página Principal (abaixo do portfólio) */}
-            {realWeddings.length > 0 && (
+            {sortedRealWeddings.length > 0 && (
               <div className="pt-12 border-t border-stone-200/60 mt-12 space-y-8 animate-reveal">
                 <div className="text-center space-y-1">
-                  <span className="text-[9px] font-extrabold tracking-widest uppercase text-stone-600">Histórias de Amor</span>
-                  <h3 className="font-serif-editorial text-2xl sm:text-4xl text-stone-900 font-light tracking-wide mt-1">Casamentos & Ensaios Reais</h3>
+                  <span className="text-[9px] font-extrabold tracking-widest uppercase text-stone-600">Histórias Reais • Imperatriz/MA</span>
+                  <h2 className="font-serif-editorial text-2xl sm:text-4xl text-stone-900 font-light tracking-wide mt-1">Casamentos &amp; Ensaios Reais</h2>
                   <p className="text-[10px] text-stone-600 uppercase tracking-widest leading-relaxed">Nossos últimos trabalhos contados em histórias e fotos</p>
                 </div>
                 
                 <div className="columns-1 md:columns-3 gap-6 space-y-6">
-                  {realWeddings.slice(0, 3).map((wed) => (
-                    <div
-                      key={wed.id}
-                      onClick={() => {
-                        setSelectedWeddingId(wed.id);
-                        setActiveTab('real-weddings');
-                      }}
-                      className="break-inside-avoid inline-block w-full group cursor-pointer bg-white border border-stone-200/80 rounded-xl overflow-hidden shadow-2xs hover:shadow-sm transition-all duration-300 flex flex-col mb-4"
-                    >
-                      <div className="w-full bg-stone-50 overflow-hidden relative">
-                        <img
-                          src={wed.capa}
-                          alt={wed.titulo}
-                          width={800}
-                          height={600}
-                          className="w-full h-auto object-cover group-hover:scale-[1.02] transition-all duration-500"
-                          loading="lazy"
-                          decoding="async"
-                        />
-                      </div>
-                      <div className="p-5 space-y-3 flex-grow flex flex-col justify-between">
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className="text-[8px] font-bold uppercase tracking-wider text-stone-600 bg-stone-100 px-1.5 py-0.5 rounded">{wed.local}</span>
-                            <span className="text-[8px] text-stone-600 font-mono">{wed.data}</span>
-                          </div>
-                          <h4 className="font-serif-editorial text-base text-stone-900 mt-2 font-light leading-snug group-hover:text-stone-700 transition-colors line-clamp-2">
-                            {wed.titulo}
-                          </h4>
-                          <p className="text-stone-600 text-[11px] line-clamp-2 mt-1 leading-relaxed font-light">{wed.descricao}</p>
+                  {sortedRealWeddings.slice(0, 3).map((wed) => {
+                    const cleanDesc = getCleanDescription(wed.descricao, wed.titulo);
+                    const formattedDate = formatDateBR(wed.data || wed.createdAt);
+                    return (
+                      <div
+                        key={wed.id}
+                        onClick={() => navigateToPath(`/historias/${getContentSlug(wed)}`, 'real-weddings', { weddingId: wed.id })}
+                        className="break-inside-avoid inline-block w-full group cursor-pointer bg-white border border-stone-200/80 rounded-xl overflow-hidden shadow-2xs hover:shadow-sm transition-all duration-300 flex flex-col mb-4"
+                      >
+                        <div className="w-full bg-stone-50 overflow-hidden relative">
+                          <img
+                            src={wed.capa}
+                            alt={`${wed.titulo} — Wilkson Fotografias`}
+                            width={800}
+                            height={600}
+                            style={{ objectPosition: '50% 25%' }}
+                            className="w-full h-auto object-cover group-hover:scale-[1.02] transition-all duration-500"
+                            loading="lazy"
+                            decoding="async"
+                          />
                         </div>
-                        <span className="text-[8.5px] font-bold uppercase tracking-widest text-stone-900 group-hover:translate-x-1 transition-transform inline-flex items-center gap-1 pt-3 border-t border-stone-100 mt-2">
-                          Ler História Completa →
-                        </span>
+                        <div className="p-5 space-y-3 flex-grow flex flex-col justify-between">
+                          <div>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              {wed.local && (
+                                <span className="text-[8px] font-bold uppercase tracking-wider text-stone-600 bg-stone-100 px-1.5 py-0.5 rounded">{wed.local}</span>
+                              )}
+                              {formattedDate && (
+                                <span className="text-[8px] text-stone-600 font-mono">{formattedDate}</span>
+                              )}
+                            </div>
+                            <h3 className="font-serif-editorial text-base text-stone-900 mt-2 font-light leading-snug group-hover:text-stone-700 transition-colors line-clamp-2">
+                              {wed.titulo}
+                            </h3>
+                            {cleanDesc && (
+                              <p className="text-stone-600 text-[11px] line-clamp-2 mt-1 leading-relaxed font-light">{cleanDesc}</p>
+                            )}
+                          </div>
+                          <span className="text-[8.5px] font-bold uppercase tracking-widest text-stone-900 group-hover:translate-x-1 transition-transform inline-flex items-center gap-1 pt-3 border-t border-stone-100 mt-2">
+                            Ler História Completa →
+                          </span>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}
 
             {/* Seção de Blog/Dicas na Página Principal (Home Feed) */}
-            {blogPosts.length > 0 && (
+            {sortedBlogPosts.length > 0 && (
               <div className="pt-12 border-t border-stone-200/60 mt-12 space-y-8 animate-reveal">
                 <div className="text-center space-y-1">
-                  <span className="text-[9px] font-extrabold tracking-widest uppercase text-stone-600">Dicas & Conteúdo</span>
-                  <h3 className="font-serif-editorial text-2xl sm:text-4xl text-stone-900 font-light tracking-wide mt-1">Dicas & Inspirações Recentes</h3>
+                  <span className="text-[9px] font-extrabold tracking-widest uppercase text-stone-600">Dicas &amp; Conteúdo</span>
+                  <h2 className="font-serif-editorial text-2xl sm:text-4xl text-stone-900 font-light tracking-wide mt-1">Dicas &amp; Inspirações Recentes</h2>
                   <p className="text-[10px] text-stone-600 uppercase tracking-widest leading-relaxed">Guia completo para ajudar no planejamento do seu grande dia</p>
                 </div>
 
                 <div className="columns-1 md:columns-3 gap-6 space-y-6">
-                  {blogPosts.slice(0, 3).map((post) => (
-                    <div
-                      key={post.id}
-                      onClick={() => {
-                        setSelectedBlogPostId(post.id);
-                        setActiveTab('blog');
-                      }}
-                      className="break-inside-avoid inline-block w-full group cursor-pointer bg-white border border-stone-200/80 rounded-xl overflow-hidden shadow-2xs hover:shadow-sm transition-all duration-300 flex flex-col justify-between mb-4"
-                    >
-                      <div className="w-full bg-stone-50 overflow-hidden relative">
-                        <img
-                          src={post.capa}
-                          alt={post.titulo}
-                          width={800}
-                          height={600}
-                          className="w-full h-auto object-cover group-hover:scale-[1.02] transition-all duration-500"
-                          loading="lazy"
-                          decoding="async"
-                        />
-                      </div>
-                      <div className="p-5 space-y-3 flex-grow flex flex-col justify-between">
-                        <div>
-                          <span className="text-[8px] font-bold uppercase tracking-wider text-amber-700 bg-amber-50 border border-amber-200/50 px-1.5 py-0.5 rounded inline-block">{post.categoria}</span>
-                          <h4 className="font-serif-editorial text-base text-stone-900 mt-2.5 font-light leading-snug group-hover:text-stone-700 transition-colors line-clamp-2">
-                            {post.titulo}
-                          </h4>
-                          <p className="text-stone-600 text-[11px] line-clamp-2 mt-1 leading-relaxed font-light">{post.conteudo}</p>
+                  {sortedBlogPosts.slice(0, 3).map((post) => {
+                    const cleanSnippet = getCleanDescription(post.conteudo, post.titulo);
+                    return (
+                      <div
+                        key={post.id}
+                        onClick={() => navigateToPath(`/dicas/${getContentSlug(post)}`, 'blog', { blogPostId: post.id })}
+                        className="break-inside-avoid inline-block w-full group cursor-pointer bg-white border border-stone-200/80 rounded-xl overflow-hidden shadow-2xs hover:shadow-sm transition-all duration-300 flex flex-col justify-between mb-4"
+                      >
+                        <div className="w-full bg-stone-50 overflow-hidden relative">
+                          <img
+                            src={post.capa}
+                            alt={`${post.titulo} — Wilkson Fotografias`}
+                            width={800}
+                            height={600}
+                            style={{ objectPosition: '50% 25%' }}
+                            className="w-full h-auto object-cover group-hover:scale-[1.02] transition-all duration-500"
+                            loading="lazy"
+                            decoding="async"
+                          />
                         </div>
-                        <span className="text-[8.5px] font-bold uppercase tracking-widest text-stone-900 group-hover:translate-x-1 transition-transform inline-flex items-center gap-1 pt-3 border-t border-stone-100 mt-2">
-                          Ler Artigo Completo →
-                        </span>
+                        <div className="p-5 space-y-3 flex-grow flex flex-col justify-between">
+                          <div>
+                            {post.categoria && (
+                              <span className="text-[8px] font-bold uppercase tracking-wider text-amber-700 bg-amber-50 border border-amber-200/50 px-1.5 py-0.5 rounded inline-block">{post.categoria}</span>
+                            )}
+                            <h3 className="font-serif-editorial text-base text-stone-900 mt-2.5 font-light leading-snug group-hover:text-stone-700 transition-colors line-clamp-2">
+                              {post.titulo}
+                            </h3>
+                            {cleanSnippet && (
+                              <p className="text-stone-600 text-[11px] line-clamp-2 mt-1 leading-relaxed font-light">{cleanSnippet}</p>
+                            )}
+                          </div>
+                          <span className="text-[8.5px] font-bold uppercase tracking-widest text-stone-900 group-hover:translate-x-1 transition-transform inline-flex items-center gap-1 pt-3 border-t border-stone-100 mt-2">
+                            Ler Artigo Completo →
+                          </span>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}
 
           </div>
+        )}
+
+        {/* Rota dedicada: /sobre */}
+        {activeTab === 'sobre' && (
+          showAboutNav ? (
+            <AboutSection about={siteAbout} contato={contato} standalone />
+          ) : (
+            <NotFoundPage onGoHome={() => navigateToPath('/', 'client')} contato={contato} />
+          )
+        )}
+
+        {/* Rota dedicada: /servicos */}
+        {activeTab === 'servicos' && (
+          showServicesNav ? (
+            <ServicesSection services={siteServices} contato={contato} standalone />
+          ) : (
+            <NotFoundPage onGoHome={() => navigateToPath('/', 'client')} contato={contato} />
+          )
+        )}
+
+        {/* Página 404 personalizada */}
+        {activeTab === 'not-found' && (
+          <NotFoundPage onGoHome={() => navigateToPath('/', 'client')} contato={contato} />
         )}
 
         {/* Aba 1.2: Casamentos Reais (Público) */}
@@ -5119,33 +5868,39 @@ export default function App() {
                     {/* Header */}
                     <div className="text-center space-y-4">
                       <button
-                        onClick={() => setSelectedWeddingId(null)}
+                        onClick={() => navigateToPath('/historias', 'real-weddings')}
                         className="px-3.5 py-1.5 border border-stone-200 text-stone-600 hover:text-stone-950 text-[9px] font-bold uppercase tracking-widest rounded bg-white transition-all shadow-2xs"
                       >
                         ← Voltar para Histórias
                       </button>
                       <div className="flex items-center justify-center gap-3">
-                        <span className="text-[9px] font-bold uppercase tracking-wider text-stone-400 bg-stone-100 px-2 py-0.5 rounded">{wed.local}</span>
-                        <span className="text-[9px] text-stone-400 font-mono">{wed.data}</span>
+                        {wed.local && (
+                          <span className="text-[9px] font-bold uppercase tracking-wider text-stone-500 bg-stone-100 px-2 py-0.5 rounded">{wed.local}</span>
+                        )}
+                        {formatDateBR(wed.data || wed.createdAt) && (
+                          <span className="text-[9px] text-stone-500 font-mono">{formatDateBR(wed.data || wed.createdAt)}</span>
+                        )}
                       </div>
-                      <h2 className="font-serif-editorial text-3xl sm:text-5xl text-stone-900 font-light tracking-wide px-2 leading-tight">
+                      <h1 className="font-serif-editorial text-3xl sm:text-5xl text-stone-900 font-light tracking-wide px-2 leading-tight">
                         {wed.titulo}
-                      </h2>
+                      </h1>
                       <div className="h-px w-12 bg-stone-300 mx-auto"></div>
                     </div>
 
                     {/* Imagem de Capa */}
                     <div className="w-full rounded-xl overflow-hidden shadow-md">
-                      <img src={wed.capa} alt={wed.titulo} className="w-full h-auto object-cover" />
+                      <img src={wed.capa} alt={`${wed.titulo} — Wilkson Fotografias`} className="w-full h-auto object-cover" />
                     </div>
 
-                    {/* Descrição / História do Casal */}
-                    <div className="bg-white border border-stone-200/60 p-6 sm:p-8 rounded-xl shadow-xs">
-                      <h3 className="text-[10px] font-bold uppercase tracking-widest text-stone-400 mb-3 block">A História do Dia</h3>
-                      <p className="text-stone-750 font-serif-editorial italic text-sm sm:text-base leading-relaxed whitespace-pre-line font-light">
-                        "{wed.descricao}"
-                      </p>
-                    </div>
+                    {/* Descrição / História do Casal (oculta se vazia ou repetida com o título) */}
+                    {getCleanDescription(wed.descricao, wed.titulo) && (
+                      <div className="bg-white border border-stone-200/60 p-6 sm:p-8 rounded-xl shadow-xs">
+                        <h2 className="text-[10px] font-bold uppercase tracking-widest text-stone-500 mb-3 block">A História do Dia</h2>
+                        <p className="text-stone-750 font-serif-editorial italic text-sm sm:text-base leading-relaxed whitespace-pre-line font-light">
+                          "{getCleanDescription(wed.descricao, wed.titulo)}"
+                        </p>
+                      </div>
+                    )}
 
                     {/* Galeria de Fotos em Mosaico */}
                     <div className="space-y-4">
@@ -5186,57 +5941,78 @@ export default function App() {
                         </div>
                       </div>
                     )}
+                    {/* CTA após a história individual */}
+                    <WhatsAppCtaBanner
+                      contato={contato}
+                      heading="Quer registrar sua história com a mesma sensibilidade?"
+                    />
                   </div>
                 );
               })()
             ) : (
-              // Listagem de Casamentos Reais
+              // Listagem de Casamentos Reais (ordenados do mais recente para o mais antigo)
               <div className="space-y-8">
                 <div className="text-center py-6">
-                  <span className="text-[9px] font-extrabold tracking-widest uppercase text-stone-400">Amor e Inspiração</span>
-                  <h2 className="font-serif-editorial text-3xl sm:text-5xl text-stone-900 font-light tracking-wide mt-1">Histórias de Casamentos</h2>
-                  <p className="text-xs text-stone-400 mt-2 uppercase tracking-wider font-semibold">Ensaios e Casamentos Reais com Detalhes e Fornecedores</p>
+                  <span className="text-[9px] font-extrabold tracking-widest uppercase text-stone-500">Amor e Inspiração • Imperatriz/MA</span>
+                  <h1 className="font-serif-editorial text-3xl sm:text-5xl text-stone-900 font-light tracking-wide mt-1">Histórias de Casamentos</h1>
+                  <p className="text-xs text-stone-500 mt-2 uppercase tracking-wider font-semibold">Ensaios e Casamentos Reais com Detalhes e Fornecedores</p>
                 </div>
 
-                {realWeddings.length === 0 ? (
+                {sortedRealWeddings.length === 0 ? (
                   <div className="text-center py-20 border border-dashed border-stone-200 rounded-xl bg-white text-stone-450 font-serif-editorial">
-                    <p className="text-sm">Nenhuma história de casamento cadastrada ainda.</p>
+                    <p className="text-sm">Nenhuma história cadastrada ainda.</p>
                   </div>
                 ) : (
                   <div className="columns-1 sm:columns-2 gap-6 space-y-6">
-                    {realWeddings.map((wed) => (
-                      <div
-                        key={wed.id}
-                        onClick={() => setSelectedWeddingId(wed.id)}
-                        className="break-inside-avoid inline-block w-full group cursor-pointer bg-white border border-stone-200 rounded-xl overflow-hidden shadow-xs hover:shadow-md transition-all duration-300 flex flex-col mb-6"
-                      >
-                        <div className="w-full bg-stone-50 overflow-hidden relative">
-                          <img
-                            src={wed.capa}
-                            alt={wed.titulo}
-                            className="w-full h-auto object-cover group-hover:scale-[1.02] transition-all duration-500"
-                            loading="lazy"
-                          />
-                        </div>
-                        <div className="p-6 flex-grow flex flex-col justify-between space-y-4">
-                          <div>
-                            <div className="flex items-center gap-3">
-                              <span className="text-[8px] font-bold uppercase tracking-wider text-stone-400 bg-stone-100 px-2 py-0.5 rounded">{wed.local}</span>
-                              <span className="text-[8px] text-stone-400 font-mono">{wed.data}</span>
-                            </div>
-                            <h3 className="font-serif-editorial text-lg text-stone-900 mt-3 font-light leading-snug group-hover:text-stone-700 transition-colors">
-                              {wed.titulo}
-                            </h3>
-                            <p className="text-stone-450 text-xs line-clamp-2 mt-2 leading-relaxed font-light">{wed.descricao}</p>
+                    {sortedRealWeddings.map((wed) => {
+                      const cleanDesc = getCleanDescription(wed.descricao, wed.titulo);
+                      const formattedDate = formatDateBR(wed.data || wed.createdAt);
+                      return (
+                        <div
+                          key={wed.id}
+                          onClick={() => navigateToPath(`/historias/${getContentSlug(wed)}`, 'real-weddings', { weddingId: wed.id })}
+                          className="break-inside-avoid inline-block w-full group cursor-pointer bg-white border border-stone-200 rounded-xl overflow-hidden shadow-xs hover:shadow-md transition-all duration-300 flex flex-col mb-6"
+                        >
+                          <div className="w-full bg-stone-50 overflow-hidden relative">
+                            <img
+                              src={wed.capa}
+                              alt={`${wed.titulo} — Wilkson Fotografias`}
+                              style={{ objectPosition: '50% 25%' }}
+                              className="w-full h-auto object-cover group-hover:scale-[1.02] transition-all duration-500"
+                              loading="lazy"
+                            />
                           </div>
-                          <span className="text-[9px] font-bold uppercase tracking-widest text-stone-900 group-hover:translate-x-1 transition-transform inline-flex items-center gap-1 pt-2">
-                            Ver História Completa →
-                          </span>
+                          <div className="p-6 flex-grow flex flex-col justify-between space-y-4">
+                            <div>
+                              <div className="flex items-center gap-3 flex-wrap">
+                                {wed.local && (
+                                  <span className="text-[8px] font-bold uppercase tracking-wider text-stone-500 bg-stone-100 px-2 py-0.5 rounded">{wed.local}</span>
+                                )}
+                                {formattedDate && (
+                                  <span className="text-[8px] text-stone-500 font-mono">{formattedDate}</span>
+                                )}
+                              </div>
+                              <h2 className="font-serif-editorial text-lg text-stone-900 mt-3 font-light leading-snug group-hover:text-stone-700 transition-colors">
+                                {wed.titulo}
+                              </h2>
+                              {cleanDesc && (
+                                <p className="text-stone-500 text-xs line-clamp-2 mt-2 leading-relaxed font-light">{cleanDesc}</p>
+                              )}
+                            </div>
+                            <span className="text-[9px] font-bold uppercase tracking-widest text-stone-900 group-hover:translate-x-1 transition-transform inline-flex items-center gap-1 pt-2">
+                              Ver História Completa →
+                            </span>
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
+
+                <WhatsAppCtaBanner
+                  contato={contato}
+                  heading="Planejando seu casamento ou evento em Imperatriz/MA?"
+                />
               </div>
             )}
           </div>
@@ -5255,7 +6031,7 @@ export default function App() {
                     {/* Header */}
                     <div className="text-center space-y-3">
                       <button
-                        onClick={() => setSelectedBlogPostId(null)}
+                        onClick={() => navigateToPath('/dicas', 'blog')}
                         className="px-3.5 py-1.5 border border-stone-200 text-stone-600 hover:text-stone-950 text-[9px] font-bold uppercase tracking-widest rounded bg-white transition-all shadow-2xs"
                       >
                         ← Voltar para Artigos
@@ -5263,17 +6039,19 @@ export default function App() {
                       <div>
                         <span className="text-[9px] font-bold uppercase tracking-wider text-amber-700 bg-amber-50 border border-amber-200/50 px-2.5 py-0.5 rounded inline-block">{post.categoria}</span>
                       </div>
-                      <h2 className="font-serif-editorial text-2xl sm:text-4xl text-stone-900 font-light tracking-wide px-2 leading-tight">
+                      <h1 className="font-serif-editorial text-2xl sm:text-4xl text-stone-900 font-light tracking-wide px-2 leading-tight">
                         {post.titulo}
-                      </h2>
-                      <p className="text-[9px] text-stone-400 font-mono">
-                        Publicado em {post.createdAt ? new Date(post.createdAt).toLocaleDateString('pt-BR') : 'Sem data'}
-                      </p>
+                      </h1>
+                      {formatDateBR(post.createdAt) && (
+                        <p className="text-[9px] text-stone-500 font-mono">
+                          Publicado em {formatDateBR(post.createdAt)}
+                        </p>
+                      )}
                     </div>
 
                     {/* Imagem de Capa */}
                     <div className="w-full rounded-xl overflow-hidden shadow-sm">
-                      <img src={post.capa} alt={post.titulo} className="w-full h-auto object-cover" />
+                      <img src={post.capa} alt={`${post.titulo} — Wilkson Fotografias`} className="w-full h-auto object-cover" />
                     </div>
 
                     {/* Conteúdo do Artigo */}
@@ -5282,6 +6060,11 @@ export default function App() {
                         {post.conteudo}
                       </p>
                     </div>
+
+                    <WhatsAppCtaBanner
+                      contato={contato}
+                      heading="Precisa de ajuda com a fotografia do seu evento em Imperatriz/MA?"
+                    />
                   </div>
                 );
               })()
@@ -5289,27 +6072,28 @@ export default function App() {
               // Listagem de Artigos do Blog
               <div className="space-y-8">
                 <div className="text-center py-6">
-                  <span className="text-[9px] font-extrabold tracking-widest uppercase text-stone-400 font-sans">Guia e Dicas para Noivos</span>
-                  <h2 className="font-serif-editorial text-3xl sm:text-5xl text-stone-900 font-light tracking-wide mt-1">Dicas & Inspirações</h2>
-                  <p className="text-xs text-stone-400 mt-2 uppercase tracking-wider font-semibold">Tudo o que você precisa saber para planejar o ensaio e casamento perfeitos</p>
+                  <span className="text-[9px] font-extrabold tracking-widest uppercase text-stone-500 font-sans">Guia e Dicas • Imperatriz/MA</span>
+                  <h1 className="font-serif-editorial text-3xl sm:text-5xl text-stone-900 font-light tracking-wide mt-1">Dicas &amp; Inspirações</h1>
+                  <p className="text-xs text-stone-500 mt-2 uppercase tracking-wider font-semibold">Tudo o que você precisa saber para planejar o ensaio e evento perfeitos</p>
                 </div>
 
-                {blogPosts.length === 0 ? (
+                {sortedBlogPosts.length === 0 ? (
                   <div className="text-center py-20 border border-dashed border-stone-200 rounded-xl bg-white text-stone-450 font-serif-editorial">
                     <p className="text-sm">Nenhum artigo de dicas cadastrado ainda.</p>
                   </div>
                 ) : (
                   <div className="columns-1 sm:columns-2 gap-6 space-y-6">
-                    {blogPosts.map((post) => (
+                    {sortedBlogPosts.map((post) => (
                       <div
                         key={post.id}
-                        onClick={() => setSelectedBlogPostId(post.id)}
+                        onClick={() => navigateToPath(`/dicas/${getContentSlug(post)}`, 'blog', { blogPostId: post.id })}
                         className="break-inside-avoid inline-block w-full group cursor-pointer bg-white border border-stone-200 rounded-xl overflow-hidden shadow-xs hover:shadow-md transition-all duration-300 flex flex-col mb-6"
                       >
                         <div className="w-full bg-stone-50 overflow-hidden relative">
                           <img
                             src={post.capa}
-                            alt={post.titulo}
+                            alt={`${post.titulo} — Wilkson Fotografias`}
+                            style={{ objectPosition: '50% 25%' }}
                             className="w-full h-auto object-cover group-hover:scale-[1.02] transition-all duration-500"
                             loading="lazy"
                           />
@@ -5317,10 +6101,12 @@ export default function App() {
                         <div className="p-6 flex-grow flex flex-col justify-between space-y-4">
                           <div>
                             <span className="text-[8px] font-bold uppercase tracking-wider text-amber-700 bg-amber-50 border border-amber-200/50 px-2 py-0.5 rounded inline-block">{post.categoria}</span>
-                            <h3 className="font-serif-editorial text-lg text-stone-900 mt-3 font-light leading-snug group-hover:text-stone-700 transition-colors">
+                            <h2 className="font-serif-editorial text-lg text-stone-900 mt-3 font-light leading-snug group-hover:text-stone-700 transition-colors">
                               {post.titulo}
-                            </h3>
-                            <p className="text-stone-450 text-xs line-clamp-2 mt-2 leading-relaxed font-light">{post.conteudo}</p>
+                            </h2>
+                            {getCleanDescription(post.conteudo, post.titulo) && (
+                              <p className="text-stone-500 text-xs line-clamp-2 mt-2 leading-relaxed font-light">{getCleanDescription(post.conteudo, post.titulo)}</p>
+                            )}
                           </div>
                           <span className="text-[9px] font-bold uppercase tracking-widest text-stone-900 group-hover:translate-x-1 transition-transform inline-flex items-center gap-1 pt-2">
                             Ler Artigo Completo →
@@ -5330,6 +6116,11 @@ export default function App() {
                     ))}
                   </div>
                 )}
+
+                <WhatsAppCtaBanner
+                  contato={contato}
+                  heading="Vamos conversar sobre a fotografia do seu evento?"
+                />
               </div>
             )}
           </div>
@@ -5605,8 +6396,19 @@ export default function App() {
                 onUpdateClientSelectionLimit={handleUpdateClientSelectionLimit}
                 onUpdateClientAlbumLimit={handleUpdateClientAlbumLimit}
                 onUpdateClientSelectionExtras={handleUpdateClientSelectionExtras}
-                contato={contato}
+                contato={{ ...contato, ...privateIntegrations }}
                 onSaveContato={handleSaveContato}
+                onUpdatePortfolioPhoto={handleUpdatePortfolioPhoto}
+                siteAbout={siteAbout}
+                onSaveSiteAbout={handleSaveSiteAbout}
+                siteServices={siteServices}
+                onSaveSiteService={handleSaveSiteService}
+                onDeleteSiteService={handleDeleteSiteService}
+                siteTestimonials={siteTestimonials}
+                onSaveSiteTestimonial={handleSaveSiteTestimonial}
+                onDeleteSiteTestimonial={handleDeleteSiteTestimonial}
+                portfolioCategories={portfolioCategories}
+                onSavePortfolioCategories={handleSavePortfolioCategories}
                 templateMensagem={templateMensagem}
                 onSaveTemplateMensagem={handleSaveTemplateMensagem}
                 templateAutocadastro={templateAutocadastro}
@@ -5759,18 +6561,20 @@ export default function App() {
               <div className="text-center">
                 <span className="text-[10px] font-bold tracking-widest uppercase text-stone-400">Área do Cliente</span>
                 <h3 className="font-serif-editorial text-xl text-stone-900 mt-1">Seleção de Fotos</h3>
-                <p className="text-[11px] text-stone-400 mt-1">
+                <p className="text-[11px] text-stone-500 mt-1 leading-relaxed">
                   {clientModalTab === 'login'
-                    ? 'Acesse com seu e-mail para continuar sua seleção.'
-                    : 'Cadastre-se rapidamente para escolher suas fotos.'}
+                    ? 'Use o mesmo e-mail cadastrado pelo fotógrafo para acessar sua galeria.'
+                    : clientModalTab === 'recovery'
+                      ? 'Informe seu e-mail cadastrado para receber seus dados de acesso e o link da galeria.'
+                      : 'Cadastre-se rapidamente com o código da galeria enviado pelo fotógrafo.'}
                 </p>
               </div>
 
-              {/* Seletor de Abas (Entrar / Autocadastro) */}
+              {/* Seletor de Abas (Entrar / Autocadastro / Recuperar) */}
               <div className="flex border border-stone-200 rounded-lg p-0.5 bg-stone-100/60 text-xs font-semibold">
                 <button
                   type="button"
-                  onClick={() => { setClientModalTab('login'); setLoginError(''); }}
+                  onClick={() => { setClientModalTab('login'); setLoginError(''); setRecoveryFeedback(null); }}
                   className={`flex-1 py-1.5 rounded-md transition-all text-center text-[10px] font-bold uppercase tracking-wider ${
                     clientModalTab === 'login'
                       ? 'bg-white text-stone-900 shadow-xs'
@@ -5781,7 +6585,7 @@ export default function App() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => { setClientModalTab('register'); setLoginError(''); }}
+                  onClick={() => { setClientModalTab('register'); setLoginError(''); setRecoveryFeedback(null); }}
                   className={`flex-1 py-1.5 rounded-md transition-all text-center text-[10px] font-bold uppercase tracking-wider ${
                     clientModalTab === 'register'
                       ? 'bg-white text-stone-900 shadow-xs'
@@ -5793,7 +6597,7 @@ export default function App() {
               </div>
 
               {loginError && (
-                <div className="bg-red-50 border border-red-250 text-red-650 text-[10px] px-3 py-2 rounded-lg text-center font-semibold">
+                <div className="bg-red-50 border border-red-200 text-red-700 text-[11px] px-3 py-2.5 rounded-lg text-center font-medium leading-relaxed">
                   {loginError}
                 </div>
               )}
@@ -5801,34 +6605,128 @@ export default function App() {
               {clientModalTab === 'login' ? (
                 <form onSubmit={handleGeneralLogin} className="space-y-3 pt-1">
                   <div>
-                    <label className="block text-[9px] font-bold uppercase tracking-widest text-stone-500 mb-1.5">E-mail de Acesso</label>
+                    <label className="block text-[9px] font-bold uppercase tracking-widest text-stone-500 mb-1.5">
+                      E-mail cadastrado pelo fotógrafo
+                    </label>
                     <input
                       type="email"
                       required
                       value={loginEmail}
                       onChange={(e) => setLoginEmail(e.target.value)}
-                      placeholder="cliente@email.com"
-                      className="w-full px-3 py-2 border border-stone-200 rounded-lg text-xs font-sans focus:outline-none focus:border-stone-900 bg-stone-50/50"
+                      placeholder="seu-email@exemplo.com"
+                      className="w-full px-3 py-2.5 border border-stone-200 rounded-lg text-xs font-sans focus:outline-none focus:border-stone-900 bg-stone-50/50"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-[9px] font-bold uppercase tracking-widest text-stone-500 mb-1.5">Senha de Acesso (se houver)</label>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="block text-[9px] font-bold uppercase tracking-widest text-stone-500">
+                        Senha (apenas se solicitada)
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRecoveryEmail(loginEmail);
+                          setRecoveryFeedback(null);
+                          setLoginError('');
+                          setClientModalTab('recovery');
+                        }}
+                        className="text-[10px] font-semibold text-stone-600 hover:text-stone-900 underline"
+                      >
+                        Esqueci minha senha
+                      </button>
+                    </div>
                     <input
                       type="password"
                       value={loginPassword}
                       onChange={(e) => setLoginPassword(e.target.value)}
-                      placeholder="••••••"
-                      className="w-full px-3 py-2 border border-stone-200 rounded-lg text-xs font-sans focus:outline-none focus:border-stone-900 bg-stone-50/50"
+                      placeholder="Deixe vazio se sua galeria não usa senha"
+                      className="w-full px-3 py-2.5 border border-stone-200 rounded-lg text-xs font-sans focus:outline-none focus:border-stone-900 bg-stone-50/50"
                     />
+                    <p className="text-[10px] text-stone-400 mt-1">
+                      Muitas galerias abrem apenas com o e-mail. Só digite senha se você recebeu uma senha do fotógrafo.
+                    </p>
                   </div>
 
                   <button
                     type="submit"
-                    className="w-full py-2.5 bg-stone-900 hover:bg-stone-850 text-white font-sans text-xs font-bold uppercase tracking-widest rounded transition-all shadow mt-2"
+                    className="w-full min-h-[44px] py-2.5 bg-stone-900 hover:bg-stone-800 text-white font-sans text-xs font-bold uppercase tracking-widest rounded-lg transition-all shadow mt-2"
                   >
                     Entrar na Seleção
                   </button>
+
+                  {/* Ajuda caso não reconheça o e-mail */}
+                  <div className="pt-2 border-t border-stone-100 text-center space-y-1.5">
+                    <p className="text-[10px] text-stone-500 leading-relaxed">
+                      Não reconhece o e-mail cadastrado ou não consegue entrar?
+                    </p>
+                    {buildWhatsAppQuoteUrl(contato, 'Olá, Wilkson! Preciso de ajuda para acessar minha galeria na Área do Cliente.') && (
+                      <a
+                        href={buildWhatsAppQuoteUrl(contato, 'Olá, Wilkson! Preciso de ajuda para acessar minha galeria na Área do Cliente.')}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center justify-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-emerald-700 hover:text-emerald-900 underline"
+                      >
+                        Falar com o fotógrafo no WhatsApp
+                      </a>
+                    )}
+                  </div>
+                </form>
+              ) : clientModalTab === 'recovery' ? (
+                <form onSubmit={handleClientPasswordRecovery} className="space-y-3 pt-1">
+                  <div>
+                    <label className="block text-[9px] font-bold uppercase tracking-widest text-stone-500 mb-1.5">
+                      E-mail cadastrado pelo fotógrafo
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      value={recoveryEmail}
+                      onChange={(e) => setRecoveryEmail(e.target.value)}
+                      placeholder="seu-email@exemplo.com"
+                      className="w-full px-3 py-2.5 border border-stone-200 rounded-lg text-xs font-sans focus:outline-none focus:border-stone-900 bg-stone-50/50"
+                    />
+                  </div>
+
+                  {recoveryFeedback && (
+                    <div
+                      className={`text-[11px] px-3 py-2.5 rounded-lg border leading-relaxed ${
+                        recoveryFeedback.ok
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                          : 'bg-red-50 border-red-200 text-red-700'
+                      }`}
+                    >
+                      {recoveryFeedback.message}
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={recoveryLoading}
+                    className="w-full min-h-[44px] py-2.5 bg-stone-900 hover:bg-stone-800 disabled:opacity-50 text-white font-sans text-xs font-bold uppercase tracking-widest rounded-lg transition-all shadow"
+                  >
+                    {recoveryLoading ? 'Enviando...' : 'Enviar dados de acesso por e-mail'}
+                  </button>
+
+                  <div className="flex items-center justify-between pt-2 text-[10px]">
+                    <button
+                      type="button"
+                      onClick={() => { setClientModalTab('login'); setRecoveryFeedback(null); }}
+                      className="text-stone-600 hover:text-stone-900 underline font-semibold"
+                    >
+                      ← Voltar ao login
+                    </button>
+                    {buildWhatsAppQuoteUrl(contato, 'Olá, Wilkson! Esqueci meu e-mail ou senha de acesso à galeria.') && (
+                      <a
+                        href={buildWhatsAppQuoteUrl(contato, 'Olá, Wilkson! Esqueci meu e-mail ou senha de acesso à galeria.')}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-emerald-700 hover:text-emerald-900 underline font-semibold"
+                      >
+                        Ajuda no WhatsApp
+                      </a>
+                    )}
+                  </div>
                 </form>
               ) : (
                 <form onSubmit={handleGeneralRegister} className="space-y-2.5 pt-1">
@@ -5915,10 +6813,19 @@ export default function App() {
             <div className="space-y-3">
               <h4 className="text-[10px] font-bold uppercase tracking-widest text-white">Navegação</h4>
               <div className="grid grid-cols-2 gap-2 text-[11px] text-stone-400 font-light">
-                <button onClick={() => { setActiveTab('client'); window.scrollTo(0,0); }} className="text-left hover:text-white transition-colors">Portfólio</button>
-                <button onClick={() => { setActiveTab('real-weddings'); window.scrollTo(0,0); }} className="text-left hover:text-white transition-colors">Histórias</button>
-                <button onClick={() => { setActiveTab('blog'); window.scrollTo(0,0); }} className="text-left hover:text-white transition-colors">Dicas</button>
-                <button onClick={() => { setShowClientLogin(true); }} className="text-left hover:text-white transition-colors">Área do Cliente</button>
+                <button type="button" onClick={() => navigateToPath('/', 'client')} className="text-left hover:text-white transition-colors">Portfólio</button>
+                {showAboutNav && (
+                  <button type="button" onClick={() => navigateToPath('/sobre', 'sobre')} className="text-left hover:text-white transition-colors">Sobre</button>
+                )}
+                {showServicesNav && (
+                  <button type="button" onClick={() => navigateToPath('/servicos', 'servicos')} className="text-left hover:text-white transition-colors">Serviços</button>
+                )}
+                <button type="button" onClick={() => navigateToPath('/historias', 'real-weddings')} className="text-left hover:text-white transition-colors">Histórias</button>
+                <button type="button" onClick={() => navigateToPath('/dicas', 'blog')} className="text-left hover:text-white transition-colors">Dicas</button>
+                {showVendorsNav && (
+                  <button type="button" onClick={() => navigateToPath('/fornecedores', 'fornecedores')} className="text-left hover:text-white transition-colors">Fornecedores</button>
+                )}
+                <button type="button" onClick={() => { setShowClientLogin(true); }} className="text-left hover:text-white transition-colors">Área do Cliente</button>
               </div>
             </div>
 
@@ -5956,9 +6863,14 @@ export default function App() {
           </div>
 
           <div className="max-w-6xl mx-auto border-t border-stone-900 mt-8 pt-6 text-center text-[9px] text-stone-400 uppercase tracking-widest">
-            &copy; {new Date().getFullYear()} Wilkson Fotografias. Todos os direitos reservados.
+            &copy; {new Date().getFullYear()} Wilkson Fotografias &bull; Imperatriz/MA &bull; Todos os direitos reservados.
           </div>
         </footer>
+      )}
+
+      {/* Botão flutuante de WhatsApp no mobile (oculto no Admin / Uploader) */}
+      {activeTab !== 'admin' && activeTab !== 'uploader' && (
+        <FloatingWhatsAppButton contato={contato} />
       )}
     </div>
   );

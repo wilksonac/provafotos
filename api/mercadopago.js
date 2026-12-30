@@ -65,7 +65,8 @@ module.exports = async function handler(req, res) {
     });
   }
 
-  const headerToken = (adminCheck.ok || isAllowedOrigin(req)) ? String(req.headers["x-mp-token"] || "").trim() : "";
+  // Fallback de token via header somente para Admin autenticado (visitante público usa exclusivamente envToken)
+  const headerToken = adminCheck.ok ? String(req.headers["x-mp-token"] || "").trim() : "";
   const accessToken = envToken || headerToken;
 
   if (!accessToken) {

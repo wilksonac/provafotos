@@ -3,11 +3,34 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="description" content="Wilkson Fotografias — Portfólio de casamentos, ensaios, formaturas e sistema online de seleção e prova de fotos." />
+    <title>Wilkson Fotografias | Fotógrafo de Casamentos, Debutantes e Formaturas em Imperatriz/MA</title>
+    <meta
+      name="description"
+      content="Fotografia de casamentos, debutantes, formaturas e ensaios em Imperatriz/MA. Conheça o portfólio, histórias reais e peça seu orçamento pelo WhatsApp."
+    />
+    <link rel="canonical" href="https://wilksonfotografias.com.br/" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="alternate icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/favicon.svg" />
     <meta name="theme-color" content="#1c1917" />
+
+    <!-- Open Graph / Twitter Base -->
+    <meta property="og:locale" content="pt_BR" />
+    <meta property="og:site_name" content="Wilkson Fotografias" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Wilkson Fotografias | Fotógrafo de Casamentos, Debutantes e Formaturas em Imperatriz/MA" />
+    <meta
+      property="og:description"
+      content="Fotografia de casamentos, debutantes, formaturas e ensaios em Imperatriz/MA. Conheça o portfólio, histórias reais e peça seu orçamento pelo WhatsApp."
+    />
+    <meta property="og:url" content="https://wilksonfotografias.com.br/" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Wilkson Fotografias | Fotógrafo em Imperatriz/MA" />
+    <meta
+      name="twitter:description"
+      content="Fotografia de casamentos, debutantes, formaturas e ensaios em Imperatriz/MA."
+    />
+
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin />
@@ -29,7 +52,26 @@
         href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,400&family=Outfit:wght@300;400;500;600;700&display=swap"
       />
     </noscript>
-    <title>Wilkson Fotografias - Seleção de Fotos</title>
+    <script>
+      (function () {
+        if (window.location.hostname === 'www.wilksonfotografias.com.br') {
+          window.location.replace(
+            'https://wilksonfotografias.com.br' +
+              window.location.pathname +
+              window.location.search +
+              window.location.hash
+          );
+          return;
+        }
+        try {
+          window.__WILKSON_BOOTSTRAP_PROMISE__ = fetch('/api/public-bootstrap', {
+            credentials: 'same-origin'
+          })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .catch(function () { return null; });
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body class="bg-[#FAF9F6] text-stone-800">
     <div id="root"></div>

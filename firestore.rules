@@ -2,40 +2,64 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Novidade: Permissão para as informações de Contato / Rodapé
+    // Allowlist estrita da conta administradora
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email != null
+        && request.auth.token.email.lower() == 'wilksonfotografias@gmail.com';
+    }
+
+    // Cofre privado de integrações (tokens Mercado Pago, WhatsApp API, etc.)
+    // NUNCA legível por visitantes públicos ou clientes — acesso exclusivo do Admin.
+    match /configuracoes_privadas/{document} {
+      allow read, write: if isAdmin();
+    }
+
+    // Configurações públicas do site (contato, hero, sobre, categorias, SEO, IDs públicos de medição)
     match /configuracoes/{document} {
       allow read: if true;
-      allow write: if request.auth != null;
+      allow write: if isAdmin();
+    }
+
+    // Seções editáveis do site público: Serviços e Depoimentos
+    match /site_servicos/{document} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /site_depoimentos/{document} {
+      allow read: if true;
+      allow write: if isAdmin();
     }
 
     match /eventos/{eventId}/fotos_lotes/{loteId} {
       allow read: if true;
-      allow write: if request.auth != null;
+      allow write: if isAdmin();
     }
 
-    // Regras de Casamentos Reais
+    // Regras de Casamentos Reais (Histórias)
     match /real_weddings/{document} {
       allow read: if true;
-      allow write: if request.auth != null;
+      allow write: if isAdmin();
     }
 
     // Regras do Blog / Dicas
     match /blog_posts/{document} {
       allow read: if true;
-      allow write: if request.auth != null;
+      allow write: if isAdmin();
     }
 
     // Regras do Portfólio Geral
     match /portfolio/{document} {
       allow read: if true;
-      allow write: if request.auth != null;
+      allow write: if isAdmin();
     }
 
     // Regras de Clientes (autocadastro cria perfil; edição e exclusão somente Admin)
     match /clientes/{clientId} {
       allow read: if true;
       allow create: if true;
-      allow update, delete: if request.auth != null;
+      allow update, delete: if isAdmin();
     }
 
     // Regras de Eventos / Provas:
@@ -44,8 +68,8 @@ service cloud.firestore {
     //   Bloqueia alteração de preços, limites, fotos, senha, marca d'água ou exclusão!
     match /eventos/{document} {
       allow read: if true;
-      allow create, delete: if request.auth != null;
-      allow update: if request.auth != null
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin()
         || (
           document != 'config_fornecedores'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
@@ -62,14 +86,14 @@ service cloud.firestore {
     // Histórico / Log de Atividades (Clientes registram; somente Admin lê, edita e apaga)
     match /activity_logs/{document} {
       allow create: if true;
-      allow read, update, delete: if request.auth != null;
+      allow read, update, delete: if isAdmin();
     }
 
     // Provas 3D de Álbuns (Publicadas pelo Diagramador; cliente só grava aprovação e comentários)
     match /provas_albuns/{albumId} {
       allow read: if true;
-      allow create, delete: if request.auth != null;
-      allow update: if request.auth != null
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin()
         || request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'review',
           'generalNote',
@@ -86,8 +110,8 @@ service cloud.firestore {
     // - Cliente só pode assinar 1x (quando status ainda não é 'assinado') e só nos campos da assinatura
     match /contratos/{contractId} {
       allow read: if true;
-      allow create, delete: if request.auth != null;
-      allow update: if request.auth != null
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin()
         || (
           resource.data.status != 'assinado'
           && request.resource.data.status == 'assinado'
@@ -101,6 +125,11 @@ service cloud.firestore {
             'signerUserAgent'
           ])
         );
+    }
+
+    // Bloqueio padrão para qualquer outra coleção não listada
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }
